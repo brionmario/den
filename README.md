@@ -20,6 +20,11 @@
 </p>
 
 <p align="center">
+  <img src="docs/screenshots/the-den-devices.jpg" width="100%" alt="The Den drawn on a TV, an iPad, a browser window and an iPhone, with the line: Your films, in every room of the house"><br>
+  <sub>The design on every screen. The iPhone and iPad app is here today; the TV and browser versions are designs so far.</sub>
+</p>
+
+<p align="center">
   <img src="docs/screenshots/the-den-home.jpg" width="32%" alt="Home in the Dusk theme: Night of the Living Dead fills the top, with the den logo above it, an amber Play button, and Continue watching below">
   <img src="docs/screenshots/the-den-title.jpg" width="32%" alt="The page for Tears of Steel: its picture and logo, 2012, 12 min, IMDb 5.6, and buttons for Play, Watchlist, Watched and About">
   <img src="docs/screenshots/the-den-themes.jpg" width="32%" alt="The Theme page in Settings: cards for Dusk, Seventies, Velvet, Midnight, Aurora, Ember, Pine and Citrus, each showing the logo and Play button in its colours">
@@ -198,7 +203,10 @@ The Den is based on.
 - The logo's letters are from [Outfit](https://github.com/Outfitio/Outfit-Fonts),
   under the SIL Open Font License.
 - Pictured: *Night of the Living Dead* (1968), *Pioneer One* (2010), and
-  *Tears of Steel* and *Sintel* (© Blender Foundation, CC BY 3.0).
+  *Tears of Steel* and *Sintel* (© Blender Foundation, CC BY 3.0). In the
+  drawing of every screen, also *Big Buck Bunny* and *Cosmos Laundromat*
+  (Blender Foundation, CC BY), a tornado painting by David Revoy (CC BY 3.0),
+  and public domain posters.
 
 Apache License 2.0, the same as Filora and Kinema. See [LICENSE](LICENSE) and
 [NOTICE](NOTICE).
