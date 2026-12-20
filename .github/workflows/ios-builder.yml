@@ -48,6 +48,6 @@ jobs:
         working-directory: ios
         run: >-
           xcodebuild -project Kinema.xcodeproj -scheme Kinema -configuration Debug
-          -destination 'generic/platform=iOS Simulator' -derivedDataPath build/dd
+          -destination 'generic/platform=iOS Simulator' -derivedDataPath build/dd -skipMacroValidation
           ARCHS=arm64 CODE_SIGNING_ALLOWED=NO build
           'OTHER_SWIFT_FLAGS=$(inherited) -Xfrontend -solver-scope-threshold=10000000 -Xfrontend -solver-memory-threshold=2000000000'

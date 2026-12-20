@@ -54,7 +54,7 @@ if $classic; then
   log="$root/ios/build/ipad-classic.log"
   echo "Building The Den for iPadOS 15 (the first build takes a few minutes)…"
   if ! xcodebuild -project Kinema.xcodeproj -scheme KinemaClassic -configuration Release \
-      -destination 'generic/platform=iOS' -derivedDataPath build/dd-classic \
+      -destination 'generic/platform=iOS' -derivedDataPath build/dd-classic -skipMacroValidation \
       CODE_SIGNING_ALLOWED=NO ${bundle_id:+PRODUCT_BUNDLE_IDENTIFIER="$bundle_id"} build >"$log" 2>&1; then
     grep -E "error:" "$log" | sort -u | head -5 >&2
     fail "build failed; the full log is in $log"
@@ -117,7 +117,7 @@ xcodegen generate >/dev/null
 log="$root/ios/build/ipad-install.log"
 mkdir -p "$root/ios/build"
 args=(-project Kinema.xcodeproj -scheme Kinema -configuration Release
-  -destination "id=$udid" -derivedDataPath build/dd-device
+  -destination "id=$udid" -derivedDataPath build/dd-device -skipMacroValidation
   -allowProvisioningUpdates DEVELOPMENT_TEAM="$team"
   'OTHER_SWIFT_FLAGS=$(inherited) -Xfrontend -solver-scope-threshold=10000000 -Xfrontend -solver-memory-threshold=2000000000')
 [[ -n "$bundle_id" ]] && args+=(PRODUCT_BUNDLE_IDENTIFIER="$bundle_id")
