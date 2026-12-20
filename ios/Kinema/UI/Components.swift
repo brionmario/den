@@ -1,4 +1,5 @@
 import KinemaCore
+import KinemaServices
 import SwiftUI
 
 typealias Category = KinemaCore.Category
@@ -12,6 +13,7 @@ struct PosterInfo: Equatable {
 }
 
 /// Poster widths: a regular iPad row fits about six, a compact one (Slide Over, split view) about three.
+@MainActor
 enum PosterSize {
     /// The columns of a page of posters, and each one's width: three across a phone held upright, else as many as fit.
     static func grid(_ horizontal: UserInterfaceSizeClass?, page: CGFloat) -> (columns: [GridItem], poster: CGFloat) {
@@ -37,10 +39,14 @@ struct PosterCard: View {
     let title: TitleRef
     var info = PosterInfo()
     var width: CGFloat = 150
+    /// The name and a line under the poster. Rows go without, so more fits on the screen.
+    var words = true
 
     var body: some View {
         let outOn = Release.notOutYet(title, Release.today()) ? (Release.shortDay(title.released) ?? title.year.map { String($0.prefix(4)) }) : nil
-        let badge = info.badge ?? outOn
+        let fresh = outOn == nil && info.badge == nil && Self.isFresh(title.released)
+        let badge = info.badge ?? outOn ?? (fresh ? "New" : nil)
+        let highlight = info.highlight || fresh
         let dateBadge = info.badge == nil && outOn != nil
         VStack(alignment: .leading, spacing: 6) {
             ZStack(alignment: .topLeading) {
@@ -58,10 +64,10 @@ struct PosterCard: View {
                 if let badge {
                     Text(badge)
                         .font(.caption2.weight(.semibold))
-                        .foregroundStyle(info.highlight ? Palette.onAccent : dateBadge ? Palette.accent : Palette.text)
+                        .foregroundStyle(highlight ? Palette.onAccent : dateBadge ? Palette.accent : Palette.text)
                         .lineLimit(1)
                         .padding(.horizontal, 6).padding(.vertical, 2)
-                        .background(info.highlight ? Palette.accent : Palette.background.opacity(0.85), in: RoundedRectangle(cornerRadius: 5))
+                        .background(highlight ? Palette.accent : Palette.background.opacity(0.85), in: RoundedRectangle(cornerRadius: 5))
                         .padding(6)
                 }
                 if let progress = info.progress, progress > 0 {
@@ -78,19 +84,30 @@ struct PosterCard: View {
                 }
             }
             .frame(width: width, height: width * 1.5)
-            .clipShape(RoundedRectangle(cornerRadius: 8))
-            .contentShape(RoundedRectangle(cornerRadius: 8))
+            .clipShape(RoundedRectangle(cornerRadius: 10))
+            .contentShape(RoundedRectangle(cornerRadius: 10))
 
-            Text(title.name)
-                .font(.subheadline)
-                .foregroundStyle(Palette.text)
-                .lineLimit(1)
-            Text(info.caption ?? outOn.map { comingCaption(title, $0) } ?? [title.year, title.score?.label].compactMap { $0 }.joined(separator: " · "))
-                .font(.caption)
-                .foregroundStyle(Palette.muted)
-                .lineLimit(1)
+            if words {
+                Text(title.name)
+                    .font(.subheadline)
+                    .foregroundStyle(Palette.text)
+                    .lineLimit(1)
+                Text(info.caption ?? outOn.map { comingCaption(title, $0) } ?? [title.year, title.score?.label].compactMap { $0 }.joined(separator: " · "))
+                    .font(.caption)
+                    .foregroundStyle(Palette.muted)
+                    .lineLimit(1)
+            }
         }
         .frame(width: width, alignment: .leading)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel([title.name, badge, info.caption].compactMap { $0 }.joined(separator: ", "))
+    }
+
+    /// Out in the last two weeks. The day is worked out once, as many posters ask.
+    private static let freshSince = String(Date(timeIntervalSinceNow: -14 * 86_400).ISO8601Format().prefix(10))
+    private static func isFresh(_ released: String?) -> Bool {
+        guard let day = released?.prefix(10), day.count == 10 else { return false }
+        return day >= freshSince
     }
 
     /// "In cinemas 18 Dec" for a film, "Starts 18 Dec" for a show, "Coming 2027" with only a year.
@@ -105,6 +122,7 @@ struct PosterButton<Menu: View>: View {
     let title: TitleRef
     var info = PosterInfo()
     var width: CGFloat
+    var words = true
     let open: (TitleRef) -> Void
     @ViewBuilder var menu: () -> Menu
 
@@ -112,7 +130,7 @@ struct PosterButton<Menu: View>: View {
 
     var body: some View {
         Button { open(title) } label: {
-            PosterCard(title: title, info: info, width: width)
+            PosterCard(title: title, info: info, width: width, words: words)
         }
         .buttonStyle(PressStyle())
         .contextMenu { menu() }
@@ -154,18 +172,11 @@ struct Shelf<Menu: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(title).font(.title3.weight(.semibold)).foregroundStyle(Palette.text)
-                Spacer()
-                if let more {
-                    Button("See all", action: more).font(.subheadline).tint(Palette.accent)
-                }
-            }
-            .padding(.horizontal, Spacing.page)
+            ShelfTitle(title, more: more)
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(alignment: .top, spacing: Spacing.cards) {
                     ForEach(items, id: \.id) { item in
-                        PosterButton(title: item, info: info(item), width: PosterSize.width(sizeClass), open: open) { menu(item) }
+                        PosterButton(title: item, info: info(item), width: PosterSize.width(sizeClass), words: false, open: open) { menu(item) }
                     }
                 }
                 .padding(.horizontal, Spacing.page)

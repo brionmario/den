@@ -18,6 +18,8 @@ private enum LibraryView: String, CaseIterable {
  * history. Ported from LibraryScreen in android/.../ui/HomeScreens.kt.
  */
 struct LibraryScreen: View {
+    /// Opens on the history instead of the saved titles.
+    var history = false
     @Environment(AppModel.self) private var app
     @State private var view: LibraryView?
     @State private var confirmClear = false
@@ -37,7 +39,7 @@ struct LibraryScreen: View {
                 ) { app.tab = .home }
                 .frame(maxHeight: .infinity)
             } else {
-                let current = view ?? (saved.isEmpty ? .history : .all)
+                let current = view ?? (history || saved.isEmpty ? .history : .all)
                 ScrollView {
                     VStack(alignment: .leading, spacing: 20) {
                         ScrollView(.horizontal, showsIndicators: false) {

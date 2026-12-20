@@ -8,9 +8,10 @@ struct HomeScreen: View {
     // Genre rows leave out what the Popular rows already show, as on the Shows and Movies tabs.
     @State private var popularShows: Set<String> = []
     @State private var popularMovies: Set<String> = []
-    @State private var removing: TitleRef?
+    @State private var shown: String?
     @State private var popular: [TitleRef] = []
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.verticalSizeClass) private var heightClass
     @State private var pageHeight: CGFloat = 0
 
     /// What the banner shows: the newest in the folder, else what is popular.
@@ -42,29 +43,11 @@ struct HomeScreen: View {
 
         ScrollView {
             LazyVStack(alignment: .leading, spacing: Spacing.section) {
-                if !featured.isEmpty {
-                    FeaturedBanner(items: featured, height: bannerHeight)
-                } else {
-                    // The bar is clear over the banner; without one, the rows start under it.
-                    Color.clear.frame(height: 80)
-                }
+                if !only && !categories.isEmpty { CategoryChips(categories: categories) }
+                if !featured.isEmpty { FeaturedBanner(items: featured, height: bannerHeight, shown: $shown) }
                 FolderNotice()
                 if only && own.isEmpty { FolderEmpty(what: "videos") }
-                if !continuing.isEmpty {
-                    // A card opens the Resume screen, not the title page.
-                    WideShelf(title: "Continue watching", items: continuing, open: { app.open(.resume($0)) }, info: { resumeInfo(library, $0) }) { title in
-                        Button(role: .destructive) {
-                            removing = title
-                        } label: {
-                            Label("Remove from Continue watching", systemImage: "xmark.circle")
-                        }
-                        Button {
-                            app.openTitle(title)
-                        } label: {
-                            Label("Episodes and more", systemImage: "info.circle")
-                        }
-                    }
-                }
+                ContinueShelf(items: continuing)
                 if !own.isEmpty {
                     WideShelf(title: "Recently added to your folder", items: Array(own.prefix(20)), open: app.openTitle, info: { resumeInfo(library, $0) }) { WatchlistMenu(title: $0) }
                 }
@@ -81,21 +64,18 @@ struct HomeScreen: View {
                     Shelf(title: "Watchlist", items: saved, open: app.openTitle, info: { resumeInfo(library, $0) }) { WatchlistMenu(title: $0) }
                 }
                 if !only {
-                    if !categories.isEmpty {
-                        CategoryRow(categories: categories)
-                    }
                     if trending {
-                        CatalogShelf(title: "Trending shows", kind: .series, listing: .trending)
-                        CatalogShelf(title: "Trending movies", kind: .movie, listing: .trending)
+                        CatalogShelf(title: "Top 10 shows this week", kind: .series, listing: .trending, ranked: true)
+                        CatalogShelf(title: "Top 10 movies this week", kind: .movie, listing: .trending, ranked: true)
                     }
                     if let last = watched.first, app.catalog.extrasActive {
                         SimilarShelf(title: last).id("because-\(last.id)")
                     }
-                    CatalogShelf(title: "Popular shows", kind: .series, onLoaded: { popularShows = Set($0.map(\.id)) })
+                    CatalogShelf(title: trending ? "Popular shows" : "Top 10 shows", kind: .series, ranked: !trending, onLoaded: { popularShows = Set($0.map(\.id)) })
                     if let row = genreRows.first {
                         CatalogShelf(title: row.title, kind: row.kind, genre: row.genre, exclude: alreadyPopular(row.kind)).id("taste-\(row.genre)-\(row.kind)")
                     }
-                    CatalogShelf(title: "Popular movies", kind: .movie, onLoaded: { popularMovies = Set($0.map(\.id)) })
+                    CatalogShelf(title: trending ? "Popular movies" : "Top 10 movies", kind: .movie, ranked: !trending, onLoaded: { popularMovies = Set($0.map(\.id)) })
                     if genreRows.count > 1 {
                         let row = genreRows[1]
                         CatalogShelf(title: row.title, kind: row.kind, genre: row.genre, exclude: alreadyPopular(row.kind)).id("taste-\(row.genre)-\(row.kind)")
@@ -107,14 +87,15 @@ struct HomeScreen: View {
                     CatalogCredit()
                 }
             }
+            .padding(.top, 8)
             .padding(.bottom, 16)
+            .background(alignment: .top) { ArtWash(title: featured.first { $0.id == shown } ?? featured.first) }
         }
-        .ignoresSafeArea(edges: .top)
+        .softTopEdge()
         .onGeometryChange(for: CGFloat.self) { $0.size.height + $0.safeAreaInsets.top + $0.safeAreaInsets.bottom } action: { pageHeight = $0 }
         .refreshable { await app.refreshFolder(now: true) }
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
-        .clearTopBar()
         .toolbar { HomeLogo() }
         .task(id: "\(only)|\(app.catalog.primaryName)") {
             guard !only else { return }
@@ -130,17 +111,6 @@ struct HomeScreen: View {
                 guard let genres = try? await app.catalog.genresOf(ref) else { continue }
                 app.library.noteGenres(ref.id, genres)
             }
-        }
-        .confirmationDialog(
-            removing.map { "Remove \($0.name)?" } ?? "",
-            isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
-            titleVisibility: .visible,
-            presenting: removing
-        ) { title in
-            Button("Remove", role: .destructive) { app.library.hideFromContinue(title.id) }
-            Button("Keep it", role: .cancel) {}
-        } message: { _ in
-            Text("It leaves Continue watching but keeps its place and watched episodes. Playing it brings it back.")
         }
     }
 }
@@ -161,8 +131,9 @@ private struct HomeLogo: ToolbarContent {
 }
 
 private extension HomeScreen {
-    /// Tall enough to fill the screen's top, with the first row showing under it.
-    var bannerHeight: CGFloat { max(360, min(pageHeight * (sizeClass == .compact ? 0.62 : 0.74), 820)) }
+    /// A tall card on a phone and a wide one on an iPad, with the first row showing under it.
+    /// A phone on its side has room only for a low one.
+    var bannerHeight: CGFloat { heightClass == .compact ? 230 : max(340, min(pageHeight * (sizeClass == .compact ? 0.52 : 0.56), 640)) }
 }
 
 /// Titles like the last one watched, from TMDB. Left out until it has some.
@@ -183,5 +154,28 @@ private struct SimilarShelf: View {
         .task(id: title.id) {
             items = (try? await app.catalog.similar(title)) ?? []
         }
+    }
+}
+
+/// Shortcuts into the catalog in a row of glass: every category in a menu, then the first few by name.
+private struct CategoryChips: View {
+    let categories: [Category]
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                Menu {
+                    ForEach(categories, id: \.key) { c in Button(c.label) { app.open(.category(c, nil)) } }
+                } label: {
+                    HStack(spacing: 6) { Text("Categories"); Image(systemName: "chevron.down").font(.caption.weight(.bold)) }.modifier(GlassChip())
+                }
+                ForEach(categories.filter { $0 != .all }.prefix(8), id: \.key) { c in
+                    Button { app.open(.category(c, nil)) } label: { Text(c.label).modifier(GlassChip()) }.buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, Spacing.page)
+        }
+        .scrollClipDisabled()
     }
 }

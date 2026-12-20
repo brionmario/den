@@ -46,6 +46,8 @@ struct TitleLogo: View {
 /// The one main action on a page, in the theme's accent: light in every theme, so it reads over any picture.
 struct PlayPill: View {
     let label: String
+    /// As wide as its place allows, beside another like it.
+    var wide = false
     let action: () -> Void
 
     var body: some View {
@@ -53,7 +55,8 @@ struct PlayPill: View {
             Label(label, systemImage: "play.fill")
                 .font(.headline)
                 .lineLimit(1)
-                .padding(.horizontal, 26)
+                .padding(.horizontal, wide ? 8 : 26)
+                .frame(maxWidth: wide ? .infinity : nil)
                 .frame(height: 48)
                 .foregroundStyle(Palette.onAccent)
                 .background(Palette.accent, in: Capsule())
@@ -63,86 +66,81 @@ struct PlayPill: View {
     }
 }
 
-/// A round glass button with no words; `label` is read aloud.
-struct GlassCircle: View {
-    let icon: String
+/// The action beside Play, in glass.
+struct GlassPill: View {
     let label: String
+    let icon: String
+    var wide = false
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: icon)
-                .font(.system(size: 17, weight: .semibold))
-                .foregroundStyle(.white)
-                .frame(width: 46, height: 46)
-                .background(.ultraThinMaterial, in: Circle())
-                .contentShape(Circle())
+            Label(label, systemImage: icon)
+                .font(.headline).lineLimit(1).foregroundStyle(.white)
+                .padding(.horizontal, wide ? 8 : 24)
+                .frame(maxWidth: wide ? .infinity : nil).frame(height: 48)
+                .contentShape(Capsule())
+                .glass(Capsule())
         }
         .buttonStyle(PressStyle())
-        .accessibilityLabel(label)
     }
 }
 
-/// A few titles in turn across the top of Home. Swipe or tap the arrow; left alone, it moves on by itself.
+/// A few titles in turn at the top of Home, each a card set in from the screen's edges. Swipe for
+/// the next; left alone, it moves on by itself. `shown` is the one in view, for the page's colour.
 struct FeaturedBanner: View {
     let items: [TitleRef]
     let height: CGFloat
+    @Binding var shown: String?
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @Environment(\.scenePhase) private var scenePhase
-    @State private var shown: String?
 
     private var index: Int { items.firstIndex { $0.id == shown } ?? 0 }
 
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            LazyHStack(spacing: 0) {
-                ForEach(items, id: \.id) { item in
-                    FeaturedPage(listed: item, height: height, next: items.count > 1 ? { move(1) } : nil)
-                        .containerRelativeFrame(.horizontal)
-                        .id(item.id)
+        VStack(spacing: 14) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(spacing: 12) {
+                    ForEach(items, id: \.id) { item in
+                        FeaturedCard(listed: item, height: height)
+                            .containerRelativeFrame(.horizontal)
+                            .id(item.id)
+                    }
                 }
+                .scrollTargetLayout()
             }
-            .scrollTargetLayout()
-        }
-        .scrollTargetBehavior(.paging)
-        .scrollPosition(id: $shown)
-        .frame(height: height)
-        // A phone on its side keeps room for the camera; the next title would show there.
-        .clipped()
-        .overlay(alignment: .bottom) {
-            if items.count > 1 { dots.padding(.bottom, 14) }
+            .contentMargins(.horizontal, Spacing.page - 4, for: .scrollContent)
+            .scrollTargetBehavior(.viewAligned(limitBehavior: .always))
+            .scrollPosition(id: $shown)
+            .scrollClipDisabled()
+            .frame(height: height)
+            if items.count > 1 { dots }
         }
         .task(id: "\(index)|\(scenePhase == .active)") {
             guard items.count > 1, scenePhase == .active, !reduceMotion, !voiceOver else { return }
             try? await Task.sleep(for: .seconds(9))
-            if !Task.isCancelled { move(1) }
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeInOut(duration: 0.55)) { shown = items[(index + 1) % items.count].id }
         }
-    }
-
-    private func move(_ by: Int) {
-        let next = items[(index + by + items.count) % items.count].id
-        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.55)) { shown = next }
     }
 
     private var dots: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 7) {
             ForEach(Array(items.enumerated()), id: \.element.id) { i, _ in
-                Capsule().fill(.white.opacity(i == index ? 0.95 : 0.35)).frame(width: i == index ? 20 : 7, height: 7)
+                Capsule().fill(Palette.text.opacity(i == index ? 0.9 : 0.3)).frame(width: i == index ? 18 : 6, height: 6)
             }
         }
-        .padding(.horizontal, 12).padding(.vertical, 8)
-        .background(.black.opacity(0.35), in: Capsule())
+        .frame(maxWidth: .infinity)
         .animation(.easeOut(duration: 0.25), value: index)
         .accessibilityHidden(true)
     }
 }
 
-private struct FeaturedPage: View {
+private struct FeaturedCard: View {
     let listed: TitleRef
     let height: CGFloat
-    let next: (() -> Void)?
 
     @Environment(AppModel.self) private var app
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -154,60 +152,94 @@ private struct FeaturedPage: View {
 
     var body: some View {
         let compact = sizeClass == .compact
-        let saved = app.library.state.titles.contains { $0.title.id == title.id }
-        let resume = app.library.state.resumePoint(title.id)
-        ZStack(alignment: .bottomLeading) {
-            Backdrop(url: detail?.background ?? Artwork.backdrop(title))
-                .onTapGesture { app.openTitle(title) }
-            VStack(alignment: .leading, spacing: 12) {
-                // Held back until the title is known, so its plain name doesn't flash before the logo.
-                TitleLogo(title: title, waiting: title.imdbId == nil && !loaded, size: compact ? CGSize(width: 260, height: 96) : CGSize(width: 420, height: 140),
-                          font: .system(size: compact ? 34 : 52, weight: .bold))
-                Text(([title.kind == .series ? "TV Show" : "Movie"] + (detail?.genres.prefix(2) ?? [])).joined(separator: " · "))
-                    .font(.subheadline.weight(.medium)).foregroundStyle(.white)
-                // Two lines kept, so nothing moves when the story arrives.
-                Text(detail?.description ?? " ")
-                    .font(.subheadline).foregroundStyle(.white.opacity(0.75))
-                    .lineLimit(2, reservesSpace: true)
-                    .frame(maxWidth: 460, alignment: .leading)
-                HStack(spacing: Spacing.buttons) {
-                    PlayPill(label: resume == nil ? "Play" : "Resume", action: play)
-                    GlassCircle(icon: saved ? "checkmark" : "plus", label: saved ? "Remove from Watchlist" : "Add to Watchlist") { app.library.toggle(title) }
-                    GlassCircle(icon: "info", label: "About \(title.name)") { app.openTitle(title) }
-                    if let next, !compact {
-                        Button(action: next) {
-                            Image(systemName: "chevron.right").font(.system(size: 20, weight: .semibold)).foregroundStyle(.white)
-                                .frame(width: 44, height: 44).contentShape(Rectangle())
-                        }
-                        .buttonStyle(PressStyle()).accessibilityLabel("Next title")
-                    }
+        let short = height < 300
+        let shape = RoundedRectangle(cornerRadius: 30, style: .continuous)
+        ZStack(alignment: compact ? .bottom : .bottomLeading) {
+            Palette.surface
+                .overlay { if let link = (detail?.background ?? Artwork.backdrop(title)).flatMap(URL.init(string:)) { RemoteImage(url: link, points: 1280) } }
+                .overlay {
+                    LinearGradient(stops: [.init(color: .clear, location: 0.35), .init(color: .black.opacity(0.55), location: 0.68), .init(color: .black.opacity(0.88), location: 1)],
+                                   startPoint: .top, endPoint: .bottom)
                 }
-                .padding(.top, 4)
-            }
-            .padding(.horizontal, Spacing.page)
-            .padding(.bottom, 58)
+                .overlay {
+                    // On a wide card the words run down the left, over any part of the picture.
+                    if !compact { LinearGradient(colors: [.black.opacity(0.75), .clear], startPoint: .leading, endPoint: UnitPoint(x: 0.62, y: 0.5)) }
+                }
+                .clipped()
+                .contentShape(Rectangle())
+                .onTapGesture { app.openTitle(title) }
+                .accessibilityHidden(true)
+            words(compact)
+                .padding(compact ? 18 : short ? 22 : 32)
         }
         .frame(height: height)
-        .clipped()
+        .clipShape(shape)
+        .overlay(shape.strokeBorder(.white.opacity(0.16), lineWidth: 1))
+        .contextMenu { WatchlistMenu(title: title) }
         .task(id: listed.id) {
             detail = FolderLibrary.isUnmatched(listed) ? app.folder.detail(listed) : try? await app.catalog.detail(listed)
             if !Task.isCancelled { loaded = true }
         }
     }
 
-    /// Straight to the video when it is clear what plays: a film, or where a show was left.
-    private func play() {
-        if let r = app.library.state.resumePoint(title.id) {
-            app.start(PlayTarget(title: title, season: r.season, episode: r.episode))
-        } else if title.kind == .movie {
-            app.start(PlayTarget(title: title))
-        } else if let d = detail.map(app.shaped), !d.episodes.isEmpty {
-            let first = d.episodes.filter { $0.season > 0 }.min { ($0.season, $0.episode) < ($1.season, $1.episode) }
-            let at = continuePoint(d, app.library.state) ?? first.map { Episode(season: $0.season, episode: $0.episode) }
-            if let at { app.start(PlayTarget(title: title, season: at.season, episode: at.episode)) } else { app.openTitle(title) }
-        } else {
-            app.openTitle(title)
+    private func words(_ compact: Bool) -> some View {
+        let saved = app.library.state.titles.contains { $0.title.id == title.id }
+        let resume = app.library.state.resumePoint(title.id)
+        return VStack(alignment: compact ? .center : .leading, spacing: 12) {
+            // Held back until the title is known, so its plain name doesn't flash before the logo.
+            TitleLogo(title: title, waiting: title.imdbId == nil && !loaded, size: compact ? CGSize(width: 250, height: 92) : CGSize(width: 420, height: height < 300 ? 84 : 130),
+                      font: .system(size: compact ? 32 : 48, weight: .bold), alignment: compact ? .bottom : .bottomLeading)
+            Text(([title.kind == .series ? "Show" : "Movie"] + (detail?.genres.prefix(2) ?? [])).joined(separator: " • "))
+                .font(.subheadline.weight(.medium)).foregroundStyle(.white.opacity(0.9)).lineLimit(1)
+            if !compact, height >= 300 {
+                // Two lines kept, so nothing moves when the story arrives.
+                Text(detail?.description ?? " ").font(.subheadline).foregroundStyle(.white.opacity(0.8))
+                    .lineLimit(2, reservesSpace: true).frame(maxWidth: 480, alignment: .leading)
+            }
+            HStack(spacing: Spacing.buttons) {
+                PlayPill(label: resume == nil ? "Play" : "Resume", wide: compact) { app.playTitle(title, detail: detail) }
+                GlassPill(label: "Watchlist", icon: saved ? "checkmark" : "plus", wide: compact) { app.library.toggle(title) }
+                    .accessibilityLabel(saved ? "Remove from Watchlist" : "Add to Watchlist")
+            }
+            .padding(.top, 2)
         }
+    }
+}
+
+/// The page's top, washed with the colour of the picture in view.
+struct ArtWash: View {
+    let title: TitleRef?
+    @State private var tint: Color?
+
+    var body: some View {
+        LinearGradient(colors: [tint ?? Palette.track.opacity(0.55), Palette.background], startPoint: .top, endPoint: .bottom)
+            .frame(height: 640)
+            // Goes on above the page's first line, behind the bar and when the page is pulled down.
+            .background(alignment: .top) { (tint ?? Palette.track.opacity(0.55)).frame(height: 600).offset(y: -600) }
+            // And past the sides, under the camera on a phone held sideways.
+            .padding(.horizontal, -120)
+            .animation(.easeInOut(duration: 0.6), value: tint)
+            .accessibilityHidden(true)
+            .task(id: title?.id) {
+                guard let url = title.flatMap({ Artwork.backdrop($0) ?? $0.poster }).flatMap(URL.init(string:)),
+                      let image = await ImagePipeline.shared.image(url, pixels: 320), !Task.isCancelled else { return }
+                tint = image.wash
+            }
+    }
+}
+
+private extension UIImage {
+    /// The picture's average colour, kept dark enough for white words on it.
+    var wash: Color? {
+        guard let cgImage else { return nil }
+        var pixel = [UInt8](repeating: 0, count: 4)
+        guard let context = CGContext(data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        context.interpolationQuality = .medium
+        context.draw(cgImage, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        var h: CGFloat = 0, s: CGFloat = 0, b: CGFloat = 0
+        UIColor(red: CGFloat(pixel[0]) / 255, green: CGFloat(pixel[1]) / 255, blue: CGFloat(pixel[2]) / 255, alpha: 1).getHue(&h, saturation: &s, brightness: &b, alpha: nil)
+        return Color(hue: h, saturation: min(s * 1.5, 0.75), brightness: min(max(b, 0.22), 0.36))
     }
 }
 
@@ -295,6 +327,11 @@ struct WideShelf<Menu: View>: View {
 }
 
 extension View {
+    /// Rows fade out under the bar instead of meeting an edge.
+    @ViewBuilder func softTopEdge() -> some View {
+        if #available(iOS 26, *) { scrollEdgeEffectStyle(.soft, for: .top) } else { self }
+    }
+
     /// Lets a page's picture run clear to the top: no bar behind the buttons, and no blur under them.
     @ViewBuilder func clearTopBar() -> some View {
         if #available(iOS 26, *) {

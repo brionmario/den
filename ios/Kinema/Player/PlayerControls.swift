@@ -257,7 +257,7 @@ struct PlayerActionPill: View {
             .foregroundStyle(active ? Palette.background : .white)
             .padding(.horizontal, style == .icon ? 0 : 16)
             .frame(minWidth: style == .icon ? 48 : nil, minHeight: 44, maxHeight: 44)
-            .background(active ? Color.white : Color.white.opacity(0.14), in: Capsule())
+            .modifier(ControlGround(active: active))
             .contentShape(Capsule())
         }
         .buttonStyle(PressStyle())
@@ -393,5 +393,13 @@ struct PlayerSkipPill: View {
                 .background(.white, in: Capsule())
         }
         .buttonStyle(PressStyle())
+    }
+}
+
+/// White under an open panel's button, glass under the rest.
+private struct ControlGround: ViewModifier {
+    let active: Bool
+    func body(content: Content) -> some View {
+        if active { content.background(.white, in: Capsule()) } else { content.glass(Capsule()) }
     }
 }

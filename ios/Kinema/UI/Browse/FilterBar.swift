@@ -111,6 +111,13 @@ private struct FacetMenu<Choices: View>: View {
 }
 
 /// A rounded chip, filled with the accent when selected.
+private struct ChipGround: ViewModifier {
+    let selected: Bool
+    func body(content: Content) -> some View {
+        if selected { content.background(Palette.accent, in: Capsule()) } else { content.glass(Capsule()) }
+    }
+}
+
 struct ChipStyle: ButtonStyle {
     let selected: Bool
 
@@ -120,7 +127,7 @@ struct ChipStyle: ButtonStyle {
             .foregroundStyle(selected ? Palette.onAccent : Palette.text)
             .padding(.horizontal, 14)
             .padding(.vertical, 8)
-            .background(selected ? Palette.accent : Palette.surfaceHigh, in: Capsule())
+            .modifier(ChipGround(selected: selected))
             .opacity(configuration.isPressed ? 0.75 : 1)
             .contentShape(Capsule())
     }

@@ -25,8 +25,8 @@
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/the-den-home.jpg" width="32%" alt="Home in the Dusk theme: Night of the Living Dead fills the top, with the den logo above it, an amber Play button, and Continue watching below">
-  <img src="docs/screenshots/the-den-title.jpg" width="32%" alt="The page for Tears of Steel: its picture and logo, 2012, 12 min, IMDb 5.6, and buttons for Play, Watchlist, Watched and About">
+  <img src="docs/screenshots/the-den-home.jpg" width="32%" alt="Home in the Dusk theme: a tall card for Tears of Steel with Play and Watchlist buttons, Continue watching below, and a glass tab bar">
+  <img src="docs/screenshots/the-den-profiles.jpg" width="32%" alt="Who's watching? Two profiles, a bear in purple and a cat in orange, and a button to add another">
   <img src="docs/screenshots/the-den-themes.jpg" width="32%" alt="The Theme page in Settings: cards for Dusk, Seventies, Velvet, Midnight, Aurora, Ember, Pine and Citrus, each showing the logo and Play button in its colours">
 </p>
 
@@ -50,8 +50,12 @@
 
 ## What it does
 
-- **Your folder as a theatre.** Home opens on a full-width banner, with
-  *Continue watching* and what you added last under it.
+- **Your folder as a theatre.** Home opens on a tall picture card that colours
+  the page around it, with *Continue watching* and what you added last below.
+- **A profile each.** *Who's watching?* gives everyone their own watchlist,
+  history and theme. A profile has no password.
+- **Made for iOS.** Liquid Glass on iOS and iPadOS 26, and the system's blur
+  before that.
 - **Posters and details, never a guess.** Each file is matched to its title by
   name and year. One that can't be matched for certain keeps its own name.
 - **Picks up where you were.** Progress, watched episodes, a Watchlist, and the
@@ -87,8 +91,8 @@ one device connected, name one with `--device`.
 there. Choose your videos folder, and a six-digit code appears. Keep the window
 open while you watch.
 
-**3. Pair.** In The Den, open **Settings › My folder**, tap your computer and
-type the code.
+**3. Pair.** In The Den, tap your picture at the top right, open
+**Settings › My folder**, tap your computer and type the code.
 
 If your computer isn't listed, check that both are on the same network and that
 *Local Network* is on for The Den in the Settings app, or type the address shown
@@ -120,8 +124,8 @@ and is sent only to TMDB.
 
 ## Themes
 
-Open **Settings › Theme** and tap one; the whole app changes at once and keeps
-your choice.
+Tap your picture at the top right, then **Theme**, and choose one. The whole
+app changes at once, and each profile keeps its own.
 
 | Theme | Colours |
 | --- | --- |

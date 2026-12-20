@@ -17,6 +17,8 @@ accepts.
 | `android/shared/.../model` | Plain rules in Kotlin, such as `SkipRule`. Unit tested. |
 | `android/shared/.../core` | Rules adapted from Kinema: file choice, ranking, episode order, track labels. No network. |
 | `ios/KinemaKit/.../AppTheme.swift` | The iPad and iPhone app's colour themes. Screens read them through `Palette` in `ios/Kinema/UI/Theme.swift`, never as fixed colours. |
+| `ios/KinemaKit/.../Profiles.swift` | Who is watching. Each profile has its own `Library`, `RecentSearches` and theme; `AppModel.use` swaps them. Keys, the folder and the other settings are shared by all. |
+| `ios/Kinema/UI/Glass.swift` | `glass(_:)`: Liquid Glass on iOS 26, material before it. Use it for controls that float over pictures, not for rows of content. |
 | `server/` | The folder server: shares a folder of videos with the iPad and iPhone app. One Python file, standard library only. |
 | `site/` | The website (GitHub Pages): home, features, guide, roadmap. |
 | `scripts/` | `upstream-check.sh`, `tv-install.sh`, `ipad-install.sh`, `release.sh`, `make-gif.swift`. |

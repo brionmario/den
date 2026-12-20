@@ -42,7 +42,7 @@ struct FolderSearch: View {
                 } else if found.isEmpty {
                     FolderEmpty(what: "videos")
                 } else {
-                    PosterGrid(items: found, open: app.openTitle)
+                    TitleRows(title: wanted.isEmpty ? "In your folder" : "Found in your folder", items: found)
                 }
             }
             .padding(.vertical, 12)

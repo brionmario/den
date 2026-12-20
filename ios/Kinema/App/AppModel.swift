@@ -44,19 +44,21 @@ enum Route: Hashable {
     /// `choose`: only the list, even when Play is set to start a source by itself.
     case sources(PlayTarget, autoPlay: Bool = false, fromStart: Bool = false, choose: Bool = false)
     case category(Category, Kind?)
+    /// The whole watchlist, or the watch history.
+    case library(history: Bool)
 }
 
 /// The tabs. Search is drawn apart, as the round button at the end of the tab bar;
-/// Settings is not a tab but a sheet behind the gear on every tab's first page.
+/// Settings is not a tab but a sheet, from the profile menu on every tab's first page.
 enum AppTab: String, CaseIterable, Identifiable {
-    case home = "Home", movies = "Movies", shows = "Shows", watchlist = "Watchlist", search = "Search"
+    case home = "Home", movies = "Movies", shows = "Shows", myDen = "My Den", search = "Search"
     var id: String { rawValue }
     var icon: String {
         switch self {
         case .home: "house"
         case .movies: "film"
         case .shows: "tv"
-        case .watchlist: "bookmark"
+        case .myDen: "sofa"
         case .search: "magnifyingglass"
         }
     }
@@ -73,9 +75,11 @@ enum AccountCheck: Equatable {
 final class AppModel {
     let secrets: SecretStore
     let settings: Settings
-    let library: Library
+    let profiles: ProfileStore
+    /// The profile's own; another profile brings its own.
+    private(set) var library: Library
     let catalog: Catalog
-    let recentSearches: RecentSearches
+    private(set) var recentSearches: RecentSearches
     let playback: Playback
     let openSubtitles: OpenSubtitles
     /// The viewer's own folder, shared from their computer.
@@ -87,6 +91,8 @@ final class AppModel {
     var tab: AppTab = .home
     /// Each tab's own stack of pages.
     var paths: [AppTab: [Route]] = [:]
+    /// "Who's watching?" is up: when the app opens with more than one profile, and from the profile menu.
+    var choosingProfile: Bool
     /// Settings, shown as a sheet over every tab, and the pages open in it.
     var settingsOpen = false
     var settingsPath: [SettingsPage] = []
@@ -111,10 +117,14 @@ final class AppModel {
         let settings = Settings(dir: support)
         self.secrets = secrets
         self.settings = settings
-        Palette.current.colors = settings.state.theme.colors
-        library = Library(dir: support)
+        let profiles = ProfileStore(dir: support, theme: settings.state.theme)
+        self.profiles = profiles
+        choosingProfile = profiles.state.profiles.count > 1
+        let own = profiles.folder(profiles.state.currentId)
+        Palette.current.colors = profiles.state.current.theme.colors
+        library = Library(dir: own)
         catalog = Catalog(settings: settings, secrets: secrets)
-        recentSearches = RecentSearches(dir: support)
+        recentSearches = RecentSearches(dir: own)
         folder = FolderLibrary(dir: support, secrets: secrets)
         folder.setLocator { await FolderFinder.locate($0) }
         playback = Playback(settings: settings, secrets: secrets)
@@ -178,13 +188,38 @@ final class AppModel {
         Task { await refreshFolder(now: true) }
     }
 
-    /// The colour theme, kept in Settings and applied to the whole app at once.
+    /// The profile's colour theme, applied to the whole app at once.
     var theme: AppTheme {
-        get { settings.state.theme }
+        get { profiles.state.current.theme }
         set {
-            settings.update { var p = $0; p.theme = newValue; return p }
-            Palette.current.colors = newValue.colors
+            var p = profiles.state.current
+            p.theme = newValue
+            saveProfile(p)
         }
+    }
+
+    // MARK: Profiles
+
+    /// Changes to the profile with its own watchlist, history, searches and theme, and starts it at Home.
+    func use(_ id: String) {
+        choosingProfile = false
+        guard id != profiles.state.currentId, profiles.state.profiles.contains(where: { $0.id == id }) else { return }
+        library.flush()
+        profiles.select(id)
+        let own = profiles.folder(id)
+        library = Library(dir: own)
+        recentSearches = RecentSearches(dir: own)
+        carriedTracks = nil
+        carriedSpeed = nil
+        switched = nil
+        paths = [:]
+        tab = .home
+        Palette.current.colors = profiles.state.current.theme.colors
+    }
+
+    func saveProfile(_ profile: Profile) {
+        profiles.save(profile)
+        Palette.current.colors = profiles.state.current.theme.colors
     }
 
     // MARK: The viewer's folder
@@ -240,6 +275,21 @@ final class AppModel {
             play(request)
         } else {
             open(.sources(target, fromStart: fromStart))
+        }
+    }
+
+    /// Straight to the video when it is clear what plays: a film, or where a show was left. Else the title's page.
+    func playTitle(_ title: TitleRef, detail: TitleDetail? = nil) {
+        if let r = library.state.resumePoint(title.id) {
+            start(PlayTarget(title: title, season: r.season, episode: r.episode))
+        } else if title.kind == .movie {
+            start(PlayTarget(title: title))
+        } else if let d = detail.map(shaped), !d.episodes.isEmpty {
+            let first = d.episodes.filter { $0.season > 0 }.min { ($0.season, $0.episode) < ($1.season, $1.episode) }
+            let at = continuePoint(d, library.state) ?? first.map { Episode(season: $0.season, episode: $0.episode) }
+            if let at { start(PlayTarget(title: title, season: at.season, episode: at.episode)) } else { openTitle(title) }
+        } else {
+            openTitle(title)
         }
     }
 

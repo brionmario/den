@@ -45,9 +45,12 @@ struct CatalogShelf: View {
     var genre: Genre? = nil
     var listing: Listing? = nil
     var exclude: Set<String> = []
+    /// Its first ten, numbered.
+    var ranked = false
     var onLoaded: ([TitleRef]) -> Void = { _ in }
 
     @Environment(AppModel.self) private var app
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var items: [TitleRef]?
     @State private var error: String?
     @State private var attempt = 0
@@ -60,7 +63,9 @@ struct CatalogShelf: View {
             if listing != nil && source == nil {
                 EmptyView()
             } else if let list = (items ?? cached())?.filter({ !exclude.contains($0.id) }) {
-                if !list.isEmpty {
+                if ranked && list.count >= 10 {
+                    TopTenShelf(title: title, items: list)
+                } else if !list.isEmpty {
                     Shelf(title: title, items: list, open: app.openTitle, info: { resumeInfo(library, $0) }) { WatchlistMenu(title: $0) }
                 }
             } else if let error {
@@ -75,7 +80,7 @@ struct CatalogShelf: View {
                 VStack(alignment: .leading, spacing: 10) {
                     Text(title).font(.title3.weight(.semibold)).foregroundStyle(Palette.text)
                     // Same height as a shelf, so rows don't jump when posters arrive.
-                    Text("Loading…").foregroundStyle(Palette.muted).frame(height: 270, alignment: .leading)
+                    Text("Loading…").foregroundStyle(Palette.muted).frame(height: PosterSize.width(sizeClass) * 1.5, alignment: .leading)
                 }
                 .padding(.horizontal, Spacing.page)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -126,60 +131,6 @@ struct CatalogCredit: View {
             .foregroundStyle(Palette.muted)
             .padding(.horizontal, Spacing.page)
             .frame(maxWidth: .infinity, alignment: .leading)
-    }
-}
-
-// MARK: Categories
-
-/// Quiet tints, so a row of tiles reads as separate things without shouting.
-private let tileTints: [UInt32] = [0x3B2A2A, 0x2A3340, 0x3A3526, 0x263A33, 0x33293D, 0x2D3436, 0x3D2B33, 0x2A3A3D]
-
-private func tileTint(_ category: Category) -> Color {
-    let index = Category.tiles.firstIndex(of: category) ?? 0
-    return Color(hex: tileTints[index % tileTints.count])
-}
-
-/// A category to open: its name on a tinted tile.
-struct CategoryTile: View {
-    let category: Category
-    var height: CGFloat = 72
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Text(category.label)
-                .font(.headline)
-                .foregroundStyle(Palette.text)
-                .lineLimit(1)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
-                .background(tileTint(category), in: RoundedRectangle(cornerRadius: 10))
-                .contentShape(RoundedRectangle(cornerRadius: 10))
-        }
-        .buttonStyle(PressStyle())
-        .frame(height: height)
-    }
-}
-
-/// Every category as a row of tiles; each opens its page.
-struct CategoryRow: View {
-    let categories: [Category]
-    @Environment(AppModel.self) private var app
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Browse by category").font(.title3.weight(.semibold)).foregroundStyle(Palette.text)
-                .padding(.horizontal, Spacing.page)
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: Spacing.buttons) {
-                    ForEach(categories, id: \.key) { c in
-                        CategoryTile(category: c) { app.open(.category(c, nil)) }.frame(width: 160)
-                    }
-                }
-                .padding(.horizontal, Spacing.page)
-            }
-        }
     }
 }
 

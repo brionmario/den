@@ -178,7 +178,7 @@ private struct DetailBody: View {
                                 .font(.headline)
                                 .padding(.horizontal, 20).padding(.vertical, 12)
                                 .foregroundStyle(Palette.text)
-                                .overlay(Capsule().stroke(Color.white.opacity(0.3), lineWidth: 1))
+                                .glass(Capsule())
                                 .contentShape(Capsule())
                         }
                         .buttonStyle(PressStyle())
@@ -255,8 +255,7 @@ private struct RoundAction: View {
                 Image(systemName: icon)
                     .font(.system(size: 17, weight: .semibold))
                     .frame(width: 46, height: 46)
-                    .background(Color.white.opacity(0.1), in: Circle())
-                    .overlay(Circle().stroke(Color.white.opacity(0.18), lineWidth: 1))
+                    .glass(Circle())
                 Text(label).font(.caption).lineLimit(1)
             }
             .foregroundStyle(Palette.text)

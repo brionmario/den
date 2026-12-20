@@ -16,6 +16,7 @@ struct SearchScreen: View {
     @State private var error: String?
     @State private var busy = false
     @State private var filter: Kind?
+    @State private var suggested: [TitleRef] = []
 
     private var text: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var searching: Bool { text.count >= 2 }
@@ -44,14 +45,18 @@ struct SearchScreen: View {
                         .padding(.horizontal, Spacing.page)
                     }
                     VStack(alignment: .leading, spacing: 10) {
-                        Text("Browse by category").font(.title3.weight(.semibold)).foregroundStyle(Palette.text)
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 170), spacing: Spacing.buttons)], spacing: Spacing.buttons) {
-                            ForEach(categories, id: \.key) { c in
-                                CategoryTile(category: c) { app.open(.category(c, nil)) }
+                        ShelfTitle("Browse by category")
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 8) {
+                                ForEach(categories, id: \.key) { c in
+                                    Button { app.open(.category(c, nil)) } label: { Text(c.label).modifier(GlassChip()) }.buttonStyle(.plain)
+                                }
                             }
+                            .padding(.horizontal, Spacing.page)
                         }
+                        .scrollClipDisabled()
                     }
-                    .padding(.horizontal, Spacing.page)
+                    if !suggested.isEmpty { TitleRows(title: "Popular right now", items: suggested) }
                 } else {
                     if !list.isEmpty {
                         FlowChips(items: list, label: suggestionLabel, pick: pick)
@@ -82,6 +87,13 @@ struct SearchScreen: View {
         .navigationTitle("Search")
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Title, category or person")
         .onSubmit(of: .search) { keep() }
+        .task(id: app.catalog.primaryName) {
+            async let shows = try? app.catalog.row(.series)
+            async let movies = try? app.catalog.row(.movie)
+            let (s, m) = await (shows ?? [], movies ?? [])
+            // One of each in turn.
+            suggested = (0..<10).flatMap { i in [s, m].compactMap { $0.indices.contains(i) ? $0[i] : nil } }
+        }
         .task(id: "\(text)|\(app.settings.state.providers.map(\.rawValue))") { await search(text) }
     }
 
