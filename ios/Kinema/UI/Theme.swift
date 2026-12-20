@@ -1,29 +1,43 @@
+import KinemaServices
+import Observation
 import SwiftUI
 
-/// Filora's Midnight Violet, shared with the TV app (android/.../ui/Theme.kt).
-/// Surfaces stay dark and neutral; violet marks choices, progress and primary actions.
+/// The colours of the theme chosen in Settings. Views that use one are drawn again when the theme
+/// changes, because each reads `current`. The values are in KinemaServices/AppTheme.swift.
+@MainActor
 enum Palette {
-    static let background = Color(hex: 0x08080B)
-    static let surface = Color(hex: 0x1C1D27)
-    static let surfaceHigh = Color(hex: 0x252633)
-    static let text = Color(hex: 0xF2F0F8)
-    static let muted = Color(hex: 0x92929F)
-    static let accent = Color(hex: 0x8175E8)
-    static let onAccent = Color(hex: 0x101116)
-    /// Lavender, for violet text and marks that must stand out on dark surfaces.
-    static let accentHigh = Color(hex: 0xC5BDFB)
-    /// Violet that reads on a white or lavender fill.
-    static let accentOnLight = Color(hex: 0x4A3FB0)
-    /// A faint violet wash behind accent text.
-    static let accentWash = Color(hex: 0x26233F)
+    @Observable
+    final class Current {
+        var colors = AppTheme.dusk.colors
+    }
+
+    static let current = Current()
+
+    private static func color(_ key: KeyPath<ThemeColors, UInt32>) -> Color { Color(hex: current.colors[keyPath: key]) }
+
+    static var background: Color { color(\.background) }
+    static var surface: Color { color(\.surface) }
+    static var surfaceHigh: Color { color(\.surfaceHigh) }
+    static var text: Color { color(\.text) }
+    static var muted: Color { color(\.muted) }
+    /// Choices, progress and main buttons, with `onAccent` text on it.
+    static var accent: Color { color(\.accent) }
+    static var onAccent: Color { color(\.onAccent) }
+    /// The accent for marks on a white fill.
+    static var accentOnLight: Color { color(\.deep) }
+    /// A faint wash behind accent text.
+    static var accentWash: Color { color(\.accentWash) }
+    /// The theme's strong colour: the logo's bar, and switches, whose white knob would be lost on the accent.
+    static var mid: Color { color(\.mid) }
+    static var track: Color { color(\.wall) }
+    /// A panel on the background (settings detail).
+    static var panel: Color { color(\.panel) }
+    /// A card inside a panel.
+    static var raised: Color { color(\.raised) }
+    static var outline: Color { color(\.outline) }
+    static var hairline: Color { color(\.hairline) }
     static let error = Color(hex: 0xFF8A80)
     static let ok = Color(hex: 0x7BD88F)
-    /// A panel on the background (settings detail).
-    static let panel = Color(hex: 0x16171F)
-    /// A card inside a panel.
-    static let raised = Color(hex: 0x20212C)
-    static let outline = Color(hex: 0x30313D)
-    static let hairline = Color(hex: 0x282934)
 }
 
 /// Shared gaps: the same kind of thing is spaced the same on every screen.

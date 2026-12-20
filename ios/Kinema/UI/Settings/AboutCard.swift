@@ -10,11 +10,7 @@ struct AboutCard: View {
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "–"
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 16) {
-                Image("Mark")
-                    .resizable().scaledToFit().frame(height: 30)
-                    .frame(width: 56, height: 56)
-                    .background(Palette.surfaceHigh, in: RoundedRectangle(cornerRadius: 14))
-                    .accessibilityHidden(true)
+                DenTile()
                 VStack(alignment: .leading, spacing: 6) {
                     Text("The Den").font(.title3.weight(.semibold)).foregroundStyle(Palette.text)
                     Text("Your stories. Your screens.").font(.footnote).foregroundStyle(Palette.muted)

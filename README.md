@@ -1,19 +1,28 @@
-# The Den
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/logo-on-dark.svg">
+    <img src="docs/brand/logo-on-light.svg" width="220" alt="The Den">
+  </picture>
+</p>
 
-*Your films, your shows, your living room.*
+<h1 align="center">The Den</h1>
 
-[![Licence](https://img.shields.io/badge/licence-Apache%202.0-blue)](LICENSE)
-![iOS and iPadOS 18+](https://img.shields.io/badge/iOS%20%C2%B7%20iPadOS-18%2B-000000?logo=apple&logoColor=white)
-![Swift](https://img.shields.io/badge/Swift-SwiftUI-F05138?logo=swift&logoColor=white)
+<p align="center">
+  <b>A home theatre for iPhone and iPad that plays the videos in a folder on your own computer.</b><br>
+  Share a folder, type a six-digit code, and your films and shows appear with their artwork.<br>
+  No account, no ads, no tracking.
+</p>
 
-**A home theatre for iPhone and iPad that plays the videos in a folder on your
-own computer.** Share a folder, type a six-digit code, and your films and shows
-appear with their artwork, ready to play over your home network. No account, no
-ads, no tracking.
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/licence-Apache%202.0-C2578F" alt="Licence: Apache 2.0"></a>
+  <img src="https://img.shields.io/badge/iOS%20%C2%B7%20iPadOS-18%2B-4A2C7A?logo=apple&logoColor=white" alt="iOS and iPadOS 18 or later">
+  <img src="https://img.shields.io/badge/Swift-SwiftUI-4A2C7A?logo=swift&logoColor=white" alt="Swift and SwiftUI">
+</p>
 
-<p>
-  <img src="docs/screenshots/the-den-home.jpg" width="300" alt="The Den's Home: Night of the Living Dead fills the top with its logo, a white Play button and round buttons for Watchlist and About, above Continue watching with Pioneer One partly watched">
-  <img src="docs/screenshots/the-den-title.jpg" width="300" alt="The page for Tears of Steel: its picture and logo, 2012, 12 min, IMDb 5.6, its story, and buttons for Play, Watchlist, Mark watched and About">
+<p align="center">
+  <img src="docs/screenshots/the-den-home.jpg" width="270" alt="Home in the Dusk theme: Night of the Living Dead fills the top, with the den logo above it, an amber Play button, and Continue watching below">
+  <img src="docs/screenshots/the-den-title.jpg" width="270" alt="The page for Tears of Steel: its picture and logo, 2012, 12 min, IMDb 5.6, and buttons for Play, Watchlist, Watched and About">
+  <img src="docs/screenshots/the-den-themes.jpg" width="270" alt="The Theme page in Settings: cards for Dusk, Seventies, Velvet, Midnight, Aurora, Ember, Pine and Citrus, each showing the logo and Play button in its colours">
 </p>
 
 > The Den is based on **[Filora](https://github.com/PasinduYeshan/filora)** by
@@ -26,6 +35,7 @@ ads, no tracking.
 - [Set it up](#set-it-up)
 - [Add TMDB](#add-tmdb)
 - [Name your files](#name-your-files)
+- [Themes](#themes)
 - [Server options](#server-options)
 - [Online sources](#online-sources)
 - [Android apps](#android-apps)
@@ -45,6 +55,7 @@ ads, no tracking.
   the player, and comes on by itself in your language.
 - **A full player.** Speed, audio and subtitle tracks, Picture in Picture,
   AirPlay and lock-screen controls.
+- **Eleven themes.** Change the whole app's colours in a tap.
 - **Private.** Only devices you pair can see the folder, and nothing in it is
   ever changed.
 
@@ -102,6 +113,30 @@ and is sent only to TMDB.
 | Subtitles | `Film (2019).en.srt`, beside the video |
 | To settle a match | `Film {imdb-tt0111161}.mkv` |
 
+## Themes
+
+Open **Settings › Theme** and tap one; the whole app changes at once and keeps
+your choice.
+
+| Theme | Colours |
+| --- | --- |
+| **Dusk**, the one it starts with | Purple sky, last light |
+| **Seventies** | Burnt orange and brown |
+| **Velvet** | Cinema seats and curtains |
+| **Midnight** | Navy with a warm window |
+| **Aurora** | Teal and pale green |
+| **Ember** | Coals in the dark |
+| **Pine** | Forest green and lamplight |
+| **Citrus** | Bright, hard to miss |
+| **Violet** | Lavender on near black |
+| **Popcorn** | Deep red and cream |
+| **Ink** | Black and white |
+
+To add your own, add a case to
+[`AppTheme.swift`](ios/KinemaKit/Sources/KinemaServices/AppTheme.swift): six
+colours, and the rest are mixed from them. `swift test` checks that its text is
+easy to read.
+
 ## Server options
 
 | Option | Or set | What |
@@ -135,6 +170,7 @@ under their own name. They don't play from a folder. See
 | --- | --- |
 | [`ios/`](ios) | The iPhone and iPad app: Swift and SwiftUI |
 | [`ios/KinemaKit`](ios/KinemaKit) | Its rules and services, apart from the screens |
+| [`docs/brand`](docs/brand) | The logo, app icon and favicon |
 | [`server/`](server) | The folder server: one Python file, standard library only |
 | [`android/`](android), [`site/`](site) | Filora's Android apps and website |
 
@@ -159,6 +195,8 @@ The Den is based on.
   product uses the TMDB API but is not endorsed or certified by TMDB.
 - Subtitle search by [OpenSubtitles.com](https://www.opensubtitles.com), with
   your own API key. Skip times from [IntroDB](https://introdb.app).
+- The logo's letters are from [Outfit](https://github.com/Outfitio/Outfit-Fonts),
+  under the SIL Open Font License.
 - Pictured: *Night of the Living Dead* (1968), *Pioneer One* (2010), and
   *Tears of Steel* and *Sintel* (© Blender Foundation, CC BY 3.0).
 

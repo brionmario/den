@@ -348,7 +348,7 @@ struct PlayerSpeedPanel: View {
                 } label: {
                     Text(speedLabel(s))
                         .font(.footnote.weight(.semibold))
-                        .foregroundStyle(on ? Palette.accentHigh : Palette.muted)
+                        .foregroundStyle(on ? Palette.accent : Palette.muted)
                         .padding(.horizontal, 10)
                         .frame(minWidth: 44, minHeight: 32)
                         .background(on ? Palette.accentWash : .clear, in: Capsule())

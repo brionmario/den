@@ -111,6 +111,7 @@ final class AppModel {
         let settings = Settings(dir: support)
         self.secrets = secrets
         self.settings = settings
+        Palette.current.colors = settings.state.theme.colors
         library = Library(dir: support)
         catalog = Catalog(settings: settings, secrets: secrets)
         recentSearches = RecentSearches(dir: support)
@@ -175,6 +176,15 @@ final class AppModel {
         settings.update { var p = $0; p.providers = [.tmdb] + p.providers.filter { $0 != .tmdb }; return p }
         folder.retryMissed()
         Task { await refreshFolder(now: true) }
+    }
+
+    /// The colour theme, kept in Settings and applied to the whole app at once.
+    var theme: AppTheme {
+        get { settings.state.theme }
+        set {
+            settings.update { var p = $0; p.theme = newValue; return p }
+            Palette.current.colors = newValue.colors
+        }
     }
 
     // MARK: The viewer's folder

@@ -17,7 +17,7 @@ struct RootView: View {
             Tab(value: AppTab.search, role: .search) { stack(.search) }
         }
         .tabViewStyle(.sidebarAdaptable)
-        .tint(.white)
+        .tint(Palette.accent)
         .task(id: scenePhase) { if scenePhase == .active { await app.refreshFolder() } }
         .sheet(isPresented: $app.settingsOpen) {
             SettingsSheet()
@@ -75,7 +75,7 @@ struct RootView: View {
 }
 
 /// The gear on each tab's first page. The bar would put it in the screen's corner;
-/// it sits in from the edge instead, in line with the page's content. A violet dot on it
+/// it sits in from the edge instead, in line with the page's content. A dot on it
 /// says there is nothing to play from yet.
 private struct SettingsGear: ToolbarContent {
     let needsSetup: Bool

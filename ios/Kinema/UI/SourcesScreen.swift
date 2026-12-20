@@ -763,7 +763,7 @@ private struct PreparingScreen: View {
                 }
                 LoadingBar().padding(.top, 18)
                 Text(status).foregroundStyle(Palette.muted).padding(.top, 6)
-                if let note { Text(note).font(.footnote).foregroundStyle(Palette.accentHigh).multilineTextAlignment(.center) }
+                if let note { Text(note).font(.footnote).foregroundStyle(Palette.accent).multilineTextAlignment(.center) }
                 if let action {
                     Button(action, action: onAction).buttonStyle(.bordered).tint(Palette.text).padding(.top, 20)
                 }
@@ -778,7 +778,7 @@ private struct PreparingScreen: View {
     }
 }
 
-/// A thin track with a violet segment sliding across it, for waits of unknown length.
+/// A thin track with an accent segment sliding across it, for waits of unknown length.
 private struct LoadingBar: View {
     private let width: CGFloat = 220, segment: CGFloat = 0.32
     @State private var slide: CGFloat = -0.32

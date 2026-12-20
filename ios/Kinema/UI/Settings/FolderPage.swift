@@ -38,7 +38,7 @@ private struct FolderSetup: View {
                 ForEach(finder.found) { f in
                     Button { pick(f) } label: {
                         HStack(spacing: 14) {
-                            Image(systemName: "desktopcomputer").foregroundStyle(Palette.accentHigh).frame(width: 28)
+                            Image(systemName: "desktopcomputer").foregroundStyle(Palette.accent).frame(width: 28)
                             Text(f.name).foregroundStyle(Palette.text)
                             Spacer()
                             if reaching == f.id { ProgressView() } else { Image(systemName: "chevron.right").font(.footnote).foregroundStyle(Palette.muted) }
@@ -207,6 +207,7 @@ private struct FolderConnected: View {
                 Toggle(isOn: settingsBinding(app, \.folderOnly)) {
                     IconLabel("play.house") { TwoLines("Show only my folder", "Hides online titles from Home, Movies, Shows and Search.") }
                 }
+                .tint(Palette.mid)
             }
             Section {
                 Button("Disconnect", role: .destructive) { leaving = true }

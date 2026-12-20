@@ -16,6 +16,7 @@ accepts.
 | `android/shared/.../data` | Catalog, playback resolver, library, settings, encrypted tokens, `Http`. |
 | `android/shared/.../model` | Plain rules in Kotlin, such as `SkipRule`. Unit tested. |
 | `android/shared/.../core` | Rules adapted from Kinema: file choice, ranking, episode order, track labels. No network. |
+| `ios/KinemaKit/.../AppTheme.swift` | The iPad and iPhone app's colour themes. Screens read them through `Palette` in `ios/Kinema/UI/Theme.swift`, never as fixed colours. |
 | `server/` | The folder server: shares a folder of videos with the iPad and iPhone app. One Python file, standard library only. |
 | `site/` | The website (GitHub Pages): home, features, guide, roadmap. |
 | `scripts/` | `upstream-check.sh`, `tv-install.sh`, `ipad-install.sh`, `release.sh`, `make-gif.swift`. |

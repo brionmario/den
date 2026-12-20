@@ -115,6 +115,7 @@ struct HomeScreen: View {
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .clearTopBar()
+        .toolbar { HomeLogo() }
         .task(id: "\(only)|\(app.catalog.primaryName)") {
             guard !only else { return }
             async let shows = try? app.catalog.row(.series)
@@ -141,6 +142,21 @@ struct HomeScreen: View {
         } message: { _ in
             Text("It leaves Continue watching but keeps its place and watched episodes. Playing it brings it back.")
         }
+    }
+}
+
+/// The logo at the top of Home, in line with the page's content and the gear across from it.
+private struct HomeLogo: ToolbarContent {
+    var body: some ToolbarContent {
+        if #available(iOS 26, *) {
+            ToolbarItem(placement: .topBarLeading) { logo }.sharedBackgroundVisibility(.hidden)
+        } else {
+            ToolbarItem(placement: .topBarLeading) { logo }
+        }
+    }
+
+    private var logo: some View {
+        DenLogo(width: 54).shadow(color: .black.opacity(0.45), radius: 6).padding(.leading, Spacing.page - 16).fixedSize()
     }
 }
 

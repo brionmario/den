@@ -43,7 +43,7 @@ struct TitleLogo: View {
     }
 }
 
-/// The one main action on a page: white, so it reads over any picture.
+/// The one main action on a page, in the theme's accent: light in every theme, so it reads over any picture.
 struct PlayPill: View {
     let label: String
     let action: () -> Void
@@ -55,8 +55,8 @@ struct PlayPill: View {
                 .lineLimit(1)
                 .padding(.horizontal, 26)
                 .frame(height: 48)
-                .foregroundStyle(.black)
-                .background(.white, in: Capsule())
+                .foregroundStyle(Palette.onAccent)
+                .background(Palette.accent, in: Capsule())
                 .contentShape(Capsule())
         }
         .buttonStyle(PressStyle())

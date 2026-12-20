@@ -9,7 +9,7 @@ private let INTRODB_NOTE =
 
 /// The pages one tap into Settings.
 enum SettingsPage: Hashable {
-    case folder, debrid, tmdb, openSubtitles, subtitles, catalog, about
+    case theme, folder, debrid, tmdb, openSubtitles, subtitles, catalog, about
 }
 
 /// Settings as a sheet over every tab, with its own stack of pages.
@@ -26,6 +26,7 @@ struct SettingsSheet: View {
                 }
                 .navigationDestination(for: SettingsPage.self) { page in
                     switch page {
+                    case .theme: ThemePage()
                     case .folder: FolderPage()
                     case .debrid: DebridPage()
                     case .tmdb: TmdbPage()
@@ -56,7 +57,7 @@ private struct SettingsHome: View {
                 NavigationLink(value: SettingsPage.folder) {
                     LabeledContent {
                         if !app.folder.connected {
-                            Text("Set up").foregroundStyle(Palette.accentHigh)
+                            Text("Set up").foregroundStyle(Palette.accent)
                         } else if case .failed = app.folderStatus {
                             Text("Not reachable").foregroundStyle(Palette.error)
                         } else {
@@ -68,6 +69,14 @@ private struct SettingsHome: View {
                 }
             } header: {
                 SectionTitle("Your videos")
+            }
+
+            Section {
+                NavigationLink(value: SettingsPage.theme) {
+                    LabeledContent { Text(app.theme.label) } label: { IconLabel("paintpalette") { Text("Theme") } }
+                }
+            } header: {
+                SectionTitle("Appearance")
             }
 
             Section {
@@ -95,6 +104,7 @@ private struct SettingsHome: View {
                 Toggle(isOn: binding(\.autoplayNext)) {
                     IconLabel("forward.end") { TwoLines("Play the next episode", "Counts down from 10 when the credits start.") }
                 }
+                .tint(Palette.mid)
                 NavigationLink {
                     ChoicePage(title: "Skip intros and recaps", options: SkipMode.allCases, selection: binding(\.skipMode), label: \.label, help: \.help, footer: INTRODB_NOTE)
                 } label: {
@@ -103,6 +113,7 @@ private struct SettingsHome: View {
                 Toggle(isOn: binding(\.externalPlayer)) {
                     IconLabel("arrow.up.forward.app") { TwoLines("External player", "VLC or Infuse. That app gets the debrid link, and progress isn't tracked.") }
                 }
+                .tint(Palette.mid)
             } header: {
                 SectionTitle("Watching")
             }
@@ -165,7 +176,7 @@ private struct AccountRow: View {
 
     @ViewBuilder private var state: some View {
         if !app.secrets.has(secret) {
-            Text(needed ? "Not connected" : "Not added").foregroundStyle(needed ? Palette.accentHigh : Palette.muted)
+            Text(needed ? "Not connected" : "Not added").foregroundStyle(needed ? Palette.accent : Palette.muted)
         } else {
             switch app.accountChecks[secret] {
             case .ok: Text("Connected").foregroundStyle(Palette.ok)
@@ -186,12 +197,7 @@ private struct SettingsHeader: View {
     var body: some View {
         let _ = app.secrets.revision
         HStack(spacing: 16) {
-            Image("Mark")
-                .resizable()
-                .scaledToFit()
-                .frame(width: 30, height: 30)
-                .frame(width: 56, height: 56)
-                .background(Palette.accentWash, in: RoundedRectangle(cornerRadius: 14))
+            DenTile()
             VStack(alignment: .leading, spacing: 2) {
                 Text("The Den").font(.title2.bold())
                 Text("Version \(appVersion)").font(.subheadline).foregroundStyle(Palette.muted)
@@ -206,7 +212,7 @@ private struct SettingsHeader: View {
         if app.folder.connected && !app.secrets.has(debrid) {
             Pill(text: "Ready to play", color: Palette.ok, wash: Palette.ok.opacity(0.14), dot: true)
         } else if !app.secrets.has(debrid) {
-            Pill(text: "Not set up yet", color: Palette.accentHigh, wash: Palette.accentWash)
+            Pill(text: "Not set up yet", color: Palette.accent, wash: Palette.accentWash)
         } else {
             switch app.accountChecks[debrid] {
             case .ok: Pill(text: "Ready to play", color: Palette.ok, wash: Palette.ok.opacity(0.14), dot: true)
@@ -235,7 +241,7 @@ private struct Pill: View {
     }
 }
 
-/// A row's label with a small violet tile for its icon, like the system's own Settings.
+/// A row's label with a small tinted tile for its icon, like the system's own Settings.
 struct IconLabel<Title: View>: View {
     let symbol: String
     @ViewBuilder let title: () -> Title
@@ -251,7 +257,7 @@ struct IconLabel<Title: View>: View {
         } icon: {
             Image(systemName: symbol)
                 .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(Palette.accentHigh)
+                .foregroundStyle(Palette.accent)
                 .frame(width: 32, height: 32)
                 .background(Palette.accentWash, in: RoundedRectangle(cornerRadius: 9))
         }
@@ -414,7 +420,7 @@ private struct DebridRow: View {
             Spacer(minLength: 8)
             Text(inUse ? "In use" : hasKey ? "Use" : "Add \(service.noun)")
                 .font(inUse ? .subheadline.weight(.semibold) : .subheadline)
-                .foregroundStyle(inUse || !hasKey ? Palette.accentHigh : Palette.muted)
+                .foregroundStyle(inUse || !hasKey ? Palette.accent : Palette.muted)
         }
         .padding(.vertical, 6)
         .contentShape(Rectangle())
@@ -595,6 +601,7 @@ private struct SubtitlesSection: View {
                     Text("Forced subtitles for foreign dialogue always show.").font(.footnote).foregroundStyle(Palette.muted)
                 }
             }
+            .tint(Palette.mid)
         } footer: {
             Text("While watching, change tracks with the captions button in the player controls.")
         }

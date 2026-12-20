@@ -150,6 +150,7 @@ public struct Prefs: Sendable, Equatable {
     public var subtitleSize: SubtitleSize = .medium
     /** Show only what is in the viewer's own folder, while one is connected. */
     public var folderOnly = false
+    public var theme: AppTheme = .dusk
 
     public init() {}
 }
@@ -199,6 +200,7 @@ public final class Settings: Observable, @unchecked Sendable {
         p.subtitleStyle = string("subtitle_style").flatMap(SubtitleStyle.init(rawValue:)) ?? defaults.subtitleStyle
         p.subtitleSize = string("subtitle_size").flatMap(SubtitleSize.init(rawValue:)) ?? defaults.subtitleSize
         p.folderOnly = bool("folder_only", defaults.folderOnly)
+        p.theme = string("theme").flatMap(AppTheme.init(rawValue:)) ?? defaults.theme
         return p
     }
 
@@ -216,6 +218,7 @@ public final class Settings: Observable, @unchecked Sendable {
             "subtitle_style": p.subtitleStyle.rawValue,
             "subtitle_size": p.subtitleSize.rawValue,
             "folder_only": p.folderOnly,
+            "theme": p.theme.rawValue,
         ]
         if let a = p.audioLanguage { raw["audio_language"] = a }
         return try? JSONSerialization.data(withJSONObject: raw, options: [.sortedKeys, .prettyPrinted])
