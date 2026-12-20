@@ -1,5 +1,6 @@
 import KinemaCore
 import SwiftUI
+import Perception
 
 /**
  * The filters in a row: Genre, and with TMDB Year, Rating and Language, then
@@ -22,57 +23,71 @@ struct FilterBar: View {
     @Environment(AppModel.self) private var app
 
     var body: some View {
-        let _ = app.settings.state.providers
-        let full = app.catalog.filtersActive
-        let genres = app.catalog.genres(kind)
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: Spacing.buttons) {
-                FacetMenu(label: "Genre", value: filters.genre?.label ?? "Any", set: filters.genre != nil) {
-                    choice("Any", filters.genre == nil) { onFilters(with { $0.genre = nil }) }
-                    ForEach(genres, id: \.self) { g in
-                        choice(g.label, filters.genre == g) { onFilters(with { $0.genre = g }) }
-                    }
-                }
-                if full {
-                    FacetMenu(label: "Year", value: filters.years == .all ? "Any" : filters.years.label, set: filters.years != .all) {
-                        ForEach(Years.allCases, id: \.self) { y in
-                            choice(y.label, filters.years == y) { onFilters(with { $0.years = y }) }
-                        }
-                    }
-                    FacetMenu(label: "Rating", value: filters.rating == .all ? "Any" : filters.rating.label, set: filters.rating != .all) {
-                        ForEach(MinRating.allCases, id: \.self) { r in
-                            choice(r.label, filters.rating == r) { onFilters(with { $0.rating = r }) }
-                        }
-                    }
-                    FacetMenu(label: "Language", value: filters.origin.label, set: filters.origin != .all) {
-                        choice("Any", filters.origin == .all) { onFilters(with { $0.origin = .all }) }
-                        Section("Language") {
-                            ForEach(Origin.languages, id: \.self) { o in
-                                choice(o.label, filters.origin == o) { onFilters(with { $0.origin = o }) }
-                            }
-                        }
-                        Section("Made in") {
-                            ForEach(Origin.countries, id: \.self) { o in
-                                choice(o.label, filters.origin == o) { onFilters(with { $0.origin = o }) }
+        WithPerceptionTracking {
+            let _ = app.settings.state.providers
+            let full = app.catalog.filtersActive
+            let genres = app.catalog.genres(kind)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: Spacing.buttons) {
+                    FacetMenu(label: "Genre", value: filters.genre?.label ?? "Any", set: filters.genre != nil) {
+                        choice("Any", filters.genre == nil) { onFilters(with { $0.genre = nil }) }
+                        ForEach(genres, id: \.self) { g in
+                            WithPerceptionTracking {
+                                choice(g.label, filters.genre == g) { onFilters(with { $0.genre = g }) }
                             }
                         }
                     }
-                }
-                if clearable ?? !filters.isEmpty {
-                    Button("Clear") { if let onClear { onClear() } else { onFilters(Filters()) } }
-                        .buttonStyle(ChipStyle(selected: false))
-                }
-                Spacer(minLength: 0)
-                if let sort, sorts.count > 1 {
-                    FacetMenu(label: "Sort", value: sort.label, set: false) {
-                        ForEach(sorts, id: \.self) { o in
-                            choice(o.label, o == sort) { onSort(o) }
+                    if full {
+                        FacetMenu(label: "Year", value: filters.years == .all ? "Any" : filters.years.label, set: filters.years != .all) {
+                            ForEach(Years.allCases, id: \.self) { y in
+                                WithPerceptionTracking {
+                                    choice(y.label, filters.years == y) { onFilters(with { $0.years = y }) }
+                                }
+                            }
+                        }
+                        FacetMenu(label: "Rating", value: filters.rating == .all ? "Any" : filters.rating.label, set: filters.rating != .all) {
+                            ForEach(MinRating.allCases, id: \.self) { r in
+                                WithPerceptionTracking {
+                                    choice(r.label, filters.rating == r) { onFilters(with { $0.rating = r }) }
+                                }
+                            }
+                        }
+                        FacetMenu(label: "Language", value: filters.origin.label, set: filters.origin != .all) {
+                            choice("Any", filters.origin == .all) { onFilters(with { $0.origin = .all }) }
+                            Section("Language") {
+                                ForEach(Origin.languages, id: \.self) { o in
+                                    WithPerceptionTracking {
+                                        choice(o.label, filters.origin == o) { onFilters(with { $0.origin = o }) }
+                                    }
+                                }
+                            }
+                            Section("Made in") {
+                                ForEach(Origin.countries, id: \.self) { o in
+                                    WithPerceptionTracking {
+                                        choice(o.label, filters.origin == o) { onFilters(with { $0.origin = o }) }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if clearable ?? !filters.isEmpty {
+                        Button("Clear") { if let onClear { onClear() } else { onFilters(Filters()) } }
+                            .buttonStyle(ChipStyle(selected: false))
+                    }
+                    Spacer(minLength: 0)
+                    if let sort, sorts.count > 1 {
+                        FacetMenu(label: "Sort", value: sort.label, set: false) {
+                            ForEach(sorts, id: \.self) { o in
+                                WithPerceptionTracking {
+                                    choice(o.label, o == sort) { onSort(o) }
+                                }
+                            }
                         }
                     }
                 }
+                .padding(.horizontal, Spacing.page)
+                .padding(.vertical, 2)
             }
-            .padding(.horizontal, Spacing.page)
-            .padding(.vertical, 2)
         }
     }
 
@@ -97,16 +112,18 @@ private struct FacetMenu<Choices: View>: View {
     @ViewBuilder let choices: () -> Choices
 
     var body: some View {
-        Menu {
-            choices()
-        } label: {
-            HStack(spacing: 6) {
-                Text(label).opacity(0.7)
-                Text(value)
-                Image(systemName: "chevron.down").font(.caption2.weight(.semibold)).opacity(0.7)
+        WithPerceptionTracking {
+            Menu {
+                choices()
+            } label: {
+                HStack(spacing: 6) {
+                    Text(label).opacity(0.7)
+                    Text(value)
+                    Image(systemName: "chevron.down").font(.caption2.weight(.semibold)).opacity(0.7)
+                }
             }
+            .buttonStyle(ChipStyle(selected: set))
         }
-        .buttonStyle(ChipStyle(selected: set))
     }
 }
 
@@ -114,7 +131,9 @@ private struct FacetMenu<Choices: View>: View {
 private struct ChipGround: ViewModifier {
     let selected: Bool
     func body(content: Content) -> some View {
-        if selected { content.background(Palette.accent, in: Capsule()) } else { content.glass(Capsule()) }
+        WithPerceptionTracking {
+            if selected { content.background(Palette.accent, in: Capsule()) } else { content.glass(Capsule()) }
+        }
     }
 }
 
@@ -140,10 +159,14 @@ struct ChipPicker<Value: Hashable>: View {
     let label: (Value) -> String
 
     var body: some View {
-        HStack(spacing: Spacing.buttons) {
-            ForEach(options, id: \.self) { option in
-                Button(label(option)) { selection = option }
-                    .buttonStyle(ChipStyle(selected: option == selection))
+        WithPerceptionTracking {
+            HStack(spacing: Spacing.buttons) {
+                ForEach(options, id: \.self) { option in
+                    WithPerceptionTracking {
+                        Button(label(option)) { selection = option }
+                            .buttonStyle(ChipStyle(selected: option == selection))
+                    }
+                }
             }
         }
     }

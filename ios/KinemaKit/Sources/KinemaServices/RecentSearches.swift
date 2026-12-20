@@ -1,12 +1,12 @@
 // Ported from android/app/src/main/java/com/yeshandev/kinematv/data/RecentSearches.kt at 5570daf.
 import Foundation
-import Observation
+import Perception
 
 /** The last few searches that led somewhere, newest first. Kept on the device only. */
-public final class RecentSearches: Observable, @unchecked Sendable {
+public final class RecentSearches: Perceptible, @unchecked Sendable {
     private let file: URL?
     private let storage: Locked<[String]>
-    private let registrar = ObservationRegistrar()
+    private let registrar = PerceptionRegistrar()
 
     /** [dir] nil keeps them in memory only. */
     public init(dir: URL?) {
@@ -48,3 +48,6 @@ public final class RecentSearches: Observable, @unchecked Sendable {
         Array(([query] + list.filter { $0.caseInsensitiveCompare(query) != .orderedSame }).prefix(MAX))
     }
 }
+
+@available(iOS 17, macOS 14, *)
+extension RecentSearches: Observable {}

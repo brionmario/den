@@ -1,6 +1,7 @@
 import AetherEngine
 import KinemaCore
 import SwiftUI
+import Perception
 
 /// Round icon button on the video.
 struct PlayerIconButton: View {
@@ -10,15 +11,17 @@ struct PlayerIconButton: View {
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: size, weight: .semibold))
-                .foregroundStyle(.white)
-                .frame(width: size * 2.2, height: size * 2.2)
-                .contentShape(Circle())
+        WithPerceptionTracking {
+            Button(action: action) {
+                Image(systemName: symbol)
+                    .font(.system(size: size, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: size * 2.2, height: size * 2.2)
+                    .contentShape(Circle())
+            }
+            .buttonStyle(PressStyle())
+            .accessibilityLabel(label)
         }
-        .buttonStyle(PressStyle())
-        .accessibilityLabel(label)
     }
 }
 
@@ -40,22 +43,24 @@ struct PlayerControls: View {
     @State private var thumbTask: Task<Void, Never>?
 
     var body: some View {
-        ZStack {
-            LinearGradient(colors: [.black.opacity(0.65), .clear, .clear, .black.opacity(0.75)], startPoint: .top, endPoint: .bottom)
-                .ignoresSafeArea()
-                .allowsHitTesting(false)
+        WithPerceptionTracking {
+            ZStack {
+                LinearGradient(colors: [.black.opacity(0.65), .clear, .clear, .black.opacity(0.75)], startPoint: .top, endPoint: .bottom)
+                    .ignoresSafeArea()
+                    .allowsHitTesting(false)
 
-            VStack(spacing: 0) {
-                top
-                Spacer()
-                bottom
+                VStack(spacing: 0) {
+                    top
+                    Spacer()
+                    bottom
+                }
+                .padding(.horizontal, 24)
+                .padding(.vertical, 16)
+
+                center
             }
-            .padding(.horizontal, 24)
-            .padding(.vertical, 16)
-
-            center
+            .transition(.opacity)
         }
-        .transition(.opacity)
     }
 
     private var top: some View {
@@ -134,14 +139,18 @@ struct PlayerControls: View {
             // On the row, not the button: the row is drawn in three versions, and each would open its own.
             .coordinateSpace(.named("actions"))
             .popover(isPresented: $model.showSpeed, attachmentAnchor: .rect(.rect(speedFrame)), arrowEdge: .bottom) {
-                PlayerSpeedPanel(model: model)
-                    .presentationCompactAdaptation(.popover)
-                    .presentationBackground(Palette.panel)
+                WithPerceptionTracking {
+                    PlayerSpeedPanel(model: model)
+                        .presentationCompactAdaptation(.popover)
+                        .presentationBackground(Palette.panel)
+                }
             }
         }
         .background(GeometryReader { geo in
-            Color.clear.onAppear { bottomBar = geo.frame(in: .global).minY }
-                .onChange(of: geo.frame(in: .global).minY) { _, y in bottomBar = y }
+            WithPerceptionTracking {
+                Color.clear.onAppear { bottomBar = geo.frame(in: .global).minY }
+                    .onChange(of: geo.frame(in: .global).minY) { _, y in bottomBar = y }
+            }
         })
     }
 
@@ -167,36 +176,38 @@ struct PlayerControls: View {
 
     private var scrubber: some View {
         GeometryReader { geo in
-            let duration = max(model.duration, 0.001)
-            let shown = scrubbing ?? model.position
-            let fraction = min(max(shown / duration, 0), 1)
-            ZStack(alignment: .leading) {
-                Capsule().fill(.white.opacity(0.25)).frame(height: scrubbing == nil ? 5 : 8)
-                Capsule().fill(Palette.accent).frame(width: geo.size.width * fraction, height: scrubbing == nil ? 5 : 8)
-                Circle().fill(.white).frame(width: scrubbing == nil ? 14 : 22)
-                    .offset(x: geo.size.width * fraction - (scrubbing == nil ? 7 : 11))
-                if let seconds = scrubbing {
-                    preview(seconds)
-                        .offset(x: min(max(geo.size.width * fraction - 90, 0), geo.size.width - 180), y: -86)
+            WithPerceptionTracking {
+                let duration = max(model.duration, 0.001)
+                let shown = scrubbing ?? model.position
+                let fraction = min(max(shown / duration, 0), 1)
+                ZStack(alignment: .leading) {
+                    Capsule().fill(.white.opacity(0.25)).frame(height: scrubbing == nil ? 5 : 8)
+                    Capsule().fill(Palette.accent).frame(width: geo.size.width * fraction, height: scrubbing == nil ? 5 : 8)
+                    Circle().fill(.white).frame(width: scrubbing == nil ? 14 : 22)
+                        .offset(x: geo.size.width * fraction - (scrubbing == nil ? 7 : 11))
+                    if let seconds = scrubbing {
+                        preview(seconds)
+                            .offset(x: min(max(geo.size.width * fraction - 90, 0), geo.size.width - 180), y: -86)
+                    }
                 }
+                .frame(height: 28)
+                .contentShape(Rectangle())
+                .gesture(
+                    DragGesture(minimumDistance: 0)
+                        .onChanged { value in
+                            let at = min(max(value.location.x / geo.size.width, 0), 1) * duration
+                            scrubbing = at
+                            model.touch()
+                            requestThumbnail(at)
+                        }
+                        .onEnded { _ in
+                            if let at = scrubbing { model.seek(to: at) }
+                            scrubbing = nil
+                            thumbnail = nil
+                        }
+                )
+                .animation(.easeOut(duration: 0.12), value: scrubbing == nil)
             }
-            .frame(height: 28)
-            .contentShape(Rectangle())
-            .gesture(
-                DragGesture(minimumDistance: 0)
-                    .onChanged { value in
-                        let at = min(max(value.location.x / geo.size.width, 0), 1) * duration
-                        scrubbing = at
-                        model.touch()
-                        requestThumbnail(at)
-                    }
-                    .onEnded { _ in
-                        if let at = scrubbing { model.seek(to: at) }
-                        scrubbing = nil
-                        thumbnail = nil
-                    }
-            )
-            .animation(.easeOut(duration: 0.12), value: scrubbing == nil)
         }
         .frame(height: 28)
     }
@@ -243,26 +254,28 @@ struct PlayerActionPill: View {
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: 8) {
-                Image(systemName: symbol).font(.system(size: 16, weight: .semibold))
-                if style != .icon { Text(label).font(.subheadline.weight(.semibold)).lineLimit(1).fixedSize() }
-                if style == .full, let value {
-                    Text(value).font(.subheadline.monospacedDigit())
-                        .foregroundStyle(active ? Palette.accentOnLight : .white.opacity(0.7))
-                        .lineLimit(1)
-                        .fixedSize()
+        WithPerceptionTracking {
+            Button(action: action) {
+                HStack(spacing: 8) {
+                    Image(systemName: symbol).font(.system(size: 16, weight: .semibold))
+                    if style != .icon { Text(label).font(.subheadline.weight(.semibold)).lineLimit(1).fixedSize() }
+                    if style == .full, let value {
+                        Text(value).font(.subheadline.monospacedDigit())
+                            .foregroundStyle(active ? Palette.accentOnLight : .white.opacity(0.7))
+                            .lineLimit(1)
+                            .fixedSize()
+                    }
                 }
+                .foregroundStyle(active ? Palette.background : .white)
+                .padding(.horizontal, style == .icon ? 0 : 16)
+                .frame(minWidth: style == .icon ? 48 : nil, minHeight: 44, maxHeight: 44)
+                .modifier(ControlGround(active: active))
+                .contentShape(Capsule())
             }
-            .foregroundStyle(active ? Palette.background : .white)
-            .padding(.horizontal, style == .icon ? 0 : 16)
-            .frame(minWidth: style == .icon ? 48 : nil, minHeight: 44, maxHeight: 44)
-            .modifier(ControlGround(active: active))
-            .contentShape(Capsule())
+            .buttonStyle(PressStyle())
+            .accessibilityLabel(label)
+            .accessibilityValue(value ?? "")
         }
-        .buttonStyle(PressStyle())
-        .accessibilityLabel(label)
-        .accessibilityValue(value ?? "")
     }
 }
 
@@ -275,29 +288,31 @@ struct PlayerSpeedPanel: View {
     private let inset: CGFloat = 13
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("Playback speed").font(.headline).foregroundStyle(Palette.text)
-                Spacer()
-                Text("Sound keeps its pitch").font(.footnote).foregroundStyle(Palette.muted)
+        WithPerceptionTracking {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text("Playback speed").font(.headline).foregroundStyle(Palette.text)
+                    Spacer()
+                    Text("Sound keeps its pitch").font(.footnote).foregroundStyle(Palette.muted)
+                }
+                HStack(spacing: 12) {
+                    stepButton("minus", "Slower", -1, enabled: model.speed > low)
+                    Text(speedLabel(model.speed))
+                        .font(.title3.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(Palette.text)
+                        .frame(maxWidth: .infinity)
+                        .contentTransition(.numericText())
+                    stepButton("plus", "Faster", 1, enabled: model.speed < high)
+                }
+                VStack(spacing: 4) {
+                    track
+                    stops
+                }
+                .padding(.horizontal, 4)
             }
-            HStack(spacing: 12) {
-                stepButton("minus", "Slower", -1, enabled: model.speed > low)
-                Text(speedLabel(model.speed))
-                    .font(.title3.weight(.semibold).monospacedDigit())
-                    .foregroundStyle(Palette.text)
-                    .frame(maxWidth: .infinity)
-                    .contentTransition(.numericText())
-                stepButton("plus", "Faster", 1, enabled: model.speed < high)
-            }
-            VStack(spacing: 4) {
-                track
-                stops
-            }
-            .padding(.horizontal, 4)
+            .padding(EdgeInsets(top: 16, leading: 16, bottom: 12, trailing: 16))
+            .frame(minWidth: 280, idealWidth: 380, maxWidth: 380)
         }
-        .padding(EdgeInsets(top: 16, leading: 16, bottom: 12, trailing: 16))
-        .frame(minWidth: 280, idealWidth: 380, maxWidth: 380)
     }
 
     private func fraction(_ speed: Float) -> CGFloat { CGFloat((speed - low) / (high - low)) }
@@ -307,22 +322,26 @@ struct PlayerSpeedPanel: View {
     /// A slider that stops every 0.05, marked at 0.5×, Normal, 1.5× and 2×. Drag or tap along it.
     private var track: some View {
         GeometryReader { geo in
-            let w = geo.size.width, at = x(model.speed, in: w)
-            ZStack(alignment: .leading) {
-                Capsule().fill(Palette.outline).frame(height: 4).padding(.horizontal, inset)
-                Capsule().fill(Palette.accent).frame(width: max(at - inset, 0), height: 4).offset(x: inset)
-                ForEach(PlayerTiming.speedChoices, id: \.self) { s in
-                    Rectangle().fill(Color(hex: 0x4A4B58)).frame(width: 2, height: 10).offset(x: x(s, in: w) - 1)
+            WithPerceptionTracking {
+                let w = geo.size.width, at = x(model.speed, in: w)
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Palette.outline).frame(height: 4).padding(.horizontal, inset)
+                    Capsule().fill(Palette.accent).frame(width: max(at - inset, 0), height: 4).offset(x: inset)
+                    ForEach(PlayerTiming.speedChoices, id: \.self) { s in
+                        WithPerceptionTracking {
+                            Rectangle().fill(Color(hex: 0x4A4B58)).frame(width: 2, height: 10).offset(x: x(s, in: w) - 1)
+                        }
+                    }
+                    Circle().fill(.white).frame(width: 26, height: 26).shadow(color: .black.opacity(0.4), radius: 2, y: 1).offset(x: at - inset)
                 }
-                Circle().fill(.white).frame(width: 26, height: 26).shadow(color: .black.opacity(0.4), radius: 2, y: 1).offset(x: at - inset)
+                .frame(maxHeight: .infinity)
+                .contentShape(Rectangle())
+                .gesture(DragGesture(minimumDistance: 0).onChanged { drag in
+                    let f = Float((drag.location.x - inset) / (w - 2 * inset))
+                    let speed = speedStep(low + min(max(f, 0), 1) * (high - low), 0)
+                    if speed != model.speed { model.setSpeed(speed) }
+                })
             }
-            .frame(maxHeight: .infinity)
-            .contentShape(Rectangle())
-            .gesture(DragGesture(minimumDistance: 0).onChanged { drag in
-                let f = Float((drag.location.x - inset) / (w - 2 * inset))
-                let speed = speedStep(low + min(max(f, 0), 1) * (high - low), 0)
-                if speed != model.speed { model.setSpeed(speed) }
-            })
         }
         .frame(height: 32)
         .accessibilityElement()
@@ -340,24 +359,28 @@ struct PlayerSpeedPanel: View {
     /// Quick choices under their marks; a tap picks one and closes the menu.
     private var stops: some View {
         GeometryReader { geo in
-            ForEach(PlayerTiming.speedChoices, id: \.self) { s in
-                let on = Int((s * 100).rounded()) == Int((model.speed * 100).rounded())
-                Button {
-                    model.setSpeed(s)
-                    model.showSpeed = false
-                } label: {
-                    Text(speedLabel(s))
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(on ? Palette.accent : Palette.muted)
-                        .padding(.horizontal, 10)
-                        .frame(minWidth: 44, minHeight: 32)
-                        .background(on ? Palette.accentWash : .clear, in: Capsule())
-                        .contentShape(Capsule())
+            WithPerceptionTracking {
+                ForEach(PlayerTiming.speedChoices, id: \.self) { s in
+                    WithPerceptionTracking {
+                        let on = Int((s * 100).rounded()) == Int((model.speed * 100).rounded())
+                        Button {
+                            model.setSpeed(s)
+                            model.showSpeed = false
+                        } label: {
+                            Text(speedLabel(s))
+                                .font(.footnote.weight(.semibold))
+                                .foregroundStyle(on ? Palette.accent : Palette.muted)
+                                .padding(.horizontal, 10)
+                                .frame(minWidth: 44, minHeight: 32)
+                                .background(on ? Palette.accentWash : .clear, in: Capsule())
+                                .contentShape(Capsule())
+                        }
+                        .buttonStyle(PressStyle())
+                        .accessibilityAddTraits(on ? .isSelected : [])
+                        .fixedSize()
+                        .position(x: min(x(s, in: geo.size.width), geo.size.width - 24), y: 16)
+                    }
                 }
-                .buttonStyle(PressStyle())
-                .accessibilityAddTraits(on ? .isSelected : [])
-                .fixedSize()
-                .position(x: min(x(s, in: geo.size.width), geo.size.width - 24), y: 16)
             }
         }
         .frame(height: 32)
@@ -385,14 +408,16 @@ struct PlayerSkipPill: View {
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
-            Label(label, systemImage: "forward.fill")
-                .font(.subheadline.weight(.semibold))
-                .padding(.horizontal, 16).padding(.vertical, 10)
-                .foregroundStyle(Palette.background)
-                .background(.white, in: Capsule())
+        WithPerceptionTracking {
+            Button(action: action) {
+                Label(label, systemImage: "forward.fill")
+                    .font(.subheadline.weight(.semibold))
+                    .padding(.horizontal, 16).padding(.vertical, 10)
+                    .foregroundStyle(Palette.background)
+                    .background(.white, in: Capsule())
+            }
+            .buttonStyle(PressStyle())
         }
-        .buttonStyle(PressStyle())
     }
 }
 
@@ -400,6 +425,8 @@ struct PlayerSkipPill: View {
 private struct ControlGround: ViewModifier {
     let active: Bool
     func body(content: Content) -> some View {
-        if active { content.background(.white, in: Capsule()) } else { content.glass(Capsule()) }
+        WithPerceptionTracking {
+            if active { content.background(.white, in: Capsule()) } else { content.glass(Capsule()) }
+        }
     }
 }

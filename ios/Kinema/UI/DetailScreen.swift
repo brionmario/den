@@ -2,6 +2,7 @@
 import KinemaCore
 import KinemaServices
 import SwiftUI
+import Perception
 
 /// Detail: decide to watch this title (or one of its episodes).
 struct DetailScreen: View {
@@ -16,38 +17,40 @@ struct DetailScreen: View {
     @State private var started = false
 
     var body: some View {
-        Group {
-            if let d = detail {
-                DetailBody(d: app.shaped(d), complete: complete)
-            } else if let error {
-                Message("Couldn't load \(ref.name)", body: error, action: "Try again") { attempt += 1 }
-                    .frame(maxHeight: .infinity)
-            } else {
-                DetailPlaceholder(ref: ref)
+        WithPerceptionTracking {
+            Group {
+                if let d = detail {
+                    DetailBody(d: app.shaped(d), complete: complete)
+                } else if let error {
+                    Message("Couldn't load \(ref.name)", body: error, action: "Try again") { attempt += 1 }
+                        .frame(maxHeight: .infinity)
+                } else {
+                    DetailPlaceholder(ref: ref)
+                }
             }
-        }
-        .navigationTitle(detail == nil ? ref.name : "")
-        .navigationBarTitleDisplayMode(.inline)
-        .clearTopBar()
-        .task(id: "\(ref.id)#\(attempt)") {
-            if !started {
-                started = true
-                detail = app.catalog.knownDetail(ref)
-                complete = app.catalog.hasDetail(ref)
-            }
-            if FolderLibrary.isUnmatched(ref) {
-                detail = app.folder.detail(ref)
-                complete = true
-                if detail == nil { error = "It isn't in your folder any more." }
-            }
-            guard !complete else { return }
-            error = nil
-            do {
-                for try await d in app.catalog.detailUpdates(ref) { detail = d }
-                complete = true
-            } catch is CancellationError {
-            } catch {
-                if !Task.isCancelled { self.error = error.localizedDescription }
+            .navigationTitle(detail == nil ? ref.name : "")
+            .navigationBarTitleDisplayMode(.inline)
+            .clearTopBar()
+            .task(id: "\(ref.id)#\(attempt)") {
+                if !started {
+                    started = true
+                    detail = app.catalog.knownDetail(ref)
+                    complete = app.catalog.hasDetail(ref)
+                }
+                if FolderLibrary.isUnmatched(ref) {
+                    detail = app.folder.detail(ref)
+                    complete = true
+                    if detail == nil { error = "It isn't in your folder any more." }
+                }
+                guard !complete else { return }
+                error = nil
+                do {
+                    for try await d in app.catalog.detailUpdates(ref) { detail = d }
+                    complete = true
+                } catch is CancellationError {
+                } catch {
+                    if !Task.isCancelled { self.error = error.localizedDescription }
+                }
             }
         }
     }
@@ -57,14 +60,16 @@ struct DetailScreen: View {
 private struct DetailPlaceholder: View {
     let ref: TitleRef
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(ref.name).font(.largeTitle.weight(.bold)).foregroundStyle(Palette.text).lineLimit(2)
-            Text([ref.year, "Loading…"].compactMap { $0 }.joined(separator: "  ·  ")).foregroundStyle(Palette.muted)
-            Spacer()
+        WithPerceptionTracking {
+            VStack(alignment: .leading, spacing: 10) {
+                Text(ref.name).font(.largeTitle.weight(.bold)).foregroundStyle(Palette.text).lineLimit(2)
+                Text([ref.year, "Loading…"].compactMap { $0 }.joined(separator: "  ·  ")).foregroundStyle(Palette.muted)
+                Spacer()
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(Spacing.page)
+            .padding(.top, 40)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(Spacing.page)
-        .padding(.top, 40)
     }
 }
 
@@ -85,79 +90,83 @@ private struct DetailBody: View {
     @State private var extra: Extra?
 
     var body: some View {
-        let library = app.library.state
-        let title = d.ref
-        let seasons = d.seasons
-        let continueAt = continuePoint(d, library)
-        let notOut = Release.notOutYet(title, Release.today())
-        let primary = primaryTarget(continueAt, notOut)
-        let progress = primary.flatMap { library.entry(title.id, season: $0.season, episode: $0.episode) }
-        let resuming = progress.map { !$0.watched && $0.positionMs > 0 } ?? false
-        let label = primaryLabel(primary, continueAt, resuming)
-        let fraction: Double? = resuming ? progress?.durationMs.flatMap { $0 > 0 ? min(1, Double(progress!.positionMs) / Double($0)) : nil } : nil
-        let left: String? = resuming ? progress?.durationMs.map { timeLeft(max(0, $0 - progress!.positionMs)) } : nil
-        let inFolder = app.folder.title(title.id) != nil
-        let showEpisodes = title.kind == .series && !seasons.isEmpty && (title.imdbId != nil || inFolder)
-        let shownSeason = season ?? defaultSeason(nil, continueAt, seasons.map { SeasonCount(season: $0, episodes: d.episodesIn($0).count) }) ?? seasons.first
+        WithPerceptionTracking {
+            let library = app.library.state
+            let title = d.ref
+            let seasons = d.seasons
+            let continueAt = continuePoint(d, library)
+            let notOut = Release.notOutYet(title, Release.today())
+            let primary = primaryTarget(continueAt, notOut)
+            let progress = primary.flatMap { library.entry(title.id, season: $0.season, episode: $0.episode) }
+            let resuming = progress.map { !$0.watched && $0.positionMs > 0 } ?? false
+            let label = primaryLabel(primary, continueAt, resuming)
+            let fraction: Double? = resuming ? progress?.durationMs.flatMap { $0 > 0 ? min(1, Double(progress!.positionMs) / Double($0)) : nil } : nil
+            let left: String? = resuming ? progress?.durationMs.map { timeLeft(max(0, $0 - progress!.positionMs)) } : nil
+            let inFolder = app.folder.title(title.id) != nil
+            let showEpisodes = title.kind == .series && !seasons.isEmpty && (title.imdbId != nil || inFolder)
+            let shownSeason = season ?? defaultSeason(nil, continueAt, seasons.map { SeasonCount(season: $0, episodes: d.episodesIn($0).count) }) ?? seasons.first
 
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                Hero(d: d)
-                VStack(alignment: .leading, spacing: 12) {
-                    TitleLogo(title: title, size: sizeClass == .compact ? CGSize(width: 260, height: 96) : CGSize(width: 420, height: 140),
-                              font: .system(size: sizeClass == .compact ? 34 : 52, weight: .bold))
-                    Text(facts(seasons).joined(separator: "  ·  ")).font(.subheadline).foregroundStyle(Palette.muted)
-                    if let story = d.description {
-                        Button { extra = .about } label: {
-                            Text(story).font(.body).foregroundStyle(Palette.text).lineLimit(3).multilineTextAlignment(.leading)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    Hero(d: d)
+                    VStack(alignment: .leading, spacing: 12) {
+                        TitleLogo(title: title, size: sizeClass == .compact ? CGSize(width: 260, height: 96) : CGSize(width: 420, height: 140),
+                                  font: .system(size: sizeClass == .compact ? 34 : 52, weight: .bold))
+                        Text(facts(seasons).joined(separator: "  ·  ")).font(.subheadline).foregroundStyle(Palette.muted)
+                        if let story = d.description {
+                            Button { extra = .about } label: {
+                                Text(story).font(.body).foregroundStyle(Palette.text).lineLimit(3).multilineTextAlignment(.leading)
+                            }
+                            .buttonStyle(.plain)
+                            .frame(maxWidth: 680, alignment: .leading)
                         }
-                        .buttonStyle(.plain)
-                        .frame(maxWidth: 680, alignment: .leading)
-                    }
-                    if notOut { ComingLine(title: title) }
-                    // How far in, on its own line above the buttons: the buttons carry one label each.
-                    if let fraction, let left {
-                        HStack(spacing: 12) {
-                            ProgressLine(fraction: fraction).frame(width: 160)
-                            Text([episodeLabel(primary?.season, primary?.episode), left].compactMap { $0 }.joined(separator: "  ·  "))
+                        if notOut { ComingLine(title: title) }
+                        // How far in, on its own line above the buttons: the buttons carry one label each.
+                        if let fraction, let left {
+                            HStack(spacing: 12) {
+                                ProgressLine(fraction: fraction).frame(width: 160)
+                                Text([episodeLabel(primary?.season, primary?.episode), left].compactMap { $0 }.joined(separator: "  ·  "))
+                                    .font(.footnote).foregroundStyle(Palette.muted)
+                            }
+                            .padding(.top, 4)
+                        }
+                        actions(primary: primary, label: label)
+                            .padding(.top, 6)
+                        if title.imdbId == nil && !notOut && !inFolder {
+                            Text("No IMDb ID is known for this title, so sources can't be looked up.")
                                 .font(.footnote).foregroundStyle(Palette.muted)
                         }
-                        .padding(.top, 4)
                     }
-                    actions(primary: primary, label: label)
-                        .padding(.top, 6)
-                    if title.imdbId == nil && !notOut && !inFolder {
-                        Text("No IMDb ID is known for this title, so sources can't be looked up.")
-                            .font(.footnote).foregroundStyle(Palette.muted)
-                    }
-                }
-                .padding(.horizontal, Spacing.page)
-                .padding(.top, sizeClass == .compact ? -170 : -260)
+                    .padding(.horizontal, Spacing.page)
+                    .padding(.top, sizeClass == .compact ? -170 : -260)
 
-                if title.kind == .series && !showEpisodes && !complete {
-                    Text("Loading episodes…").foregroundStyle(Palette.muted).padding(.horizontal, Spacing.page).padding(.top, Spacing.section)
+                    if title.kind == .series && !showEpisodes && !complete {
+                        Text("Loading episodes…").foregroundStyle(Palette.muted).padding(.horizontal, Spacing.page).padding(.top, Spacing.section)
+                    }
+                    if showEpisodes, let shownSeason {
+                        EpisodeSection(
+                            d: d,
+                            seasons: seasons,
+                            season: Binding(get: { shownSeason }, set: { season = $0 }),
+                            current: primary
+                        )
+                        .padding(.top, Spacing.section)
+                    }
+                    if !d.sources.isEmpty {
+                        Text("Data from " + d.sources.joined(separator: " and "))
+                            .font(.caption).foregroundStyle(Palette.muted)
+                            .padding(.horizontal, Spacing.page).padding(.top, Spacing.section)
+                    }
                 }
-                if showEpisodes, let shownSeason {
-                    EpisodeSection(
-                        d: d,
-                        seasons: seasons,
-                        season: Binding(get: { shownSeason }, set: { season = $0 }),
-                        current: primary
-                    )
-                    .padding(.top, Spacing.section)
-                }
-                if !d.sources.isEmpty {
-                    Text("Data from " + d.sources.joined(separator: " and "))
-                        .font(.caption).foregroundStyle(Palette.muted)
-                        .padding(.horizontal, Spacing.page).padding(.top, Spacing.section)
+                .padding(.bottom, 40)
+            }
+            .ignoresSafeArea(edges: .top)
+            .task(id: d.ref.id) { app.library.touch(title) }
+            .sheet(item: $extra) { extra in
+                WithPerceptionTracking {
+                    ExtraSheet(d: d, extra: extra)
                 }
             }
-            .padding(.bottom, 40)
-        }
-        .ignoresSafeArea(edges: .top)
-        .task(id: d.ref.id) { app.library.touch(title) }
-        .sheet(item: $extra) { extra in
-            ExtraSheet(d: d, extra: extra)
         }
     }
 
@@ -204,7 +213,7 @@ private struct DetailBody: View {
             }
             .padding(.vertical, 4)
         }
-        .scrollClipDisabled()
+        .compatScrollClipDisabled()
     }
 
     private func facts(_ seasons: [Int]) -> [String] {
@@ -239,7 +248,9 @@ private struct Hero: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
 
     var body: some View {
-        Backdrop(url: d.background ?? Artwork.backdrop(d.ref)).frame(height: sizeClass == .compact ? 480 : 600)
+        WithPerceptionTracking {
+            Backdrop(url: d.background ?? Artwork.backdrop(d.ref)).frame(height: sizeClass == .compact ? 480 : 600)
+        }
     }
 }
 
@@ -250,19 +261,21 @@ private struct RoundAction: View {
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
-            VStack(spacing: 6) {
-                Image(systemName: icon)
-                    .font(.system(size: 17, weight: .semibold))
-                    .frame(width: 46, height: 46)
-                    .glass(Circle())
-                Text(label).font(.caption).lineLimit(1)
+        WithPerceptionTracking {
+            Button(action: action) {
+                VStack(spacing: 6) {
+                    Image(systemName: icon)
+                        .font(.system(size: 17, weight: .semibold))
+                        .frame(width: 46, height: 46)
+                        .glass(Circle())
+                    Text(label).font(.caption).lineLimit(1)
+                }
+                .foregroundStyle(Palette.text)
+                .frame(minWidth: 64)
             }
-            .foregroundStyle(Palette.text)
-            .frame(minWidth: 64)
+            .buttonStyle(PressStyle())
+            .accessibilityLabel(label)
         }
-        .buttonStyle(PressStyle())
-        .accessibilityLabel(label)
     }
 }
 
@@ -272,14 +285,18 @@ struct ProgressLine: View {
     var square = false
 
     var body: some View {
-        GeometryReader { geo in
-            ZStack(alignment: .leading) {
-                Color.white.opacity(0.3)
-                Palette.accent.frame(width: geo.size.width * min(max(fraction, 0), 1))
+        WithPerceptionTracking {
+            GeometryReader { geo in
+                WithPerceptionTracking {
+                    ZStack(alignment: .leading) {
+                        Color.white.opacity(0.3)
+                        Palette.accent.frame(width: geo.size.width * min(max(fraction, 0), 1))
+                    }
+                }
             }
+            .frame(height: 4)
+            .clipShape(RoundedRectangle(cornerRadius: square ? 0 : 2))
         }
-        .frame(height: 4)
-        .clipShape(RoundedRectangle(cornerRadius: square ? 0 : 2))
     }
 }
 
@@ -287,22 +304,24 @@ struct ProgressLine: View {
 private struct ComingLine: View {
     let title: TitleRef
     var body: some View {
-        let day = Release.fullDay(title.released)
-        let headline: String = {
-            guard let day else { return title.year.map { "Coming \($0.prefix(4))" } ?? "Coming soon" }
-            return title.kind == .movie ? "In cinemas \(day)" : "Starts \(day)"
-        }()
-        HStack(spacing: 12) {
-            Image(systemName: "calendar")
-                .foregroundStyle(Palette.accent)
-                .frame(width: 36, height: 36)
-                .background(Palette.surfaceHigh, in: RoundedRectangle(cornerRadius: 8))
-            VStack(alignment: .leading, spacing: 2) {
-                Text(headline).font(.headline).foregroundStyle(Palette.text)
-                Text("Not out to stream yet. Play appears here once it is.").font(.footnote).foregroundStyle(Palette.muted)
+        WithPerceptionTracking {
+            let day = Release.fullDay(title.released)
+            let headline: String = {
+                guard let day else { return title.year.map { "Coming \($0.prefix(4))" } ?? "Coming soon" }
+                return title.kind == .movie ? "In cinemas \(day)" : "Starts \(day)"
+            }()
+            HStack(spacing: 12) {
+                Image(systemName: "calendar")
+                    .foregroundStyle(Palette.accent)
+                    .frame(width: 36, height: 36)
+                    .background(Palette.surfaceHigh, in: RoundedRectangle(cornerRadius: 8))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(headline).font(.headline).foregroundStyle(Palette.text)
+                    Text("Not out to stream yet. Play appears here once it is.").font(.footnote).foregroundStyle(Palette.muted)
+                }
             }
+            .padding(.top, 6)
         }
-        .padding(.top, 6)
     }
 }
 
@@ -317,50 +336,56 @@ private struct EpisodeSection: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
 
     var body: some View {
-        let library = app.library.state
-        let episodes = d.episodesIn(season)
-        VStack(alignment: .leading, spacing: 14) {
-            ScrollViewReader { proxy in
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: Spacing.buttons) {
-                        ForEach(seasons, id: \.self) { s in
-                            Button { season = s } label: {
-                                VStack(spacing: 5) {
-                                    Text(s == 0 ? "Specials" : "Season \(s)")
-                                        .font(.headline)
-                                        .foregroundStyle(s == season ? Palette.text : Palette.muted)
-                                    Capsule().fill(s == season ? Color.white : .clear).frame(width: 28, height: 3)
+        WithPerceptionTracking {
+            let library = app.library.state
+            let episodes = d.episodesIn(season)
+            VStack(alignment: .leading, spacing: 14) {
+                ScrollViewReader { proxy in
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: Spacing.buttons) {
+                            ForEach(seasons, id: \.self) { s in
+                                WithPerceptionTracking {
+                                    Button { season = s } label: {
+                                        VStack(spacing: 5) {
+                                            Text(s == 0 ? "Specials" : "Season \(s)")
+                                                .font(.headline)
+                                                .foregroundStyle(s == season ? Palette.text : Palette.muted)
+                                            Capsule().fill(s == season ? Color.white : .clear).frame(width: 28, height: 3)
+                                        }
+                                        .padding(.horizontal, 8).padding(.vertical, 4)
+                                    }
+                                    .buttonStyle(.plain)
+                                    .id(s)
                                 }
-                                .padding(.horizontal, 8).padding(.vertical, 4)
                             }
-                            .buttonStyle(.plain)
-                            .id(s)
                         }
+                        .padding(.horizontal, Spacing.page - 8)
                     }
-                    .padding(.horizontal, Spacing.page - 8)
+                    .onAppear { proxy.scrollTo(season, anchor: .center) }
                 }
-                .onAppear { proxy.scrollTo(season, anchor: .center) }
-            }
-            ScrollViewReader { proxy in
-                ScrollView(.horizontal, showsIndicators: false) {
-                    LazyHStack(alignment: .top, spacing: Spacing.cards) {
-                        ForEach(episodes, id: \.episode) { e in
-                            EpisodeCard(title: d.ref, e: e, progress: library.entry(d.ref.id, season: e.season, episode: e.episode),
-                                        isCurrent: current?.season == e.season && current?.episode == e.episode,
-                                        width: sizeClass == .compact ? 250 : 300)
-                                .id(e.episode)
+                ScrollViewReader { proxy in
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        LazyHStack(alignment: .top, spacing: Spacing.cards) {
+                            ForEach(episodes, id: \.episode) { e in
+                                WithPerceptionTracking {
+                                    EpisodeCard(title: d.ref, e: e, progress: library.entry(d.ref.id, season: e.season, episode: e.episode),
+                                                isCurrent: current?.season == e.season && current?.episode == e.episode,
+                                                width: sizeClass == .compact ? 250 : 300)
+                                        .id(e.episode)
+                                }
+                            }
                         }
+                        .padding(.horizontal, Spacing.page)
+                        .padding(.vertical, 2)
                     }
+                    // Opens at the episode to play; another season starts from its first.
+                    .onAppear { if let current, current.season == season, let at = current.episode { proxy.scrollTo(at, anchor: .center) } }
+                    .id(season)
+                }
+                Text("Touch and hold an episode to mark it watched or unwatched.")
+                    .font(.caption).foregroundStyle(Palette.muted)
                     .padding(.horizontal, Spacing.page)
-                    .padding(.vertical, 2)
-                }
-                // Opens at the episode to play; another season starts from its first.
-                .onAppear { if let current, current.season == season, let at = current.episode { proxy.scrollTo(at, anchor: .center) } }
-                .id(season)
             }
-            Text("Touch and hold an episode to mark it watched or unwatched.")
-                .font(.caption).foregroundStyle(Palette.muted)
-                .padding(.horizontal, Spacing.page)
         }
     }
 }
@@ -375,58 +400,60 @@ private struct EpisodeCard: View {
     @Environment(AppModel.self) private var app
 
     var body: some View {
-        let target = PlayTarget(title: title, season: e.season, episode: e.episode)
-        let watched = progress?.watched == true
-        let fraction: Double? = progress.flatMap { p in
-            guard !p.watched, p.positionMs > 0, let d = p.durationMs, d > 0 else { return nil }
-            return min(1, Double(p.positionMs) / Double(d))
-        }
-        let state: String? = {
-            if watched { return "Watched" }
-            if let p = progress, p.positionMs > 0, let d = p.durationMs { return timeLeft(max(0, d - p.positionMs)) }
-            return e.released.flatMap(Release.fullDay)
-        }()
-        Button { app.start(target) } label: {
-            VStack(alignment: .leading, spacing: 6) {
-                ZStack(alignment: .topTrailing) {
-                    if let url = (e.thumbnail ?? Artwork.backdrop(title)).flatMap(URL.init(string:)) {
-                        RemoteImage(url: url, points: width, fallback: Artwork.backdrop(title).flatMap(URL.init(string:)))
-                    } else {
-                        Palette.surfaceHigh
-                    }
-                    if watched {
-                        Image(systemName: "checkmark")
-                            .font(.system(size: 11, weight: .bold))
-                            .foregroundStyle(.black)
-                            .frame(width: 22, height: 22)
-                            .background(.white, in: Circle())
-                            .padding(8)
-                    }
-                    if let fraction {
-                        VStack { Spacer(); ProgressLine(fraction: fraction).padding(10) }
-                    }
-                }
-                .frame(width: width, height: width * 9 / 16)
-                .clipShape(RoundedRectangle(cornerRadius: 14))
-                .overlay(RoundedRectangle(cornerRadius: 14).stroke(.white, lineWidth: isCurrent ? 2 : 0))
-                Text("EPISODE \(e.episode)").font(.caption2.weight(.semibold)).foregroundStyle(Palette.muted).padding(.top, 2)
-                Text(e.title).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.text).lineLimit(1)
-                if let overview = e.overview {
-                    Text(overview).font(.footnote).foregroundStyle(Palette.muted).lineLimit(3)
-                }
-                if let state { Text(state).font(.caption).foregroundStyle(Palette.muted) }
+        WithPerceptionTracking {
+            let target = PlayTarget(title: title, season: e.season, episode: e.episode)
+            let watched = progress?.watched == true
+            let fraction: Double? = progress.flatMap { p in
+                guard !p.watched, p.positionMs > 0, let d = p.durationMs, d > 0 else { return nil }
+                return min(1, Double(p.positionMs) / Double(d))
             }
-            .multilineTextAlignment(.leading)
-            .frame(width: width, alignment: .leading)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(PressStyle())
-        .contextMenu {
-            Button { app.start(target) } label: { Label("Play", systemImage: "play.fill") }
-            Button {
-                app.library.setWatched(title.id, season: e.season, episode: e.episode, watched: !watched)
-            } label: {
-                Label(watched ? "Mark unwatched" : "Mark watched", systemImage: watched ? "circle" : "checkmark.circle")
+            let state: String? = {
+                if watched { return "Watched" }
+                if let p = progress, p.positionMs > 0, let d = p.durationMs { return timeLeft(max(0, d - p.positionMs)) }
+                return e.released.flatMap(Release.fullDay)
+            }()
+            Button { app.start(target) } label: {
+                VStack(alignment: .leading, spacing: 6) {
+                    ZStack(alignment: .topTrailing) {
+                        if let url = (e.thumbnail ?? Artwork.backdrop(title)).flatMap(URL.init(string:)) {
+                            RemoteImage(url: url, points: width, fallback: Artwork.backdrop(title).flatMap(URL.init(string:)))
+                        } else {
+                            Palette.surfaceHigh
+                        }
+                        if watched {
+                            Image(systemName: "checkmark")
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundStyle(.black)
+                                .frame(width: 22, height: 22)
+                                .background(.white, in: Circle())
+                                .padding(8)
+                        }
+                        if let fraction {
+                            VStack { Spacer(); ProgressLine(fraction: fraction).padding(10) }
+                        }
+                    }
+                    .frame(width: width, height: width * 9 / 16)
+                    .clipShape(RoundedRectangle(cornerRadius: 14))
+                    .overlay(RoundedRectangle(cornerRadius: 14).stroke(.white, lineWidth: isCurrent ? 2 : 0))
+                    Text("EPISODE \(e.episode)").font(.caption2.weight(.semibold)).foregroundStyle(Palette.muted).padding(.top, 2)
+                    Text(e.title).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.text).lineLimit(1)
+                    if let overview = e.overview {
+                        Text(overview).font(.footnote).foregroundStyle(Palette.muted).lineLimit(3)
+                    }
+                    if let state { Text(state).font(.caption).foregroundStyle(Palette.muted) }
+                }
+                .multilineTextAlignment(.leading)
+                .frame(width: width, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(PressStyle())
+            .contextMenu {
+                Button { app.start(target) } label: { Label("Play", systemImage: "play.fill") }
+                Button {
+                    app.library.setWatched(title.id, season: e.season, episode: e.episode, watched: !watched)
+                } label: {
+                    Label(watched ? "Mark unwatched" : "Mark watched", systemImage: watched ? "circle" : "checkmark.circle")
+                }
             }
         }
     }
@@ -443,32 +470,34 @@ private struct ExtraSheet: View {
     @State private var similar: [TitleRef]?
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    switch extra {
-                    case .about: about
-                    case .cast: castGrid
-                    case .similar: similarGrid
+        WithPerceptionTracking {
+            PlainStack {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 18) {
+                        switch extra {
+                        case .about: about
+                        case .cast: castGrid
+                        case .similar: similarGrid
+                        }
                     }
+                    .padding(.vertical, 20)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .padding(.vertical, 20)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Palette.background)
+                .navigationTitle(extra.rawValue)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .compatLeading) { Text(d.ref.name).font(.headline).foregroundStyle(Palette.muted) }
+                    ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+                }
             }
-            .background(Palette.background)
-            .navigationTitle(extra.rawValue)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) { Text(d.ref.name).font(.headline).foregroundStyle(Palette.muted) }
-                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
-            }
-        }
-        .presentationDetents([.large])
-        .task {
-            switch extra {
-            case .cast: cast = (try? await app.catalog.cast(d.ref)) ?? []
-            case .similar: similar = (try? await app.catalog.similar(d.ref)) ?? []
-            case .about: break
+            .compatLargeOnly()
+            .task {
+                switch extra {
+                case .cast: cast = (try? await app.catalog.cast(d.ref)) ?? []
+                case .similar: similar = (try? await app.catalog.similar(d.ref)) ?? []
+                case .about: break
+                }
             }
         }
     }
@@ -491,19 +520,21 @@ private struct ExtraSheet: View {
             } else {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 110), spacing: 20, alignment: .top)], spacing: 22) {
                     ForEach(Array(cast.enumerated()), id: \.offset) { _, c in
-                        VStack(spacing: 6) {
-                            ZStack {
-                                Palette.surfaceHigh
-                                Text(c.name.split(separator: " ").prefix(2).compactMap { $0.first.map { String($0).uppercased() } }.joined())
-                                    .font(.title3.weight(.semibold)).foregroundStyle(Palette.muted)
-                                if let p = c.photo, let url = URL(string: p) { RemoteImage(url: url, points: 90) }
+                        WithPerceptionTracking {
+                            VStack(spacing: 6) {
+                                ZStack {
+                                    Palette.surfaceHigh
+                                    Text(c.name.split(separator: " ").prefix(2).compactMap { $0.first.map { String($0).uppercased() } }.joined())
+                                        .font(.title3.weight(.semibold)).foregroundStyle(Palette.muted)
+                                    if let p = c.photo, let url = URL(string: p) { RemoteImage(url: url, points: 90) }
+                                }
+                                .frame(width: 84, height: 84)
+                                .clipShape(Circle())
+                                Text(c.name).font(.subheadline.weight(.medium)).foregroundStyle(Palette.text).lineLimit(1)
+                                if let role = c.role { Text(role).font(.caption).foregroundStyle(Palette.muted).lineLimit(1) }
                             }
-                            .frame(width: 84, height: 84)
-                            .clipShape(Circle())
-                            Text(c.name).font(.subheadline.weight(.medium)).foregroundStyle(Palette.text).lineLimit(1)
-                            if let role = c.role { Text(role).font(.caption).foregroundStyle(Palette.muted).lineLimit(1) }
+                            .multilineTextAlignment(.center)
                         }
-                        .multilineTextAlignment(.center)
                     }
                 }
                 .padding(.horizontal, Spacing.page)

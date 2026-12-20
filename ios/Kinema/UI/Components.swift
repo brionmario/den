@@ -1,6 +1,7 @@
 import KinemaCore
 import KinemaServices
 import SwiftUI
+import Perception
 
 typealias Category = KinemaCore.Category
 
@@ -43,64 +44,68 @@ struct PosterCard: View {
     var words = true
 
     var body: some View {
-        let outOn = Release.notOutYet(title, Release.today()) ? (Release.shortDay(title.released) ?? title.year.map { String($0.prefix(4)) }) : nil
-        let fresh = outOn == nil && info.badge == nil && Self.isFresh(title.released)
-        let badge = info.badge ?? outOn ?? (fresh ? "New" : nil)
-        let highlight = info.highlight || fresh
-        let dateBadge = info.badge == nil && outOn != nil
-        VStack(alignment: .leading, spacing: 6) {
-            ZStack(alignment: .topLeading) {
-                Palette.surfaceHigh
-                Text(title.name)
-                    .font(.footnote.weight(.medium))
-                    .foregroundStyle(Palette.muted)
-                    .multilineTextAlignment(.center)
-                    .lineLimit(4)
-                    .padding(8)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                if let poster = title.poster, let url = URL(string: poster) {
-                    RemoteImage(url: url, points: width * 1.5)
-                }
-                if let badge {
-                    Text(badge)
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(highlight ? Palette.onAccent : dateBadge ? Palette.accent : Palette.text)
-                        .lineLimit(1)
-                        .padding(.horizontal, 6).padding(.vertical, 2)
-                        .background(highlight ? Palette.accent : Palette.background.opacity(0.85), in: RoundedRectangle(cornerRadius: 5))
-                        .padding(6)
-                }
-                if let progress = info.progress, progress > 0 {
-                    VStack {
-                        Spacer()
-                        GeometryReader { geo in
-                            ZStack(alignment: .leading) {
-                                Palette.background.opacity(0.75)
-                                Palette.accent.frame(width: geo.size.width * min(max(progress, 0), 1))
+        WithPerceptionTracking {
+            let outOn = Release.notOutYet(title, Release.today()) ? (Release.shortDay(title.released) ?? title.year.map { String($0.prefix(4)) }) : nil
+            let fresh = outOn == nil && info.badge == nil && Self.isFresh(title.released)
+            let badge = info.badge ?? outOn ?? (fresh ? "New" : nil)
+            let highlight = info.highlight || fresh
+            let dateBadge = info.badge == nil && outOn != nil
+            VStack(alignment: .leading, spacing: 6) {
+                ZStack(alignment: .topLeading) {
+                    Palette.surfaceHigh
+                    Text(title.name)
+                        .font(.footnote.weight(.medium))
+                        .foregroundStyle(Palette.muted)
+                        .multilineTextAlignment(.center)
+                        .lineLimit(4)
+                        .padding(8)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    if let poster = title.poster, let url = URL(string: poster) {
+                        RemoteImage(url: url, points: width * 1.5)
+                    }
+                    if let badge {
+                        Text(badge)
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(highlight ? Palette.onAccent : dateBadge ? Palette.accent : Palette.text)
+                            .lineLimit(1)
+                            .padding(.horizontal, 6).padding(.vertical, 2)
+                            .background(highlight ? Palette.accent : Palette.background.opacity(0.85), in: RoundedRectangle(cornerRadius: 5))
+                            .padding(6)
+                    }
+                    if let progress = info.progress, progress > 0 {
+                        VStack {
+                            Spacer()
+                            GeometryReader { geo in
+                                WithPerceptionTracking {
+                                    ZStack(alignment: .leading) {
+                                        Palette.background.opacity(0.75)
+                                        Palette.accent.frame(width: geo.size.width * min(max(progress, 0), 1))
+                                    }
+                                }
                             }
+                            .frame(height: 4)
                         }
-                        .frame(height: 4)
                     }
                 }
-            }
-            .frame(width: width, height: width * 1.5)
-            .clipShape(RoundedRectangle(cornerRadius: 10))
-            .contentShape(RoundedRectangle(cornerRadius: 10))
+                .frame(width: width, height: width * 1.5)
+                .clipShape(RoundedRectangle(cornerRadius: 10))
+                .contentShape(RoundedRectangle(cornerRadius: 10))
 
-            if words {
-                Text(title.name)
-                    .font(.subheadline)
-                    .foregroundStyle(Palette.text)
-                    .lineLimit(1)
-                Text(info.caption ?? outOn.map { comingCaption(title, $0) } ?? [title.year, title.score?.label].compactMap { $0 }.joined(separator: " · "))
-                    .font(.caption)
-                    .foregroundStyle(Palette.muted)
-                    .lineLimit(1)
+                if words {
+                    Text(title.name)
+                        .font(.subheadline)
+                        .foregroundStyle(Palette.text)
+                        .lineLimit(1)
+                    Text(info.caption ?? outOn.map { comingCaption(title, $0) } ?? [title.year, title.score?.label].compactMap { $0 }.joined(separator: " · "))
+                        .font(.caption)
+                        .foregroundStyle(Palette.muted)
+                        .lineLimit(1)
+                }
             }
+            .frame(width: width, alignment: .leading)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel([title.name, badge, info.caption].compactMap { $0 }.joined(separator: ", "))
         }
-        .frame(width: width, alignment: .leading)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel([title.name, badge, info.caption].compactMap { $0 }.joined(separator: ", "))
     }
 
     /// Out in the last two weeks. The day is worked out once, as many posters ask.
@@ -129,16 +134,18 @@ struct PosterButton<Menu: View>: View {
     @Environment(AppModel.self) private var app
 
     var body: some View {
-        Button { open(title) } label: {
-            PosterCard(title: title, info: info, width: width, words: words)
-        }
-        .buttonStyle(PressStyle())
-        .contextMenu { menu() }
-        // A poster that stays on screen a moment starts loading its title; scrolling past cancels it.
-        .task(id: title.id) {
-            try? await Task.sleep(for: .milliseconds(700))
-            guard !Task.isCancelled else { return }
-            app.prefetch(title)
+        WithPerceptionTracking {
+            Button { open(title) } label: {
+                PosterCard(title: title, info: info, width: width, words: words)
+            }
+            .buttonStyle(PressStyle())
+            .contextMenu { menu() }
+            // A poster that stays on screen a moment starts loading its title; scrolling past cancels it.
+            .task(id: title.id) {
+                try? await sleep(seconds: 0.7)
+                guard !Task.isCancelled else { return }
+                app.prefetch(title)
+            }
         }
     }
 }
@@ -171,17 +178,21 @@ struct Shelf<Menu: View>: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            ShelfTitle(title, more: more)
-            ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(alignment: .top, spacing: Spacing.cards) {
-                    ForEach(items, id: \.id) { item in
-                        PosterButton(title: item, info: info(item), width: PosterSize.width(sizeClass), words: false, open: open) { menu(item) }
+        WithPerceptionTracking {
+            VStack(alignment: .leading, spacing: 10) {
+                ShelfTitle(title, more: more)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    LazyHStack(alignment: .top, spacing: Spacing.cards) {
+                        ForEach(items, id: \.id) { item in
+                            WithPerceptionTracking {
+                                PosterButton(title: item, info: info(item), width: PosterSize.width(sizeClass), words: false, open: open) { menu(item) }
+                            }
+                        }
                     }
+                    .padding(.horizontal, Spacing.page)
                 }
-                .padding(.horizontal, Spacing.page)
+                .compatScrollClipDisabled()
             }
-            .scrollClipDisabled()
         }
     }
 }
@@ -204,17 +215,21 @@ struct PosterGrid<Footer: View>: View {
     @State private var page: CGFloat = 0
 
     var body: some View {
-        let (columns, width) = PosterSize.grid(sizeClass, page: page)
-        LazyVGrid(columns: columns, alignment: .leading, spacing: 22) {
-            ForEach(items, id: \.id) { item in
-                PosterButton(title: item, info: info(item), width: width, open: open)
-                    .onAppear { if item.id == items.last?.id { onAppearLast?() } }
+        WithPerceptionTracking {
+            let (columns, width) = PosterSize.grid(sizeClass, page: page)
+            LazyVGrid(columns: columns, alignment: .leading, spacing: 22) {
+                ForEach(items, id: \.id) { item in
+                    WithPerceptionTracking {
+                        PosterButton(title: item, info: info(item), width: width, open: open)
+                            .onAppear { if item.id == items.last?.id { onAppearLast?() } }
+                    }
+                }
             }
+            .padding(.horizontal, Spacing.page)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .compatOnGeometryChange({ $0.size.width }) { page = $0 }
+            footer()
         }
-        .padding(.horizontal, Spacing.page)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { page = $0 }
-        footer()
     }
 }
 
@@ -239,30 +254,34 @@ struct Message: View {
     }
 
     var body: some View {
-        VStack(spacing: 12) {
-            Text(title).font(.title2.weight(.semibold)).foregroundStyle(Palette.text)
-            if let body_ {
-                Text(body_).font(.body).foregroundStyle(Palette.muted).multilineTextAlignment(.center)
+        WithPerceptionTracking {
+            VStack(spacing: 12) {
+                Text(title).font(.title2.weight(.semibold)).foregroundStyle(Palette.text)
+                if let body_ {
+                    Text(body_).font(.body).foregroundStyle(Palette.muted).multilineTextAlignment(.center)
+                }
+                if let action, let onAction {
+                    Button(action, action: onAction).buttonStyle(.borderedProminent).tint(Palette.accent).foregroundStyle(Palette.onAccent)
+                }
             }
-            if let action, let onAction {
-                Button(action, action: onAction).buttonStyle(.borderedProminent).tint(Palette.accent).foregroundStyle(Palette.onAccent)
-            }
+            .frame(maxWidth: 520)
+            .padding(40)
+            .frame(maxWidth: .infinity)
         }
-        .frame(maxWidth: 520)
-        .padding(40)
-        .frame(maxWidth: .infinity)
     }
 }
 
 struct Loading: View {
     var label = "Loading…"
     var body: some View {
-        HStack(spacing: 10) {
-            ProgressView().tint(Palette.muted)
-            Text(label).foregroundStyle(Palette.muted)
+        WithPerceptionTracking {
+            HStack(spacing: 10) {
+                ProgressView().tint(Palette.muted)
+                Text(label).foregroundStyle(Palette.muted)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(40)
         }
-        .frame(maxWidth: .infinity)
-        .padding(40)
     }
 }
 

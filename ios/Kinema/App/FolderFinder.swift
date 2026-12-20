@@ -1,11 +1,11 @@
 import Foundation
 import KinemaServices
 import Network
-import Observation
+import Perception
 
 /// Finds folder servers on this network with Bonjour, for the setup page and for a computer whose address changed.
 @MainActor
-@Observable
+@Perceptible
 final class FolderFinder {
     struct Found: Identifiable, Equatable {
         /// The server's own ID, the same wherever it is.
@@ -17,7 +17,7 @@ final class FolderFinder {
     private(set) var found: [Found] = []
     /// The network can't be searched, usually because Local Network access is off.
     private(set) var blocked = false
-    @ObservationIgnored private var browser: NWBrowser?
+    @PerceptionIgnored private var browser: NWBrowser?
 
     func start() {
         guard browser == nil else { return }
@@ -58,7 +58,7 @@ final class FolderFinder {
         finder.start()
         defer { finder.stop() }
         for _ in 0..<16 {
-            try? await Task.sleep(for: .milliseconds(250))
+            try? await Task.sleep(nanoseconds: 250_000_000)
             if Task.isCancelled { return nil }
             if let hit = finder.found.first(where: { $0.id == id }) { return await address(hit.endpoint) }
         }

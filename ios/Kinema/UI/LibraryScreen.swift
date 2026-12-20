@@ -1,6 +1,7 @@
 import KinemaCore
 import KinemaServices
 import SwiftUI
+import Perception
 
 private enum LibraryView: String, CaseIterable {
     case all = "All", movies = "Movies", shows = "Shows", history = "History"
@@ -28,55 +29,57 @@ struct LibraryScreen: View {
     @State private var now = Int(Date().timeIntervalSince1970 * 1000)
 
     var body: some View {
-        let library = app.library.state
-        let saved = library.titles.map(\.title)
-        Group {
-            if saved.isEmpty && library.history.isEmpty {
-                Message(
-                    "Your watchlist is empty",
-                    body: "Open a title and tap Watchlist to keep it here. What you watch is listed here too.",
-                    action: "Browse titles"
-                ) { app.tab = .home }
-                .frame(maxHeight: .infinity)
-            } else {
-                let current = view ?? (history || saved.isEmpty ? .history : .all)
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 20) {
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            ChipPicker(options: LibraryView.allCases, selection: Binding(get: { current }, set: { view = $0 })) { v in
-                                v == .history ? v.rawValue : "\(v.rawValue) · \(saved.filter { v.kind == nil || $0.kind == v.kind }.count)"
+        WithPerceptionTracking {
+            let library = app.library.state
+            let saved = library.titles.map(\.title)
+            Group {
+                if saved.isEmpty && library.history.isEmpty {
+                    Message(
+                        "Your watchlist is empty",
+                        body: "Open a title and tap Watchlist to keep it here. What you watch is listed here too.",
+                        action: "Browse titles"
+                    ) { app.tab = .home }
+                    .frame(maxHeight: .infinity)
+                } else {
+                    let current = view ?? (history || saved.isEmpty ? .history : .all)
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 20) {
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                ChipPicker(options: LibraryView.allCases, selection: Binding(get: { current }, set: { view = $0 })) { v in
+                                    v == .history ? v.rawValue : "\(v.rawValue) · \(saved.filter { v.kind == nil || $0.kind == v.kind }.count)"
+                                }
+                                .padding(.horizontal, Spacing.page)
                             }
-                            .padding(.horizontal, Spacing.page)
-                        }
-                        if current == .history {
-                            HistoryList(library: library, now: now) { confirmClear = true }
-                        } else {
-                            let shown = saved.filter { current.kind == nil || $0.kind == current.kind }
-                            if shown.isEmpty {
-                                Text(current == .movies ? "No movies in your watchlist yet." : current == .shows ? "No shows in your watchlist yet." : "Your watchlist is empty. Open a title and tap Watchlist to keep it here.")
-                                    .foregroundStyle(Palette.muted)
-                                    .padding(.horizontal, Spacing.page)
+                            if current == .history {
+                                HistoryList(library: library, now: now) { confirmClear = true }
                             } else {
-                                WatchlistGrid(items: shown, info: { watchlistInfo(library, $0, details[$0.id], now) })
+                                let shown = saved.filter { current.kind == nil || $0.kind == current.kind }
+                                if shown.isEmpty {
+                                    Text(current == .movies ? "No movies in your watchlist yet." : current == .shows ? "No shows in your watchlist yet." : "Your watchlist is empty. Open a title and tap Watchlist to keep it here.")
+                                        .foregroundStyle(Palette.muted)
+                                        .padding(.horizontal, Spacing.page)
+                                } else {
+                                    WatchlistGrid(items: shown, info: { watchlistInfo(library, $0, details[$0.id], now) })
+                                }
                             }
                         }
+                        .padding(.vertical, 12)
                     }
-                    .padding(.vertical, 12)
                 }
             }
-        }
-        .navigationTitle("Watchlist")
-        .onAppear { now = Int(Date().timeIntervalSince1970 * 1000) }
-        .task(id: saved.filter { $0.kind == .series }.map(\.id)) {
-            for t in saved where t.kind == .series && !FolderLibrary.isUnmatched(t) && details[t.id] == nil {
-                if let d = try? await app.catalog.detail(t) { details[t.id] = d }
+            .navigationTitle("Watchlist")
+            .onAppear { now = Int(Date().timeIntervalSince1970 * 1000) }
+            .task(id: saved.filter { $0.kind == .series }.map(\.id)) {
+                for t in saved where t.kind == .series && !FolderLibrary.isUnmatched(t) && details[t.id] == nil {
+                    if let d = try? await app.catalog.detail(t) { details[t.id] = d }
+                }
             }
-        }
-        .confirmationDialog("Clear watch history?", isPresented: $confirmClear, titleVisibility: .visible) {
-            Button("Clear history", role: .destructive) { app.library.clearHistory() }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("The list is emptied. Where you are in each title, and what is marked watched, stay.")
+            .confirmationDialog("Clear watch history?", isPresented: $confirmClear, titleVisibility: .visible) {
+                Button("Clear history", role: .destructive) { app.library.clearHistory() }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("The list is emptied. Where you are in each title, and what is marked watched, stay.")
+            }
         }
     }
 }
@@ -90,19 +93,23 @@ private struct WatchlistGrid: View {
     @State private var page: CGFloat = 0
 
     var body: some View {
-        let (columns, width) = PosterSize.grid(sizeClass, page: page)
-        LazyVGrid(columns: columns, alignment: .leading, spacing: 22) {
-            ForEach(items, id: \.id) { t in
-                PosterButton(title: t, info: info(t), width: width, open: app.openTitle) {
-                    Button(role: .destructive) { app.library.toggle(t) } label: {
-                        Label("Remove from Watchlist", systemImage: "bookmark.slash")
+        WithPerceptionTracking {
+            let (columns, width) = PosterSize.grid(sizeClass, page: page)
+            LazyVGrid(columns: columns, alignment: .leading, spacing: 22) {
+                ForEach(items, id: \.id) { t in
+                    WithPerceptionTracking {
+                        PosterButton(title: t, info: info(t), width: width, open: app.openTitle) {
+                            Button(role: .destructive) { app.library.toggle(t) } label: {
+                                Label("Remove from Watchlist", systemImage: "bookmark.slash")
+                            }
+                        }
                     }
                 }
             }
+            .padding(.horizontal, Spacing.page)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .compatOnGeometryChange({ $0.size.width }) { page = $0 }
         }
-        .padding(.horizontal, Spacing.page)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { page = $0 }
     }
 }
 
@@ -114,29 +121,35 @@ private struct HistoryList: View {
     @Environment(AppModel.self) private var app
 
     var body: some View {
-        if library.history.isEmpty {
-            Text("Nothing watched yet. Titles you play are listed here with the day and time.")
-                .foregroundStyle(Palette.muted)
-                .padding(.horizontal, Spacing.page)
-        } else {
-            let days = groupedByDay(library.history, now)
-            LazyVStack(alignment: .leading, spacing: 2) {
-                Button("Clear history", action: onClear)
-                    .buttonStyle(.bordered)
-                    .padding(.bottom, 8)
-                ForEach(days, id: \.day) { group in
-                    Text(group.day)
-                        .font(.headline)
-                        .foregroundStyle(Palette.text)
-                        .padding(.top, 18)
-                        .padding(.bottom, 6)
-                    ForEach(group.entries, id: \.key) { item in
-                        HistoryRow(entry: item.entry, library: library) { app.openTitle(item.entry.title) }
+        WithPerceptionTracking {
+            if library.history.isEmpty {
+                Text("Nothing watched yet. Titles you play are listed here with the day and time.")
+                    .foregroundStyle(Palette.muted)
+                    .padding(.horizontal, Spacing.page)
+            } else {
+                let days = groupedByDay(library.history, now)
+                LazyVStack(alignment: .leading, spacing: 2) {
+                    Button("Clear history", action: onClear)
+                        .buttonStyle(.bordered)
+                        .padding(.bottom, 8)
+                    ForEach(days, id: \.day) { group in
+                        WithPerceptionTracking {
+                            Text(group.day)
+                                .font(.headline)
+                                .foregroundStyle(Palette.text)
+                                .padding(.top, 18)
+                                .padding(.bottom, 6)
+                            ForEach(group.entries, id: \.key) { item in
+                                WithPerceptionTracking {
+                                    HistoryRow(entry: item.entry, library: library) { app.openTitle(item.entry.title) }
+                                }
+                            }
+                        }
                     }
                 }
+                .frame(maxWidth: 760, alignment: .leading)
+                .padding(.horizontal, Spacing.page)
             }
-            .frame(maxWidth: 760, alignment: .leading)
-            .padding(.horizontal, Spacing.page)
         }
     }
 
@@ -168,25 +181,27 @@ private struct HistoryRow: View {
     let open: () -> Void
 
     var body: some View {
-        Button(action: open) {
-            HStack(spacing: 14) {
-                RemoteImage(url: entry.title.poster.flatMap(URL.init(string:)), points: 60)
-                    .frame(width: 40, height: 60)
-                    .clipShape(RoundedRectangle(cornerRadius: 4))
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(entry.title.name).foregroundStyle(Palette.text).lineLimit(1)
-                    let line = [episodeLabel(entry.season, entry.episode), library.historyStatus(entry)].compactMap { $0 }.joined(separator: " · ")
-                    if !line.isEmpty {
-                        Text(line).font(.subheadline).foregroundStyle(Palette.muted)
+        WithPerceptionTracking {
+            Button(action: open) {
+                HStack(spacing: 14) {
+                    RemoteImage(url: entry.title.poster.flatMap(URL.init(string:)), points: 60)
+                        .frame(width: 40, height: 60)
+                        .clipShape(RoundedRectangle(cornerRadius: 4))
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(entry.title.name).foregroundStyle(Palette.text).lineLimit(1)
+                        let line = [episodeLabel(entry.season, entry.episode), library.historyStatus(entry)].compactMap { $0 }.joined(separator: " · ")
+                        if !line.isEmpty {
+                            Text(line).font(.subheadline).foregroundStyle(Palette.muted)
+                        }
                     }
+                    Spacer()
+                    Text(historyTime(entry.at)).font(.footnote).foregroundStyle(Palette.muted)
                 }
-                Spacer()
-                Text(historyTime(entry.at)).font(.footnote).foregroundStyle(Palette.muted)
+                .padding(.vertical, 6)
+                .contentShape(Rectangle())
             }
-            .padding(.vertical, 6)
-            .contentShape(Rectangle())
+            .buttonStyle(PressStyle())
         }
-        .buttonStyle(PressStyle())
     }
 }
 

@@ -1,20 +1,20 @@
 // Ported from android/app/src/main/java/com/yeshandev/kinematv/providers/Tmdb.kt at 5570daf.
 import Foundation
 import KinemaCore
-import Observation
+import Perception
 
 /**
  * TMDB with the key on the paired computer. Without one, or with one
  * TMDB has turned down, it is inactive, so its rows, cast and filters are left
  * out rather than failing. "This product uses the TMDB API but is not endorsed or certified by TMDB."
  */
-public final class Tmdb: MetadataSource, Observable {
+public final class Tmdb: MetadataSource, Perceptible {
     public let name = "TMDB"
     /** The way there through the paired computer, or nil when it has no key. */
     private let via: @Sendable () -> Via?
     /** TMDB answered 401 or 403 to the key; not asked again until [retry]. */
     private let refused = Locked(false)
-    private let registrar = ObservationRegistrar()
+    private let registrar = PerceptionRegistrar()
 
     public init(via: @escaping @Sendable () -> Via?) {
         self.via = via
@@ -489,3 +489,6 @@ public final class Tmdb: MetadataSource, Observable {
         return "https://image.tmdb.org/t/p/\(size)\(path)"
     }
 }
+
+@available(iOS 17, macOS 14, *)
+extension Tmdb: Observable {}

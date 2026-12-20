@@ -2,6 +2,7 @@
 import KinemaCore
 import KinemaServices
 import SwiftUI
+import Perception
 import UIKit
 
 /// The label shown in the quality column and on the filters: 2160p reads as 4K.
@@ -72,56 +73,59 @@ struct SourcesScreen: View {
     @State private var external: ExternalLink?
 
     var body: some View {
-        content
-            // While a source is prepared, and on the way to the player, a quiet screen instead of the list.
-            .overlay {
-                if preparing != nil || starting {
-                    PreparingScreen(
-                        target: target,
-                        status: preparing != nil ? "Getting it ready on \(app.settings.state.debrid.label)" : handedOff ? "Starting" : "Finding the best source",
-                        note: preparing != nil ? retryNote : nil,
-                        action: preparing == nil ? nil : (autoStarted || starting) ? "Show other sources" : "Cancel",
-                        onAction: cancelPreparing
-                    )
-                    .transition(.opacity)
-                }
-            }
-            .navigationTitle(heading)
-            .navigationBarTitleDisplayMode(.inline)
-            // Opened from the player's Sources: Back goes back to the video, as a tap on the
-            // source playing now does, from the same minute. After a source failed, Back leaves.
-            .navigationBarBackButtonHidden(carryOn != nil)
-            .toolbar {
-                if let carryOn {
-                    ToolbarItem(placement: .topBarLeading) {
-                        Button { play(carryOn) } label: { Image(systemName: "chevron.left") }
-                            .accessibilityLabel("Back to the video")
+        WithPerceptionTracking {
+            content
+                // While a source is prepared, and on the way to the player, a quiet screen instead of the list.
+                .overlay {
+                    if preparing != nil || starting {
+                        PreparingScreen(
+                            target: target,
+                            status: preparing != nil ? "Getting it ready on \(app.settings.state.debrid.label)" : handedOff ? "Starting" : "Finding the best source",
+                            note: preparing != nil ? retryNote : nil,
+                            action: preparing == nil ? nil : (autoStarted || starting) ? "Show other sources" : "Cancel",
+                            onAction: cancelPreparing
+                        )
+                        .transition(.opacity)
                     }
                 }
-                // Not while a source is prepared: the player can't open over the filter panel.
-                if canFilter && !starting && preparing == nil {
-                    ToolbarItem(placement: .primaryAction) {
-                        Button { filtersOpen = true } label: {
-                            Label("Filter", systemImage: filter != nil || audio != nil ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
+                .navigationTitle(heading)
+                .navigationBarTitleDisplayMode(.inline)
+                // Opened from the player's Sources: Back goes back to the video, as a tap on the
+                // source playing now does, from the same minute. After a source failed, Back leaves.
+                .navigationBarBackButtonHidden(carryOn != nil)
+                .toolbar {
+                    // The condition sits inside each item: iPadOS 15 toolbars can't leave one out.
+                    ToolbarItem(placement: .compatLeading) {
+                        if let carryOn {
+                            Button { play(carryOn) } label: { Image(systemName: "chevron.left") }
+                                .accessibilityLabel("Back to the video")
                         }
-                        .popover(isPresented: $filtersOpen) { filterPanel }
+                    }
+                    // Not while a source is prepared: the player can't open over the filter panel.
+                    ToolbarItem(placement: .primaryAction) {
+                        if canFilter && !starting && preparing == nil {
+                            Button { filtersOpen = true } label: {
+                                Label("Filter", systemImage: filter != nil || audio != nil ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
+                            }
+                            .popover(isPresented: $filtersOpen) { WithPerceptionTracking { filterPanel } }
+                        }
                     }
                 }
-            }
-            .onAppear(perform: takeSwitched)
-            // The player can come back to this same page (Other sources, or its sources ran out).
-            .onChange(of: app.switched?.target == target) { _, mine in if mine { handedBack() } }
-            .task { ready = (try? await app.playback.ready()) ?? [] }
-            .task(id: attempt) { await load() }
-            .onChange(of: decideKey) { autoStart() }
-            .onDisappear { if !handedOff { job?.cancel() } }
-            .confirmationDialog("Open in", isPresented: Binding(get: { external != nil }, set: { if !$0 { external = nil } }), titleVisibility: .visible) {
-                Button("VLC") { openExternal(.vlc) }
-                Button("Infuse") { openExternal(.infuse) }
-                Button("Cancel", role: .cancel) { external = nil }
-            } message: {
-                Text("That app gets the debrid link, and progress isn't tracked.")
-            }
+                .onAppear(perform: takeSwitched)
+                // The player can come back to this same page (Other sources, or its sources ran out).
+                .compatOnChange(of: app.switched?.target == target) { mine in if mine { handedBack() } }
+                .task { ready = (try? await app.playback.ready()) ?? [] }
+                .task(id: attempt) { await load() }
+                .compatOnChange(of: decideKey) { _ in autoStart() }
+                .onDisappear { if !handedOff { job?.cancel() } }
+                .confirmationDialog("Open in", isPresented: Binding(get: { external != nil }, set: { if !$0 { external = nil } }), titleVisibility: .visible) {
+                    Button("VLC") { openExternal(.vlc) }
+                    Button("Infuse") { openExternal(.infuse) }
+                    Button("Cancel", role: .cancel) { external = nil }
+                } message: {
+                    Text("That app gets the debrid link, and progress isn't tracked.")
+                }
+        }
     }
 
     // MARK: Content
@@ -178,12 +182,14 @@ struct SourcesScreen: View {
             if let shown, !shown.isEmpty, !active.isEmpty || !summary.isEmpty {
                 HStack(spacing: 8) {
                     ForEach(active, id: \.self) { label in
-                        Button { filtersOpen = true } label: {
-                            Text(label).font(.footnote.weight(.semibold)).foregroundStyle(Palette.accent)
-                                .padding(.horizontal, 9).padding(.vertical, 3)
-                                .background(Palette.accentWash, in: Capsule())
+                        WithPerceptionTracking {
+                            Button { filtersOpen = true } label: {
+                                Text(label).font(.footnote.weight(.semibold)).foregroundStyle(Palette.accent)
+                                    .padding(.horizontal, 9).padding(.vertical, 3)
+                                    .background(Palette.accentWash, in: Capsule())
+                            }
+                            .buttonStyle(.plain)
                         }
-                        .buttonStyle(.plain)
                     }
                     if !summary.isEmpty { Text(summary).font(.footnote).foregroundStyle(Palette.muted) }
                 }
@@ -227,15 +233,17 @@ struct SourcesScreen: View {
                 )
             } else {
                 ForEach(shown) { row in
-                    SourceRow(
-                        row: row,
-                        inAccount: ready?.contains(row.stream.infoHash) == true,
-                        like: likeLabel(row.stream),
-                        failed: failedKeys.contains(row.id),
-                        enabled: preparing == nil,
-                        compact: sizeClass == .compact,
-                        preparing: preparing.map(streamKey) == row.id
-                    ) { play(row.stream) }
+                    WithPerceptionTracking {
+                        SourceRow(
+                            row: row,
+                            inAccount: ready?.contains(row.stream.infoHash) == true,
+                            like: likeLabel(row.stream),
+                            failed: failedKeys.contains(row.id),
+                            enabled: preparing == nil,
+                            compact: sizeClass == .compact,
+                            preparing: preparing.map(streamKey) == row.id
+                        ) { play(row.stream) }
+                    }
                 }
                 if !expanded && !rest.isEmpty {
                     Button { showAll = true } label: {
@@ -333,16 +341,18 @@ struct SourcesScreen: View {
 
     @ViewBuilder private var filterPanel: some View {
         let all = rows ?? []
-        NavigationStack {
+        PlainStack {
             List {
                 if !qualities.isEmpty {
                     Section("Quality") {
                         ForEach([nil] + qualities.map(Optional.some), id: \.self) { q in
-                            filterOption(q ?? "All", count: all.filter { hasAudio($0, audio) && hasQuality($0, q) }.count, on: filter == q) {
-                                filter = q
-                                // A language with no source in this quality is let go.
-                                if !all.contains(where: { hasAudio($0, audio) && hasQuality($0, q) }) { audio = nil }
-                                showAll = false
+                            WithPerceptionTracking {
+                                filterOption(q ?? "All", count: all.filter { hasAudio($0, audio) && hasQuality($0, q) }.count, on: filter == q) {
+                                    filter = q
+                                    // A language with no source in this quality is let go.
+                                    if !all.contains(where: { hasAudio($0, audio) && hasQuality($0, q) }) { audio = nil }
+                                    showAll = false
+                                }
                             }
                         }
                     }
@@ -350,10 +360,12 @@ struct SourcesScreen: View {
                 if !audioChoices.isEmpty {
                     Section("Audio") {
                         ForEach([nil] + audioChoices.map(Optional.some), id: \.self) { c in
-                            filterOption(c?.name ?? "Any audio", count: all.filter { hasAudio($0, c?.code) && hasQuality($0, filter) }.count, on: audio == c?.code) {
-                                audio = c?.code
-                                if !all.contains(where: { hasAudio($0, c?.code) && hasQuality($0, filter) }) { filter = nil }
-                                showAll = false
+                            WithPerceptionTracking {
+                                filterOption(c?.name ?? "Any audio", count: all.filter { hasAudio($0, c?.code) && hasQuality($0, filter) }.count, on: audio == c?.code) {
+                                    audio = c?.code
+                                    if !all.contains(where: { hasAudio($0, c?.code) && hasQuality($0, filter) }) { filter = nil }
+                                    showAll = false
+                                }
                             }
                         }
                     }
@@ -365,8 +377,8 @@ struct SourcesScreen: View {
             .navigationTitle("Filter sources")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                if filter != nil || audio != nil {
-                    ToolbarItem(placement: .cancellationAction) {
+                ToolbarItem(placement: .cancellationAction) {
+                    if filter != nil || audio != nil {
                         Button("Clear") { filter = nil; audio = nil; showAll = false }
                     }
                 }
@@ -376,7 +388,7 @@ struct SourcesScreen: View {
             }
         }
         .frame(minWidth: 360, idealWidth: 400, minHeight: 460)
-        .presentationDetents([.medium, .large])
+        .compatMediumAndLarge()
     }
 
     private func filterOption(_ label: String, count: Int, on: Bool, pick: @escaping () -> Void) -> some View {
@@ -631,16 +643,18 @@ private let SEEDERS_W: CGFloat = 72
 
 private struct ColumnHeader: View {
     var body: some View {
-        HStack(spacing: 16) {
-            Text("QUALITY").frame(width: QUALITY_W, alignment: .leading)
-            Text("RELEASE").frame(maxWidth: .infinity, alignment: .leading)
-            Text("SIZE").frame(width: SIZE_W, alignment: .trailing)
-            Text("SEEDERS").frame(width: SEEDERS_W, alignment: .trailing)
+        WithPerceptionTracking {
+            HStack(spacing: 16) {
+                Text("QUALITY").frame(width: QUALITY_W, alignment: .leading)
+                Text("RELEASE").frame(maxWidth: .infinity, alignment: .leading)
+                Text("SIZE").frame(width: SIZE_W, alignment: .trailing)
+                Text("SEEDERS").frame(width: SEEDERS_W, alignment: .trailing)
+            }
+            .font(.system(size: 11, weight: .semibold))
+            .compatTracking(1)
+            .foregroundStyle(Palette.muted)
+            .padding(.horizontal, 16)
         }
-        .font(.system(size: 11, weight: .semibold))
-        .tracking(1)
-        .foregroundStyle(Palette.muted)
-        .padding(.horizontal, 16)
     }
 }
 
@@ -650,13 +664,15 @@ private struct Badge: View {
     let background: Color
     let color: Color
     var body: some View {
-        Text(text)
-            .font(.system(size: 11, weight: .semibold))
-            .foregroundStyle(color)
-            .lineLimit(1)
-            .padding(.horizontal, 7)
-            .frame(height: 20)
-            .background(background, in: RoundedRectangle(cornerRadius: 5))
+        WithPerceptionTracking {
+            Text(text)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(color)
+                .lineLimit(1)
+                .padding(.horizontal, 7)
+                .frame(height: 20)
+                .background(background, in: RoundedRectangle(cornerRadius: 5))
+        }
     }
 }
 
@@ -671,55 +687,57 @@ private struct SourceRow: View {
     let action: () -> Void
 
     var body: some View {
-        let s = row.stream
-        let info = row.info
-        let title = s.name.split(whereSeparator: \.isNewline).first { !$0.trimmingCharacters(in: .whitespaces).isEmpty }.map(String.init) ?? ""
-        let langs = info.languages.prefix(3).joined(separator: " ")
-        let tags = [info.audio, info.codec, info.source, langs.isEmpty ? nil : langs, info.tracker].compactMap { $0 }
-        Button(action: action) {
-            HStack(alignment: .center, spacing: compact ? 10 : 16) {
-                Badge(text: row.quality, background: Palette.surfaceHigh, color: Palette.accent)
-                    .frame(width: compact ? 52 : QUALITY_W, alignment: .leading)
-                VStack(alignment: .leading, spacing: 5) {
-                    if let like {
-                        Text(like).font(.system(size: 11, weight: .semibold)).tracking(1)
-                            .foregroundStyle(failed || like.hasPrefix("COULDN'T") ? Palette.error : Palette.accent)
-                    }
-                    Text(title).font(.system(size: 15, weight: .medium)).foregroundStyle(Palette.text).lineLimit(compact ? 2 : 1)
-                    if inAccount || !info.hdr.isEmpty || !tags.isEmpty {
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 5) {
-                                // Already in the debrid account: it starts at once.
-                                if inAccount { Badge(text: "In your account", background: Palette.ok, color: Color(hex: 0x0B2A14)) }
-                                ForEach(info.hdr, id: \.self) { Badge(text: $0, background: Palette.accent, color: Palette.onAccent) }
-                                ForEach(tags, id: \.self) { Badge(text: $0, background: Palette.surfaceHigh, color: Color(hex: 0xC9CCD4)) }
-                            }
+        WithPerceptionTracking {
+            let s = row.stream
+            let info = row.info
+            let title = s.name.split(whereSeparator: \.isNewline).first { !$0.trimmingCharacters(in: .whitespaces).isEmpty }.map(String.init) ?? ""
+            let langs = info.languages.prefix(3).joined(separator: " ")
+            let tags = [info.audio, info.codec, info.source, langs.isEmpty ? nil : langs, info.tracker].compactMap { $0 }
+            Button(action: action) {
+                HStack(alignment: .center, spacing: compact ? 10 : 16) {
+                    Badge(text: row.quality, background: Palette.surfaceHigh, color: Palette.accent)
+                        .frame(width: compact ? 52 : QUALITY_W, alignment: .leading)
+                    VStack(alignment: .leading, spacing: 5) {
+                        if let like {
+                            Text(like).font(.system(size: 11, weight: .semibold)).tracking(1)
+                                .foregroundStyle(failed || like.hasPrefix("COULDN'T") ? Palette.error : Palette.accent)
                         }
-                        .allowsHitTesting(false)
+                        Text(title).font(.system(size: 15, weight: .medium)).foregroundStyle(Palette.text).lineLimit(compact ? 2 : 1)
+                        if inAccount || !info.hdr.isEmpty || !tags.isEmpty {
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 5) {
+                                    // Already in the debrid account: it starts at once.
+                                    if inAccount { Badge(text: "In your account", background: Palette.ok, color: Color(hex: 0x0B2A14)) }
+                                    ForEach(info.hdr, id: \.self) { item in WithPerceptionTracking { Badge(text: item, background: Palette.accent, color: Palette.onAccent) } }
+                                    ForEach(tags, id: \.self) { item in WithPerceptionTracking { Badge(text: item, background: Palette.surfaceHigh, color: Color(hex: 0xC9CCD4)) } }
+                                }
+                            }
+                            .allowsHitTesting(false)
+                        }
+                        if compact {
+                            Text([formatSize(s.size), s.seeders.map { "\($0) seeders" }].compactMap { $0 }.joined(separator: " · "))
+                                .font(.footnote).foregroundStyle(Palette.muted)
+                        }
                     }
-                    if compact {
-                        Text([formatSize(s.size), s.seeders.map { "\($0) seeders" }].compactMap { $0 }.joined(separator: " · "))
-                            .font(.footnote).foregroundStyle(Palette.muted)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    if preparing {
+                        ProgressView().tint(Palette.accent)
+                    }
+                    if !compact {
+                        Text(formatSize(s.size) ?? "–").font(.system(size: 15, weight: .medium)).foregroundStyle(Palette.text)
+                            .frame(width: SIZE_W, alignment: .trailing)
+                        Text(s.seeders.map(String.init) ?? "–").font(.system(size: 14)).foregroundStyle(Palette.muted)
+                            .frame(width: SEEDERS_W, alignment: .trailing)
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                if preparing {
-                    ProgressView().tint(Palette.accent)
-                }
-                if !compact {
-                    Text(formatSize(s.size) ?? "–").font(.system(size: 15, weight: .medium)).foregroundStyle(Palette.text)
-                        .frame(width: SIZE_W, alignment: .trailing)
-                    Text(s.seeders.map(String.init) ?? "–").font(.system(size: 14)).foregroundStyle(Palette.muted)
-                        .frame(width: SEEDERS_W, alignment: .trailing)
-                }
+                .padding(.horizontal, compact ? 10 : 16).padding(.vertical, 10)
+                .background(preparing ? Palette.surfaceHigh : Palette.surface.opacity(0.0001), in: RoundedRectangle(cornerRadius: 12))
+                .contentShape(RoundedRectangle(cornerRadius: 12))
+                .opacity(enabled || preparing ? 1 : 0.5)
             }
-            .padding(.horizontal, compact ? 10 : 16).padding(.vertical, 10)
-            .background(preparing ? Palette.surfaceHigh : Palette.surface.opacity(0.0001), in: RoundedRectangle(cornerRadius: 12))
-            .contentShape(RoundedRectangle(cornerRadius: 12))
-            .opacity(enabled || preparing ? 1 : 0.5)
+            .buttonStyle(SourcePressStyle())
+            .disabled(!enabled)
         }
-        .buttonStyle(SourcePressStyle())
-        .disabled(!enabled)
     }
 }
 
@@ -744,36 +762,38 @@ private struct PreparingScreen: View {
     @State private var detail: TitleDetail?
 
     var body: some View {
-        ZStack {
-            Palette.background
-            if let bg = detail?.background, let url = URL(string: bg) {
-                RemoteImage(url: url, points: 1400).opacity(0.3)
-                LinearGradient(colors: [Palette.background.opacity(0.4), Palette.background], startPoint: .top, endPoint: .bottom)
-            }
-            VStack(spacing: 10) {
-                Text(target.title.name)
-                    .font(.largeTitle.weight(.semibold))
-                    .foregroundStyle(Palette.text)
-                    .multilineTextAlignment(.center)
-                    .lineLimit(2)
-                if let season = target.season {
-                    let name = detail?.episodes.first { $0.season == season && $0.episode == target.episode }?.title
-                    let line = [episodeLabel(season, target.episode), name].compactMap { $0 }.joined(separator: "  ·  ")
-                    if !line.isEmpty { Text(line).font(.title3).foregroundStyle(Palette.muted).lineLimit(1) }
+        WithPerceptionTracking {
+            ZStack {
+                Palette.background
+                if let bg = detail?.background, let url = URL(string: bg) {
+                    RemoteImage(url: url, points: 1400).opacity(0.3)
+                    LinearGradient(colors: [Palette.background.opacity(0.4), Palette.background], startPoint: .top, endPoint: .bottom)
                 }
-                LoadingBar().padding(.top, 18)
-                Text(status).foregroundStyle(Palette.muted).padding(.top, 6)
-                if let note { Text(note).font(.footnote).foregroundStyle(Palette.accent).multilineTextAlignment(.center) }
-                if let action {
-                    Button(action, action: onAction).buttonStyle(.bordered).tint(Palette.text).padding(.top, 20)
+                VStack(spacing: 10) {
+                    Text(target.title.name)
+                        .font(.largeTitle.weight(.semibold))
+                        .foregroundStyle(Palette.text)
+                        .multilineTextAlignment(.center)
+                        .lineLimit(2)
+                    if let season = target.season {
+                        let name = detail?.episodes.first { $0.season == season && $0.episode == target.episode }?.title
+                        let line = [episodeLabel(season, target.episode), name].compactMap { $0 }.joined(separator: "  ·  ")
+                        if !line.isEmpty { Text(line).font(.title3).foregroundStyle(Palette.muted).lineLimit(1) }
+                    }
+                    LoadingBar().padding(.top, 18)
+                    Text(status).foregroundStyle(Palette.muted).padding(.top, 6)
+                    if let note { Text(note).font(.footnote).foregroundStyle(Palette.accent).multilineTextAlignment(.center) }
+                    if let action {
+                        Button(action, action: onAction).buttonStyle(.bordered).tint(Palette.text).padding(.top, 20)
+                    }
                 }
+                .frame(maxWidth: 640)
+                .padding(.horizontal, 32)
             }
-            .frame(maxWidth: 640)
-            .padding(.horizontal, 32)
-        }
-        .ignoresSafeArea(edges: .bottom)
-        .task(id: target.title.id) {
-            detail = try? await app.catalog.around(target.title, season: target.season, episode: target.episode)
+            .ignoresSafeArea(edges: .bottom)
+            .task(id: target.title.id) {
+                detail = try? await app.catalog.around(target.title, season: target.season, episode: target.episode)
+            }
         }
     }
 }
@@ -784,17 +804,19 @@ private struct LoadingBar: View {
     @State private var slide: CGFloat = -0.32
 
     var body: some View {
-        Capsule().fill(Palette.surfaceHigh)
-            .frame(width: width, height: 3)
-            .overlay(alignment: .leading) {
-                Capsule().fill(Palette.accent)
-                    .frame(width: width * segment, height: 3)
-                    .offset(x: slide * width)
-            }
-            .clipShape(Capsule())
-            .onAppear {
-                withAnimation(.easeInOut(duration: 1.2).repeatForever(autoreverses: false)) { slide = 1 }
-            }
-            .accessibilityHidden(true)
+        WithPerceptionTracking {
+            Capsule().fill(Palette.surfaceHigh)
+                .frame(width: width, height: 3)
+                .overlay(alignment: .leading) {
+                    Capsule().fill(Palette.accent)
+                        .frame(width: width * segment, height: 3)
+                        .offset(x: slide * width)
+                }
+                .clipShape(Capsule())
+                .onAppear {
+                    withAnimation(.easeInOut(duration: 1.2).repeatForever(autoreverses: false)) { slide = 1 }
+                }
+                .accessibilityHidden(true)
+        }
     }
 }

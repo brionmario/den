@@ -1,12 +1,12 @@
 import KinemaServices
-import Observation
+import Perception
 import SwiftUI
 
 /// The colours of the theme chosen in Settings. Views that use one are drawn again when the theme
 /// changes, because each reads `current`. The values are in KinemaServices/AppTheme.swift.
 @MainActor
 enum Palette {
-    @Observable
+    @Perceptible
     final class Current {
         var colors = AppTheme.ink.colors
     }

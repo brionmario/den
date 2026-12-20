@@ -1,6 +1,6 @@
 // Ported from android/app/src/main/java/com/yeshandev/kinematv/data/Settings.kt at 5570daf.
 import Foundation
-import Observation
+import Perception
 
 public enum MetadataProvider: String, CaseIterable, Codable, Sendable {
     case cinemeta = "Cinemeta"
@@ -161,10 +161,10 @@ public struct Prefs: Sendable, Equatable {
  * the Android app keeps in its shared preferences. Readable from any thread;
  * SwiftUI views that read [state] update when it changes.
  */
-public final class Settings: Observable, @unchecked Sendable {
+public final class Settings: Perceptible, @unchecked Sendable {
     private let file: URL?
     private let storage: Locked<Prefs>
-    private let registrar = ObservationRegistrar()
+    private let registrar = PerceptionRegistrar()
 
     /** [dir] nil keeps the settings in memory only (tests, previews). */
     public init(dir: URL?) {
@@ -238,3 +238,6 @@ public final class Settings: Observable, @unchecked Sendable {
         }
     }
 }
+
+@available(iOS 17, macOS 14, *)
+extension Settings: Observable {}

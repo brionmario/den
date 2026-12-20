@@ -1,3 +1,4 @@
+import Perception
 // Ported from android/.../ui/PlayerScreen.kt at 5570daf: the player's state and rules, apart from drawing.
 import AetherEngine
 import AVFoundation
@@ -59,7 +60,7 @@ func speedLabel(_ speed: Float) -> String {
  * episode, and trying other sources when one won't start.
  */
 @MainActor
-@Observable
+@Perceptible
 final class PlayerModel {
     let app: AppModel
     let engine: AetherEngine
@@ -68,10 +69,10 @@ final class PlayerModel {
     // The source playing now: the one picked, or one tried after it wouldn't start.
     private(set) var stream: StreamCandidate
     /// The debrid link: memory only.
-    @ObservationIgnored private var url: URL
+    @PerceptionIgnored private var url: URL
     /// The file in the viewer's folder, when it plays from there.
     let folderFile: FolderFile?
-    @ObservationIgnored private let headers: [String: String]
+    @PerceptionIgnored private let headers: [String: String]
     private(set) var fallbacks: [StreamCandidate]
     private(set) var failedKeys: Set<String>
     let fallbackTotal: Int
@@ -111,7 +112,7 @@ final class PlayerModel {
     private(set) var segments: [Segment] = []
     private(set) var active: Segment?
     private(set) var skipShownFor: Segment?
-    @ObservationIgnored private var autoSkipped: Set<Segment> = []
+    @PerceptionIgnored private var autoSkipped: Set<Segment> = []
     private var creditsDismissed = false
 
     // The next-episode card: seconds left, and whether it was turned away.
@@ -119,23 +120,23 @@ final class PlayerModel {
     private var upNextDismissed = false
 
     var search: SubtitleSearchState = .idle
-    @ObservationIgnored private var hash: UInt64?
-    @ObservationIgnored private var hashTried = false
+    @PerceptionIgnored private var hash: UInt64?
+    @PerceptionIgnored private var hashTried = false
     /// Files added from OpenSubtitles: the engine's track ID and where it came from.
-    @ObservationIgnored private var added: [Int: String] = [:]
+    @PerceptionIgnored private var added: [Int: String] = [:]
 
     /// Choices to restore once the tracks are known, carried from the previous episode.
-    @ObservationIgnored private var restore: [Track]?
-    @ObservationIgnored private var startAt: Double = 0
-    @ObservationIgnored private var leaving = false
-    @ObservationIgnored private var closed = false
-    @ObservationIgnored private var bag = Set<AnyCancellable>()
-    @ObservationIgnored private var tasks: [String: Task<Void, Never>] = [:]
+    @PerceptionIgnored private var restore: [Track]?
+    @PerceptionIgnored private var startAt: Double = 0
+    @PerceptionIgnored private var leaving = false
+    @PerceptionIgnored private var closed = false
+    @PerceptionIgnored private var bag = Set<AnyCancellable>()
+    @PerceptionIgnored private var tasks: [String: Task<Void, Never>] = [:]
     /// Bumped on every touch, so the controls stay up while you use them.
     private(set) var interaction = 0
 
     /// Called when the player should go away; the screen dismisses itself.
-    @ObservationIgnored var onClose: (() -> Void)?
+    @PerceptionIgnored var onClose: (() -> Void)?
 
     init(app: AppModel, request: PlayRequest) {
         self.app = app

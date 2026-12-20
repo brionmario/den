@@ -36,9 +36,19 @@ having. A rule that talks to a service goes in `data/`, other new plain rules in
 ```sh
 scripts/tv-install.sh <tv-ip>                     # release build, keeps the app's data
 scripts/ipad-install.sh                           # signed with your Apple ID, on the connected iPad
+scripts/ipad-install.sh --classic                 # an .ipa for iPadOS 15 and 16, to sideload
 scripts/upstream-check.sh                         # Kinema changes to the adapted rules
 (cd android && ./gradlew testDebugUnitTest lintDebug)  # all three modules
 ```
+
+The iPad app has two targets. `Kinema` needs iPadOS 18 and plays through
+AetherEngine. `KinemaClassic` is the same screens for iPadOS 15 (an iPad Air 2),
+built with the flag `CLASSIC`, and plays through AVPlayer from `ios/KinemaClassic/`.
+State uses swift-perception (`@Perceptible`, and each view body in
+`WithPerceptionTracking`), and features newer than iPadOS 15 go through
+`ios/Kinema/UI/Compat.swift`. Build both targets after a UI change. Xcode can no
+longer install on iPadOS 15, so the classic `.ipa` goes on with Sideloadly or
+AltStore.
 
 Judge speed on a TV with the release build only: a debug build is many times
 slower. Check a screen's frame times with

@@ -2,6 +2,7 @@
 import KinemaCore
 import KinemaServices
 import SwiftUI
+import Perception
 
 /**
  * Continue watching: one tap on the card and one on Resume carries on. It needs
@@ -19,20 +20,22 @@ struct ResumeScreen: View {
     @State private var detail: TitleDetail?
 
     var body: some View {
-        Group {
-            if let start {
-                if let start { page(start) } else { Color.clear }
-            } else {
-                Color.clear
+        WithPerceptionTracking {
+            Group {
+                if let start {
+                    if let start { page(start) } else { Color.clear }
+                } else {
+                    Color.clear
+                }
             }
-        }
-        .toolbarBackground(.hidden, for: .navigationBar)
-        .onAppear {
-            if start == nil {
-                let point = app.library.state.resumePoint(ref.id)
-                start = .some(point)
-                // Nothing unfinished any more (finished elsewhere): the title page instead.
-                if point == nil { replaceWithTitle() }
+            .compatHiddenBarBackground()
+            .onAppear {
+                if start == nil {
+                    let point = app.library.state.resumePoint(ref.id)
+                    start = .some(point)
+                    // Nothing unfinished any more (finished elsewhere): the title page instead.
+                    if point == nil { replaceWithTitle() }
+                }
             }
         }
     }
@@ -151,16 +154,18 @@ private struct ResumeAction: View {
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: 12) {
-                Image(systemName: icon).frame(width: 22)
-                Text(label).font(.headline)
-                Spacer(minLength: 0)
+        WithPerceptionTracking {
+            Button(action: action) {
+                HStack(spacing: 12) {
+                    Image(systemName: icon).frame(width: 22)
+                    Text(label).font(.headline)
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 18).padding(.vertical, 14)
+                .foregroundStyle(prominent ? .black : Palette.text)
+                .background(prominent ? Color.white : Color.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
             }
-            .padding(.horizontal, 18).padding(.vertical, 14)
-            .foregroundStyle(prominent ? .black : Palette.text)
-            .background(prominent ? Color.white : Color.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
+            .buttonStyle(PressStyle())
         }
-        .buttonStyle(PressStyle())
     }
 }

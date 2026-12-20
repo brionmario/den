@@ -1,6 +1,7 @@
 import KinemaCore
 import KinemaServices
 import SwiftUI
+import Perception
 
 /// The tabs: along the bottom on iPhone; on iPad along the top, or as a sidebar from the button
 /// beside them. Each has its own stack of pages; profiles and Settings behind the picture on each tab's first page; the player over everything.
@@ -9,43 +10,64 @@ struct RootView: View {
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
-        @Bindable var app = app
-        ZStack {
-            tabs($app.tab)
-                // Another profile starts every page afresh.
-                .id(app.profiles.state.currentId)
-                .accessibilityHidden(app.choosingProfile)
-            if app.choosingProfile { WhoScreen().transition(.opacity) }
-        }
-        .animation(.easeOut(duration: 0.25), value: app.choosingProfile)
-        .tint(Palette.accent)
-        .task(id: scenePhase) { if scenePhase == .active { await app.refreshFolder() } }
-        .sheet(isPresented: $app.settingsOpen) {
-            SettingsSheet()
-                .presentationSizing(.page)
-                .presentationBackground(Palette.background)
-        }
-        .fullScreenCover(item: $app.playing, onDismiss: { app.playerGone() }) { request in
-            PlayerScreen(request: request)
-        }
-    }
-
-    private func tabs(_ selection: Binding<AppTab>) -> some View {
-        TabView(selection: selection) {
-            ForEach(AppTab.allCases.filter { $0 != .search }) { tab in
-                Tab(tab.rawValue, systemImage: tab.icon, value: tab) { stack(tab) }
+        WithPerceptionTracking {
+            // The bindings below are read by SwiftUI later, outside this tracking; reading them
+            // here too redraws the view when they change, which iPadOS 15 needs.
+            let _ = (app.tab, app.settingsOpen, app.playing?.id)
+            ZStack {
+                tabs(Binding(get: { app.tab }, set: { app.tab = $0 }))
+                    // Another profile starts every page afresh.
+                    .id(app.profiles.state.currentId)
+                    .accessibilityHidden(app.choosingProfile)
+                if app.choosingProfile { WhoScreen().transition(.opacity) }
             }
-            Tab(value: AppTab.search, role: .search) { stack(.search) }
+            .animation(.easeOut(duration: 0.25), value: app.choosingProfile)
+            .tint(Palette.accent)
+            .task(id: scenePhase) { if scenePhase == .active { await app.refreshFolder() } }
+            .sheet(isPresented: Binding(get: { app.settingsOpen }, set: { app.settingsOpen = $0 })) {
+                WithPerceptionTracking {
+                    SettingsSheet()
+                        .compatPageSized()
+                        .compatPresentationBackground(Palette.background)
+                }
+            }
+            .fullScreenCover(item: Binding(get: { app.playing }, set: { app.playing = $0 }), onDismiss: { app.playerGone() }) { request in
+                PlayerScreen(request: request)
+            }
         }
-        .tabViewStyle(.sidebarAdaptable)
     }
 
+    @ViewBuilder private func tabs(_ selection: Binding<AppTab>) -> some View {
+        if #available(iOS 18, *) {
+            TabView(selection: selection) {
+                ForEach(AppTab.allCases.filter { $0 != .search }) { tab in
+                    Tab(tab.rawValue, systemImage: tab.icon, value: tab) { stack(tab) }
+                }
+                Tab(value: AppTab.search, role: .search) { stack(.search) }
+            }
+            .tabViewStyle(.sidebarAdaptable)
+        } else {
+            // iPadOS 15: the classic tab bar along the bottom, Search last.
+            TabView(selection: selection) {
+                ForEach(AppTab.allCases) { tab in
+                    stack(tab)
+                        .tabItem { Label(tab.rawValue, systemImage: tab.icon) }
+                        .tag(tab)
+                }
+            }
+        }
+    }
+
+    /// Each tab's pages. Its own tracking: the tab view builds it later, outside the body's.
     private func stack(_ tab: AppTab) -> some View {
-        NavigationStack(path: Binding(get: { app.paths[tab] ?? [] }, set: { app.paths[tab] = $0 })) {
-            page(tab)
-                .toolbar { ProfileButton(needsSetup: needsSetup) }
-                .navigationDestination(for: Route.self, destination: destination)
-                .background(Palette.background.ignoresSafeArea())
+        WithPerceptionTracking {
+            // Read here so a change to the path redraws the stack; the binding is read later.
+            let path = app.paths[tab] ?? []
+            PathStack(path: Binding(get: { path }, set: { app.paths[tab] = $0 }), destination: destination) {
+                page(tab)
+                    .bareToolbarItem(.compatTrailing) { ProfileButton(needsSetup: needsSetup) }
+                    .background(Palette.background.ignoresSafeArea())
+            }
         }
     }
 
@@ -81,16 +103,12 @@ struct RootView: View {
 
 /// The profile menu on each tab's first page: who is watching, and the way to Settings. It sits in
 /// from the edge, in line with the page's content. A dot on it says there is nothing to play from yet.
-private struct ProfileButton: ToolbarContent {
+private struct ProfileButton: View {
     let needsSetup: Bool
     @Environment(AppModel.self) private var app
 
-    var body: some ToolbarContent {
-        if #available(iOS 26, *) {
-            ToolbarItem(placement: .topBarTrailing) { menu }.sharedBackgroundVisibility(.hidden)
-        } else {
-            ToolbarItem(placement: .topBarTrailing) { menu }
-        }
+    var body: some View {
+        WithPerceptionTracking { menu }
     }
 
     private var menu: some View {

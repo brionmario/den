@@ -2,6 +2,7 @@
 import KinemaCore
 import KinemaServices
 import SwiftUI
+import Perception
 
 /// The title as drawn on its poster, or its name in bold when there is no such picture.
 struct TitleLogo: View {
@@ -16,29 +17,31 @@ struct TitleLogo: View {
     @State private var missing = false
 
     var body: some View {
-        ZStack(alignment: alignment) {
-            if let image {
-                Image(uiImage: image).resizable().scaledToFit()
-            } else if missing {
-                Text(title.name).font(font).foregroundStyle(.white).lineLimit(2).minimumScaleFactor(0.7)
-                    .multilineTextAlignment(.leading)
+        WithPerceptionTracking {
+            ZStack(alignment: alignment) {
+                if let image {
+                    Image(uiImage: image).resizable().scaledToFit()
+                } else if missing {
+                    Text(title.name).font(font).foregroundStyle(.white).lineLimit(2).minimumScaleFactor(0.7)
+                        .multilineTextAlignment(.leading)
+                }
             }
-        }
-        .shadow(color: .black.opacity(0.5), radius: 8)
-        .frame(maxWidth: size.width, maxHeight: size.height, alignment: alignment)
-        .frame(height: size.height, alignment: alignment)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(title.name)
-        .accessibilityAddTraits(.isHeader)
-        .task(id: "\(title.id)|\(waiting)") {
-            image = nil
-            missing = false
-            guard !waiting else { return }
-            guard let url = Artwork.logo(title).flatMap(URL.init(string:)) else { missing = true; return }
-            let loaded = await ImagePipeline.shared.image(url, pixels: max(size.width, size.height) * scale)
-            guard !Task.isCancelled else { return }
-            image = loaded
-            missing = loaded == nil
+            .shadow(color: .black.opacity(0.5), radius: 8)
+            .frame(maxWidth: size.width, maxHeight: size.height, alignment: alignment)
+            .frame(height: size.height, alignment: alignment)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(title.name)
+            .accessibilityAddTraits(.isHeader)
+            .task(id: "\(title.id)|\(waiting)") {
+                image = nil
+                missing = false
+                guard !waiting else { return }
+                guard let url = Artwork.logo(title).flatMap(URL.init(string:)) else { missing = true; return }
+                let loaded = await ImagePipeline.shared.image(url, pixels: max(size.width, size.height) * scale)
+                guard !Task.isCancelled else { return }
+                image = loaded
+                missing = loaded == nil
+            }
         }
     }
 }
@@ -51,18 +54,20 @@ struct PlayPill: View {
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
-            Label(label, systemImage: "play.fill")
-                .font(.headline)
-                .lineLimit(1)
-                .padding(.horizontal, wide ? 8 : 26)
-                .frame(maxWidth: wide ? .infinity : nil)
-                .frame(height: 48)
-                .foregroundStyle(Palette.onAccent)
-                .background(Palette.accent, in: Capsule())
-                .contentShape(Capsule())
+        WithPerceptionTracking {
+            Button(action: action) {
+                Label(label, systemImage: "play.fill")
+                    .font(.headline)
+                    .lineLimit(1)
+                    .padding(.horizontal, wide ? 8 : 26)
+                    .frame(maxWidth: wide ? .infinity : nil)
+                    .frame(height: 48)
+                    .foregroundStyle(Palette.onAccent)
+                    .background(Palette.accent, in: Capsule())
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(PressStyle())
         }
-        .buttonStyle(PressStyle())
     }
 }
 
@@ -74,15 +79,17 @@ struct GlassPill: View {
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
-            Label(label, systemImage: icon)
-                .font(.headline).lineLimit(1).foregroundStyle(.white)
-                .padding(.horizontal, wide ? 8 : 24)
-                .frame(maxWidth: wide ? .infinity : nil).frame(height: 48)
-                .contentShape(Capsule())
-                .glass(Capsule())
+        WithPerceptionTracking {
+            Button(action: action) {
+                Label(label, systemImage: icon)
+                    .font(.headline).lineLimit(1).foregroundStyle(.white)
+                    .padding(.horizontal, wide ? 8 : 24)
+                    .frame(maxWidth: wide ? .infinity : nil).frame(height: 48)
+                    .contentShape(Capsule())
+                    .glass(Capsule())
+            }
+            .buttonStyle(PressStyle())
         }
-        .buttonStyle(PressStyle())
     }
 }
 
@@ -100,13 +107,31 @@ struct FeaturedBanner: View {
     private var index: Int { items.firstIndex { $0.id == shown } ?? 0 }
 
     var body: some View {
-        VStack(spacing: 14) {
+        WithPerceptionTracking {
+            VStack(spacing: 14) {
+                cards
+                    .frame(height: height)
+                if items.count > 1 { dots }
+            }
+            .task(id: "\(index)|\(scenePhase == .active)") {
+                guard items.count > 1, scenePhase == .active, !reduceMotion, !voiceOver else { return }
+                try? await sleep(seconds: 9)
+                guard !Task.isCancelled else { return }
+                withAnimation(.easeInOut(duration: 0.55)) { shown = items[(index + 1) % items.count].id }
+            }
+        }
+    }
+
+    @ViewBuilder private var cards: some View {
+        if #available(iOS 17, *) {
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(spacing: 12) {
                     ForEach(items, id: \.id) { item in
-                        FeaturedCard(listed: item, height: height)
-                            .containerRelativeFrame(.horizontal)
-                            .id(item.id)
+                        WithPerceptionTracking {
+                            FeaturedCard(listed: item, height: height)
+                                .containerRelativeFrame(.horizontal)
+                                .id(item.id)
+                        }
                     }
                 }
                 .scrollTargetLayout()
@@ -115,21 +140,27 @@ struct FeaturedBanner: View {
             .scrollTargetBehavior(.viewAligned(limitBehavior: .always))
             .scrollPosition(id: $shown)
             .scrollClipDisabled()
-            .frame(height: height)
-            if items.count > 1 { dots }
-        }
-        .task(id: "\(index)|\(scenePhase == .active)") {
-            guard items.count > 1, scenePhase == .active, !reduceMotion, !voiceOver else { return }
-            try? await Task.sleep(for: .seconds(9))
-            guard !Task.isCancelled else { return }
-            withAnimation(.easeInOut(duration: 0.55)) { shown = items[(index + 1) % items.count].id }
+        } else {
+            // iPadOS 15 and 16: the system's paging, one card a page.
+            TabView(selection: Binding(get: { shown ?? items.first?.id }, set: { shown = $0 })) {
+                ForEach(items, id: \.id) { item in
+                    WithPerceptionTracking {
+                        FeaturedCard(listed: item, height: height)
+                            .padding(.horizontal, Spacing.page - 4)
+                    }
+                    .tag(Optional(item.id))
+                }
+            }
+            .tabViewStyle(.page(indexDisplayMode: .never))
         }
     }
 
     private var dots: some View {
         HStack(spacing: 7) {
             ForEach(Array(items.enumerated()), id: \.element.id) { i, _ in
-                Capsule().fill(Palette.text.opacity(i == index ? 0.9 : 0.3)).frame(width: i == index ? 18 : 6, height: 6)
+                WithPerceptionTracking {
+                    Capsule().fill(Palette.text.opacity(i == index ? 0.9 : 0.3)).frame(width: i == index ? 18 : 6, height: 6)
+                }
             }
         }
         .frame(maxWidth: .infinity)
@@ -151,34 +182,36 @@ private struct FeaturedCard: View {
     private var title: TitleRef { detail?.ref ?? listed }
 
     var body: some View {
-        let compact = sizeClass == .compact
-        let short = height < 300
-        let shape = RoundedRectangle(cornerRadius: 30, style: .continuous)
-        ZStack(alignment: compact ? .bottom : .bottomLeading) {
-            Palette.surface
-                .overlay { if let link = (detail?.background ?? Artwork.backdrop(title)).flatMap(URL.init(string:)) { RemoteImage(url: link, points: 1280) } }
-                .overlay {
-                    LinearGradient(stops: [.init(color: .clear, location: 0.35), .init(color: .black.opacity(0.55), location: 0.68), .init(color: .black.opacity(0.88), location: 1)],
-                                   startPoint: .top, endPoint: .bottom)
-                }
-                .overlay {
-                    // On a wide card the words run down the left, over any part of the picture.
-                    if !compact { LinearGradient(colors: [.black.opacity(0.75), .clear], startPoint: .leading, endPoint: UnitPoint(x: 0.62, y: 0.5)) }
-                }
-                .clipped()
-                .contentShape(Rectangle())
-                .onTapGesture { app.openTitle(title) }
-                .accessibilityHidden(true)
-            words(compact)
-                .padding(compact ? 18 : short ? 22 : 32)
-        }
-        .frame(height: height)
-        .clipShape(shape)
-        .overlay(shape.strokeBorder(.white.opacity(0.16), lineWidth: 1))
-        .contextMenu { WatchlistMenu(title: title) }
-        .task(id: listed.id) {
-            detail = FolderLibrary.isUnmatched(listed) ? app.folder.detail(listed) : try? await app.catalog.detail(listed)
-            if !Task.isCancelled { loaded = true }
+        WithPerceptionTracking {
+            let compact = sizeClass == .compact
+            let short = height < 300
+            let shape = RoundedRectangle(cornerRadius: 30, style: .continuous)
+            ZStack(alignment: compact ? .bottom : .bottomLeading) {
+                Palette.surface
+                    .overlay { if let link = (detail?.background ?? Artwork.backdrop(title)).flatMap(URL.init(string:)) { RemoteImage(url: link, points: 1280) } }
+                    .overlay {
+                        LinearGradient(stops: [.init(color: .clear, location: 0.35), .init(color: .black.opacity(0.55), location: 0.68), .init(color: .black.opacity(0.88), location: 1)],
+                                       startPoint: .top, endPoint: .bottom)
+                    }
+                    .overlay {
+                        // On a wide card the words run down the left, over any part of the picture.
+                        if !compact { LinearGradient(colors: [.black.opacity(0.75), .clear], startPoint: .leading, endPoint: UnitPoint(x: 0.62, y: 0.5)) }
+                    }
+                    .clipped()
+                    .contentShape(Rectangle())
+                    .onTapGesture { app.openTitle(title) }
+                    .accessibilityHidden(true)
+                words(compact)
+                    .padding(compact ? 18 : short ? 22 : 32)
+            }
+            .frame(height: height)
+            .clipShape(shape)
+            .overlay(shape.strokeBorder(.white.opacity(0.16), lineWidth: 1))
+            .contextMenu { WatchlistMenu(title: title) }
+            .task(id: listed.id) {
+                detail = FolderLibrary.isUnmatched(listed) ? app.folder.detail(listed) : try? await app.catalog.detail(listed)
+                if !Task.isCancelled { loaded = true }
+            }
         }
     }
 
@@ -194,7 +227,7 @@ private struct FeaturedCard: View {
             if !compact, height >= 300 {
                 // Two lines kept, so nothing moves when the story arrives.
                 Text(detail?.description ?? " ").font(.subheadline).foregroundStyle(.white.opacity(0.8))
-                    .lineLimit(2, reservesSpace: true).frame(maxWidth: 480, alignment: .leading)
+                    .compatTwoLines().frame(maxWidth: 480, alignment: .leading)
             }
             HStack(spacing: Spacing.buttons) {
                 PlayPill(label: resume == nil ? "Play" : "Resume", wide: compact) { app.playTitle(title, detail: detail) }
@@ -212,19 +245,21 @@ struct ArtWash: View {
     @State private var tint: Color?
 
     var body: some View {
-        LinearGradient(colors: [tint ?? Palette.track.opacity(0.55), Palette.background], startPoint: .top, endPoint: .bottom)
-            .frame(height: 640)
-            // Goes on above the page's first line, behind the bar and when the page is pulled down.
-            .background(alignment: .top) { (tint ?? Palette.track.opacity(0.55)).frame(height: 600).offset(y: -600) }
-            // And past the sides, under the camera on a phone held sideways.
-            .padding(.horizontal, -120)
-            .animation(.easeInOut(duration: 0.6), value: tint)
-            .accessibilityHidden(true)
-            .task(id: title?.id) {
-                guard let url = title.flatMap({ Artwork.backdrop($0) ?? $0.poster }).flatMap(URL.init(string:)),
-                      let image = await ImagePipeline.shared.image(url, pixels: 320), !Task.isCancelled else { return }
-                tint = image.wash
-            }
+        WithPerceptionTracking {
+            LinearGradient(colors: [tint ?? Palette.track.opacity(0.55), Palette.background], startPoint: .top, endPoint: .bottom)
+                .frame(height: 640)
+                // Goes on above the page's first line, behind the bar and when the page is pulled down.
+                .background(alignment: .top) { (tint ?? Palette.track.opacity(0.55)).frame(height: 600).offset(y: -600) }
+                // And past the sides, under the camera on a phone held sideways.
+                .padding(.horizontal, -120)
+                .animation(.easeInOut(duration: 0.6), value: tint)
+                .accessibilityHidden(true)
+                .task(id: title?.id) {
+                    guard let url = title.flatMap({ Artwork.backdrop($0) ?? $0.poster }).flatMap(URL.init(string:)),
+                          let image = await ImagePipeline.shared.image(url, pixels: 320), !Task.isCancelled else { return }
+                    tint = image.wash
+                }
+        }
     }
 }
 
@@ -248,22 +283,24 @@ struct Backdrop: View {
     let url: String?
 
     var body: some View {
-        Palette.background
-            .overlay { if let url, let link = URL(string: url) { RemoteImage(url: link, points: 1280) } }
-            .overlay {
-                LinearGradient(stops: [
-                    .init(color: .black.opacity(0.45), location: 0),
-                    .init(color: .clear, location: 0.25),
-                    .init(color: Palette.background.opacity(0.55), location: 0.65),
-                    .init(color: Palette.background, location: 1),
-                ], startPoint: .top, endPoint: .bottom)
-            }
-            .overlay {
-                LinearGradient(colors: [Palette.background.opacity(0.6), .clear], startPoint: .leading, endPoint: .center)
-            }
-            .clipped()
-            .contentShape(Rectangle())
-            .accessibilityHidden(true)
+        WithPerceptionTracking {
+            Palette.background
+                .overlay { if let url, let link = URL(string: url) { RemoteImage(url: link, points: 1280) } }
+                .overlay {
+                    LinearGradient(stops: [
+                        .init(color: .black.opacity(0.45), location: 0),
+                        .init(color: .clear, location: 0.25),
+                        .init(color: Palette.background.opacity(0.55), location: 0.65),
+                        .init(color: Palette.background, location: 1),
+                    ], startPoint: .top, endPoint: .bottom)
+                }
+                .overlay {
+                    LinearGradient(colors: [Palette.background.opacity(0.6), .clear], startPoint: .leading, endPoint: .center)
+                }
+                .clipped()
+                .contentShape(Rectangle())
+                .accessibilityHidden(true)
+        }
     }
 }
 
@@ -274,27 +311,29 @@ struct WideCard: View {
     let width: CGFloat
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            ZStack(alignment: .bottomLeading) {
-                Palette.surfaceHigh
-                if let url = (Artwork.backdrop(title) ?? title.poster).flatMap(URL.init(string:)) {
-                    RemoteImage(url: url, points: width, fallback: title.poster.flatMap(URL.init(string:)))
-                    LinearGradient(colors: [.clear, .black.opacity(0.65)], startPoint: .center, endPoint: .bottom)
+        WithPerceptionTracking {
+            VStack(alignment: .leading, spacing: 8) {
+                ZStack(alignment: .bottomLeading) {
+                    Palette.surfaceHigh
+                    if let url = (Artwork.backdrop(title) ?? title.poster).flatMap(URL.init(string:)) {
+                        RemoteImage(url: url, points: width, fallback: title.poster.flatMap(URL.init(string:)))
+                        LinearGradient(colors: [.clear, .black.opacity(0.65)], startPoint: .center, endPoint: .bottom)
+                    }
+                    TitleLogo(title: title, size: CGSize(width: width * 0.6, height: width * 0.2), font: .headline)
+                        .padding(12)
+                        .padding(.bottom, info.progress == nil ? 0 : 6)
+                    if let progress = info.progress {
+                        ProgressLine(fraction: progress).padding(.horizontal, 12).padding(.bottom, 8)
+                    }
                 }
-                TitleLogo(title: title, size: CGSize(width: width * 0.6, height: width * 0.2), font: .headline)
-                    .padding(12)
-                    .padding(.bottom, info.progress == nil ? 0 : 6)
-                if let progress = info.progress {
-                    ProgressLine(fraction: progress).padding(.horizontal, 12).padding(.bottom, 8)
-                }
+                .frame(width: width, height: width * 9 / 16)
+                .clipShape(RoundedRectangle(cornerRadius: 14))
+                let line = [info.badge, info.caption ?? title.year].compactMap { $0 }.joined(separator: " · ")
+                Text(line.isEmpty ? " " : line).font(.caption).foregroundStyle(Palette.muted).lineLimit(1)
             }
-            .frame(width: width, height: width * 9 / 16)
-            .clipShape(RoundedRectangle(cornerRadius: 14))
-            let line = [info.badge, info.caption ?? title.year].compactMap { $0 }.joined(separator: " · ")
-            Text(line.isEmpty ? " " : line).font(.caption).foregroundStyle(Palette.muted).lineLimit(1)
+            .frame(width: width)
+            .contentShape(Rectangle())
         }
-        .frame(width: width)
-        .contentShape(Rectangle())
     }
 }
 
@@ -309,19 +348,23 @@ struct WideShelf<Menu: View>: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(title).font(.title3.weight(.semibold)).foregroundStyle(Palette.text).padding(.horizontal, Spacing.page)
-            ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(alignment: .top, spacing: Spacing.cards) {
-                    ForEach(items, id: \.id) { item in
-                        Button { open(item) } label: { WideCard(title: item, info: info(item), width: sizeClass == .compact ? 232 : 290) }
-                            .buttonStyle(PressStyle())
-                            .contextMenu { menu(item) }
+        WithPerceptionTracking {
+            VStack(alignment: .leading, spacing: 10) {
+                Text(title).font(.title3.weight(.semibold)).foregroundStyle(Palette.text).padding(.horizontal, Spacing.page)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    LazyHStack(alignment: .top, spacing: Spacing.cards) {
+                        ForEach(items, id: \.id) { item in
+                            WithPerceptionTracking {
+                                Button { open(item) } label: { WideCard(title: item, info: info(item), width: sizeClass == .compact ? 232 : 290) }
+                                    .buttonStyle(PressStyle())
+                                    .contextMenu { menu(item) }
+                            }
+                        }
                     }
+                    .padding(.horizontal, Spacing.page)
                 }
-                .padding(.horizontal, Spacing.page)
+                .compatScrollClipDisabled()
             }
-            .scrollClipDisabled()
         }
     }
 }
@@ -337,7 +380,7 @@ extension View {
         if #available(iOS 26, *) {
             toolbarBackground(.hidden, for: .navigationBar).scrollEdgeEffectHidden(true, for: .top)
         } else {
-            toolbarBackground(.hidden, for: .navigationBar)
+            compatHiddenBarBackground()
         }
     }
 }

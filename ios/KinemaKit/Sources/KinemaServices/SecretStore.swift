@@ -1,6 +1,6 @@
 // Ported from android/app/src/main/java/com/yeshandev/kinematv/data/SecretStore.kt at 5570daf.
 import Foundation
-import Observation
+import Perception
 import Security
 
 /** What the app keeps in the Keychain: only its pass to the paired computer, which holds every service key. */
@@ -82,10 +82,10 @@ public final class MemoryBackend: SecretBackend, @unchecked Sendable {
  * system's security service and some screens ask dozens of times whether a
  * provider has its token, so values are kept in memory once read.
  */
-public final class SecretStore: Observable, Sendable {
+public final class SecretStore: Perceptible, Sendable {
     private let backend: SecretBackend
     private let known = Locked<[Secret: String?]>([:])
-    private let registrar = ObservationRegistrar()
+    private let registrar = PerceptionRegistrar()
     private let revisionValue = Locked(0)
 
     /** Goes up with every change; SwiftUI views that read a secret update when one changes. */
@@ -136,3 +136,6 @@ public final class SecretStore: Observable, Sendable {
         }
     }
 }
+
+@available(iOS 17, macOS 14, *)
+extension SecretStore: Observable {}

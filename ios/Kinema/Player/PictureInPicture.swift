@@ -1,3 +1,4 @@
+import Perception
 import AetherEngine
 import AVKit
 import Combine
@@ -10,18 +11,18 @@ import SwiftUI
  * is up, which keeps the pipeline alive in the background.
  */
 @MainActor
-@Observable
+@Perceptible
 final class PictureInPicture: NSObject, AVPictureInPictureControllerDelegate {
     private(set) var possible = false
     private(set) var active = false
-    @ObservationIgnored private var controller: AVPictureInPictureController?
-    @ObservationIgnored private var possibleWatch: NSKeyValueObservation?
-    @ObservationIgnored private var bag = Set<AnyCancellable>()
-    @ObservationIgnored private weak var engine: AetherEngine?
+    @PerceptionIgnored private var controller: AVPictureInPictureController?
+    @PerceptionIgnored private var possibleWatch: NSKeyValueObservation?
+    @PerceptionIgnored private var bag = Set<AnyCancellable>()
+    @PerceptionIgnored private weak var engine: AetherEngine?
     /// What the controller was built around: the native layer or the software source.
-    @ObservationIgnored private var builtFor: AnyObject?
+    @PerceptionIgnored private var builtFor: AnyObject?
     /// The player screen hides itself while the window is up, and comes back with it.
-    @ObservationIgnored var onRestore: (() -> Void)?
+    @PerceptionIgnored var onRestore: (() -> Void)?
 
     func attach(_ engine: AetherEngine) {
         self.engine = engine

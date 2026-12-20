@@ -3,6 +3,7 @@
 # keeping the app's data.
 #
 #   scripts/ipad-install.sh [--team TEAM_ID] [--device NAME_OR_UDID] [--bundle-id ID] [--no-launch]
+#   scripts/ipad-install.sh --classic
 #
 # Before the first run: add your Apple ID in Xcode › Settings › Accounts, connect
 # the iPad by cable once to pair it, and turn on Developer Mode on it. After that it
@@ -13,6 +14,10 @@
 #   --bundle-id  the app ID to sign as. Another Apple ID can't use
 #                com.yeshandev.kinema, so pass your own, e.g. com.yourname.filora.
 #   --no-launch  install without opening the app
+#   --classic    for an iPad on iPadOS 15 or 16 (iPad Air 2, iPad mini 4 and others that stop
+#                there): builds the version with Apple's player as ios/build/TheDen-iPadOS15.ipa.
+#                This Xcode can't install on iPadOS 15 or 16, so install the file with a
+#                sideloading app such as Sideloadly or AltStore, which signs it with your Apple ID.
 # The same values can come from FILORA_TEAM, FILORA_IPAD and FILORA_BUNDLE_ID.
 #
 # With a free Apple ID the signature lasts 7 days; run the script again before then
@@ -24,13 +29,15 @@ team="${FILORA_TEAM:-}"
 device="${FILORA_IPAD:-}"
 bundle_id="${FILORA_BUNDLE_ID:-}"
 launch=true
+classic=false
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --team) team="${2:?--team needs a value}"; shift 2 ;;
     --device) device="${2:?--device needs a value}"; shift 2 ;;
     --bundle-id) bundle_id="${2:?--bundle-id needs a value}"; shift 2 ;;
     --no-launch) launch=false; shift ;;
-    -h|--help) sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --classic) classic=true; shift ;;
+    -h|--help) sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "ipad-install.sh: unknown option $1 (see --help)" >&2; exit 2 ;;
   esac
 done
@@ -38,6 +45,31 @@ done
 fail() { echo "ipad-install.sh: $*" >&2; exit 1; }
 command -v xcodebuild >/dev/null || fail "Xcode is not installed"
 command -v xcodegen >/dev/null || fail "xcodegen is missing; install it with: brew install xcodegen"
+
+# iPadOS 15 and 16: an unsigned app in an .ipa, for a sideloading app to sign and install.
+if $classic; then
+  cd "$root/ios"
+  xcodegen generate >/dev/null
+  mkdir -p build
+  log="$root/ios/build/ipad-classic.log"
+  echo "Building The Den for iPadOS 15 (the first build takes a few minutes)…"
+  if ! xcodebuild -project Kinema.xcodeproj -scheme KinemaClassic -configuration Release \
+      -destination 'generic/platform=iOS' -derivedDataPath build/dd-classic \
+      CODE_SIGNING_ALLOWED=NO ${bundle_id:+PRODUCT_BUNDLE_IDENTIFIER="$bundle_id"} build >"$log" 2>&1; then
+    grep -E "error:" "$log" | sort -u | head -5 >&2
+    fail "build failed; the full log is in $log"
+  fi
+  stage="$(mktemp -d -t den-ipa)"
+  mkdir -p "$stage/Payload"
+  cp -R build/dd-classic/Build/Products/Release-iphoneos/Kinema.app "$stage/Payload/"
+  rm -f build/TheDen-iPadOS15.ipa
+  (cd "$stage" && zip -qry "$root/ios/build/TheDen-iPadOS15.ipa" Payload)
+  rm -rf "$stage"
+  echo "Built ios/build/TheDen-iPadOS15.ipa."
+  echo "Install it with Sideloadly or AltStore: connect the iPad, pick this file and sign in with your Apple ID."
+  echo "With a free Apple ID it runs for 7 days; sign it again before then. Your library and settings are kept."
+  exit 0
+fi
 
 # The team: the OU of an Apple Development certificate in the keychain.
 if [[ -z "$team" ]]; then
@@ -81,7 +113,7 @@ PY
 echo "Device: $name ($udid), team $team${bundle_id:+, app ID $bundle_id}"
 
 cd "$root/ios"
-xcodegen generate -q
+xcodegen generate >/dev/null
 log="$root/ios/build/ipad-install.log"
 mkdir -p "$root/ios/build"
 args=(-project Kinema.xcodeproj -scheme Kinema -configuration Release

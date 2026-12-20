@@ -2,6 +2,7 @@
 import AetherEngine
 import KinemaCore
 import SwiftUI
+import Perception
 
 /**
  * Player: watch, with resume and next episode. A tap shows or hides the
@@ -20,71 +21,77 @@ struct PlayerScreen: View {
     @State private var seekFlash: Double?
 
     var body: some View {
-        ZStack {
-            Color.black.ignoresSafeArea()
-            if let model {
-                content(model)
+        WithPerceptionTracking {
+            ZStack {
+                Color.black.ignoresSafeArea()
+                if let model {
+                    content(model)
+                }
             }
-        }
-        .statusBarHidden(true)
-        .persistentSystemOverlays(.hidden)
-        .onAppear {
-            guard model == nil else { return }
-            let m = PlayerModel(app: app, request: request)
-            m.onClose = { [dismiss] in dismiss() }
-            model = m
-            pip.attach(app.engine)
-            m.start()
-        }
-        .onDisappear {
-            pip.detach()
-            model?.close()
-        }
-        .onChange(of: scenePhase) { _, phase in
-            if phase == .background { model?.backgrounded() }
+            .statusBarHidden(true)
+            .persistentSystemOverlays(.hidden)
+            .onAppear {
+                guard model == nil else { return }
+                let m = PlayerModel(app: app, request: request)
+                m.onClose = { [dismiss] in dismiss() }
+                model = m
+                pip.attach(app.engine)
+                m.start()
+            }
+            .onDisappear {
+                pip.detach()
+                model?.close()
+            }
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .background { model?.backgrounded() }
+            }
         }
     }
 
     @ViewBuilder
     private func content(_ model: PlayerModel) -> some View {
         GeometryReader { geo in
-            ZStack {
-                AetherPlayerSurface(engine: model.engine)
+            WithPerceptionTracking {
+                ZStack {
+                    AetherPlayerSurface(engine: model.engine)
+                        .ignoresSafeArea()
+                        // Black until the first picture is ready, so a new layer never shows a stale or empty frame.
+                        .opacity(model.firstFrame ? 1 : 0)
+
+                    PlayerSubtitles(
+                        model: model,
+                        lift: model.overlay == .controls && bottomBar > 0 ? max(0, geo.frame(in: .global).maxY + geo.safeAreaInsets.bottom - bottomBar + 12) : 0
+                    )
                     .ignoresSafeArea()
-                    // Black until the first picture is ready, so a new layer never shows a stale or empty frame.
-                    .opacity(model.firstFrame ? 1 : 0)
+                    .opacity(model.overlay == .info || model.ended || model.error != nil ? 0 : 1)
 
-                PlayerSubtitles(
-                    model: model,
-                    lift: model.overlay == .controls && bottomBar > 0 ? max(0, geo.frame(in: .global).maxY + geo.safeAreaInsets.bottom - bottomBar + 12) : 0
-                )
-                .ignoresSafeArea()
-                .opacity(model.overlay == .info || model.ended || model.error != nil ? 0 : 1)
+                    gestures(model, size: geo.size)
 
-                gestures(model, size: geo.size)
+                    if !model.firstFrame && model.error == nil {
+                        loading(model)
+                    }
 
-                if !model.firstFrame && model.error == nil {
-                    loading(model)
+                    if let flash = seekFlash {
+                        Image(systemName: flash < 0 ? "gobackward.10" : "goforward.10")
+                            .font(.system(size: 40, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .padding(28)
+                            .background(.black.opacity(0.45), in: Circle())
+                            .frame(maxWidth: .infinity, alignment: flash < 0 ? .leading : .trailing)
+                            .padding(.horizontal, geo.size.width * 0.12)
+                            .allowsHitTesting(false)
+                            .transition(.opacity)
+                    }
+
+                    overlays(model)
                 }
-
-                if let flash = seekFlash {
-                    Image(systemName: flash < 0 ? "gobackward.10" : "goforward.10")
-                        .font(.system(size: 40, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .padding(28)
-                        .background(.black.opacity(0.45), in: Circle())
-                        .frame(maxWidth: .infinity, alignment: flash < 0 ? .leading : .trailing)
-                        .padding(.horizontal, geo.size.width * 0.12)
-                        .allowsHitTesting(false)
-                        .transition(.opacity)
-                }
-
-                overlays(model)
             }
         }
         .animation(.easeOut(duration: 0.2), value: model.overlay)
         .sheet(isPresented: Binding(get: { model.showTracks }, set: { model.showTracks = $0; if !$0 { model.showSearch = false } })) {
-            PlayerTrackPanel(model: model)
+            WithPerceptionTracking {
+                PlayerTrackPanel(model: model)
+            }
         }
         .task(id: model.interaction) { await model.scheduleHide() }
         .task(id: model.playing) { await model.scheduleHide() }
@@ -203,12 +210,14 @@ private struct PlayerSubtitles: View {
     let lift: CGFloat
 
     var body: some View {
-        SubtitleOverlay(
-            cues: model.cues,
-            time: model.sourceTime,
-            style: model.prefs.subtitleStyle,
-            size: model.prefs.subtitleSize,
-            lift: lift
-        )
+        WithPerceptionTracking {
+            SubtitleOverlay(
+                cues: model.cues,
+                time: model.sourceTime,
+                style: model.prefs.subtitleStyle,
+                size: model.prefs.subtitleSize,
+                lift: lift
+            )
+        }
     }
 }

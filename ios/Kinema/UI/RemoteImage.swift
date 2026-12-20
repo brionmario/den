@@ -1,5 +1,6 @@
 import ImageIO
 import SwiftUI
+import Perception
 import UIKit
 
 /// Posters and backdrops: fetched once, decoded off the main thread at the size
@@ -75,27 +76,29 @@ struct RemoteImage: View {
     @State private var image: UIImage?
 
     var body: some View {
-        ZStack {
-            Palette.surface
-            if let image {
-                Image(uiImage: image)
-                    .resizable()
-                    .aspectRatio(contentMode: contentMode)
-                    .transition(.opacity)
+        WithPerceptionTracking {
+            ZStack {
+                Palette.surface
+                if let image {
+                    Image(uiImage: image)
+                        .resizable()
+                        .aspectRatio(contentMode: contentMode)
+                        .transition(.opacity)
+                }
             }
-        }
-        .clipped()
-        .task(id: url) {
-            guard let url else { image = nil; return }
-            let pixels = points * scale
-            if let hit = ImagePipeline.shared.cached(url, pixels: pixels) {
-                image = hit
-                return
+            .clipped()
+            .task(id: url) {
+                guard let url else { image = nil; return }
+                let pixels = points * scale
+                if let hit = ImagePipeline.shared.cached(url, pixels: pixels) {
+                    image = hit
+                    return
+                }
+                var loaded = await ImagePipeline.shared.image(url, pixels: pixels)
+                if loaded == nil, let fallback, !Task.isCancelled { loaded = await ImagePipeline.shared.image(fallback, pixels: pixels) }
+                guard !Task.isCancelled else { return }
+                withAnimation(.easeOut(duration: 0.15)) { image = loaded }
             }
-            var loaded = await ImagePipeline.shared.image(url, pixels: pixels)
-            if loaded == nil, let fallback, !Task.isCancelled { loaded = await ImagePipeline.shared.image(fallback, pixels: pixels) }
-            guard !Task.isCancelled else { return }
-            withAnimation(.easeOut(duration: 0.15)) { image = loaded }
         }
     }
 }

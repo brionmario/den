@@ -1,5 +1,5 @@
 import Foundation
-import Observation
+import Perception
 
 /** The animal that stands for a profile. The raw value is its SF Symbol. */
 public enum Avatar: String, CaseIterable, Codable, Sendable {
@@ -53,7 +53,7 @@ public struct Profile: Codable, Sendable, Equatable, Identifiable {
  * where the app always kept them, so nothing moves for someone who never adds
  * another; each later one has a folder of its own.
  */
-public final class ProfileStore: Observable, @unchecked Sendable {
+public final class ProfileStore: Perceptible, @unchecked Sendable {
     public struct State: Codable, Sendable, Equatable {
         public var profiles: [Profile]
         public var currentId: String
@@ -66,7 +66,7 @@ public final class ProfileStore: Observable, @unchecked Sendable {
 
     private let dir: URL?
     private let storage: Locked<State>
-    private let registrar = ObservationRegistrar()
+    private let registrar = PerceptionRegistrar()
 
     /** [dir] nil keeps the profiles in memory only. [theme] is the first profile's, when none are saved yet. */
     public init(dir: URL?, theme: AppTheme = .ink) {
@@ -130,3 +130,6 @@ public final class ProfileStore: Observable, @unchecked Sendable {
         try? data.write(to: dir.appendingPathComponent("profiles.json"), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
 }
+
+@available(iOS 17, macOS 14, *)
+extension ProfileStore: Observable {}

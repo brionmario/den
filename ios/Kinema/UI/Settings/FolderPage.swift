@@ -2,12 +2,15 @@
 import KinemaCore
 import KinemaServices
 import SwiftUI
+import Perception
 
 struct FolderPage: View {
     @Environment(AppModel.self) private var app
 
     var body: some View {
-        if app.folder.connected { FolderConnected() } else { FolderSetup() }
+        WithPerceptionTracking {
+            if app.folder.connected { FolderConnected() } else { FolderSetup() }
+        }
     }
 }
 
@@ -27,52 +30,56 @@ private struct FolderSetup: View {
     @State private var place: Place?
 
     var body: some View {
-        SettingsForm {
-            Section {
-                Text("On the computer with your videos, open The Den's server folder and double-click **Start The Den Server**. Choose your videos folder when it asks.")
-                Text("On Windows or Linux, run `python3 filora_server.py` there instead.").font(.footnote).foregroundStyle(Palette.muted)
-            } header: {
-                SectionTitle("1. Start sharing")
-            }
-            Section {
-                ForEach(finder.found) { f in
-                    Button { pick(f) } label: {
-                        HStack(spacing: 14) {
-                            Image(systemName: "desktopcomputer").foregroundStyle(Palette.accent).frame(width: 28)
-                            Text(f.name).foregroundStyle(Palette.text)
-                            Spacer()
-                            if reaching == f.id { ProgressView() } else { Image(systemName: "chevron.right").font(.footnote).foregroundStyle(Palette.muted) }
+        WithPerceptionTracking {
+            SettingsForm {
+                Section {
+                    Text("On the computer with your videos, open The Den's server folder and double-click **Start The Den Server**. Choose your videos folder when it asks.")
+                    Text("On Windows or Linux, run `python3 filora_server.py` there instead.").font(.footnote).foregroundStyle(Palette.muted)
+                } header: {
+                    SectionTitle("1. Start sharing")
+                }
+                Section {
+                    ForEach(finder.found) { f in
+                        WithPerceptionTracking {
+                            Button { pick(f) } label: {
+                                HStack(spacing: 14) {
+                                    Image(systemName: "desktopcomputer").foregroundStyle(Palette.accent).frame(width: 28)
+                                    Text(f.name).foregroundStyle(Palette.text)
+                                    Spacer()
+                                    if reaching == f.id { ProgressView() } else { Image(systemName: "chevron.right").font(.footnote).foregroundStyle(Palette.muted) }
+                                }
+                            }
                         }
                     }
-                }
-                if finder.found.isEmpty {
-                    HStack(spacing: 12) {
-                        if !finder.blocked { ProgressView() }
-                        Text(finder.blocked ? "The Den can't look on your network. Allow Local Network for it in the Settings app." : "Looking for your computer…")
-                            .foregroundStyle(Palette.muted)
+                    if finder.found.isEmpty {
+                        HStack(spacing: 12) {
+                            if !finder.blocked { ProgressView() }
+                            Text(finder.blocked ? "The Den can't look on your network. Allow Local Network for it in the Settings app." : "Looking for your computer…")
+                                .foregroundStyle(Palette.muted)
+                        }
                     }
+                    if let error { Text(error).font(.footnote).foregroundStyle(Palette.error) }
+                } header: {
+                    SectionTitle("2. Pick your computer")
                 }
-                if let error { Text(error).font(.footnote).foregroundStyle(Palette.error) }
-            } header: {
-                SectionTitle("2. Pick your computer")
-            }
-            Section {
-                HStack {
-                    TextField("192.168.1.20:8642", text: $typed)
-                        .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
-                        .onSubmit(reach)
-                    if reaching == "typed" { ProgressView() } else { Button("Connect", action: reach).disabled(typed.isEmpty) }
+                Section {
+                    HStack {
+                        TextField("192.168.1.20:8642", text: $typed)
+                            .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                            .onSubmit(reach)
+                        if reaching == "typed" { ProgressView() } else { Button("Connect", action: reach).disabled(typed.isEmpty) }
+                    }
+                } header: {
+                    SectionTitle("Not listed? Type its address")
+                } footer: {
+                    Text("The address is shown beside the code on your computer. Both need to be on the same network.")
                 }
-            } header: {
-                SectionTitle("Not listed? Type its address")
-            } footer: {
-                Text("The address is shown beside the code on your computer. Both need to be on the same network.")
             }
+            .settingsPage("My folder")
+            .onAppear { finder.start() }
+            .onDisappear { finder.stop() }
+            .sheet(item: $place) { p in WithPerceptionTracking { CodeEntry(name: p.name, host: p.host, port: p.port) } }
         }
-        .settingsPage("My folder")
-        .onAppear { finder.start() }
-        .onDisappear { finder.stop() }
-        .sheet(item: $place) { CodeEntry(name: $0.name, host: $0.host, port: $0.port) }
     }
 
     private func pick(_ f: FolderFinder.Found) {
@@ -122,41 +129,45 @@ private struct CodeEntry: View {
     @FocusState private var focused: Bool
 
     var body: some View {
-        VStack(spacing: 22) {
-            Text("Enter the code shown on \(name)").font(.title3.weight(.semibold)).foregroundStyle(Palette.text).multilineTextAlignment(.center)
-            ZStack {
-                HStack(spacing: 8) {
-                    let digits = Array(code)
-                    ForEach(0..<6, id: \.self) { i in
-                        Text(i < digits.count ? String(digits[i]) : " ")
-                            .font(.title.weight(.semibold).monospacedDigit()).foregroundStyle(Palette.text)
-                            .frame(width: 44, height: 56)
-                            .background(Palette.surfaceHigh, in: RoundedRectangle(cornerRadius: 10))
-                            .overlay(RoundedRectangle(cornerRadius: 10).stroke(i == digits.count && focused ? Color.white : .clear, lineWidth: 2))
-                            .padding(.trailing, i == 2 ? 10 : 0)
+        WithPerceptionTracking {
+            VStack(spacing: 22) {
+                Text("Enter the code shown on \(name)").font(.title3.weight(.semibold)).foregroundStyle(Palette.text).multilineTextAlignment(.center)
+                ZStack {
+                    HStack(spacing: 8) {
+                        let digits = Array(code)
+                        ForEach(0..<6, id: \.self) { i in
+                            WithPerceptionTracking {
+                                Text(i < digits.count ? String(digits[i]) : " ")
+                                    .font(.title.weight(.semibold).monospacedDigit()).foregroundStyle(Palette.text)
+                                    .frame(width: 44, height: 56)
+                                    .background(Palette.surfaceHigh, in: RoundedRectangle(cornerRadius: 10))
+                                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(i == digits.count && focused ? Color.white : .clear, lineWidth: 2))
+                                    .padding(.trailing, i == 2 ? 10 : 0)
+                            }
+                        }
                     }
+                    .accessibilityHidden(true)
+                    // Stays enabled while connecting: a disabled field drops the keyboard for the next try.
+                    TextField("", text: $code)
+                        .accessibilityLabel("Code")
+                        .keyboardType(.numberPad).textContentType(.oneTimeCode).focused($focused)
+                        .foregroundStyle(.clear).tint(.clear)
+                        .frame(width: 320, height: 56)
                 }
-                .accessibilityHidden(true)
-                // Stays enabled while connecting: a disabled field drops the keyboard for the next try.
-                TextField("", text: $code)
-                    .accessibilityLabel("Code")
-                    .keyboardType(.numberPad).textContentType(.oneTimeCode).focused($focused)
-                    .foregroundStyle(.clear).tint(.clear)
-                    .frame(width: 320, height: 56)
+                if busy { ProgressView() } else if let error {
+                    Text(error).font(.footnote).foregroundStyle(Palette.error).multilineTextAlignment(.center)
+                }
+                Button("Cancel") { dismiss() }
             }
-            if busy { ProgressView() } else if let error {
-                Text(error).font(.footnote).foregroundStyle(Palette.error).multilineTextAlignment(.center)
+            .padding(28)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Palette.panel)
+            .compatMediumAndLarge()
+            .onAppear { focused = true }
+            .compatOnChange(of: code) { now in
+                let digits = String(now.filter { $0.isASCII && $0.isNumber }.prefix(6))
+                if digits != now { code = digits } else if digits.count == 6 { pair() } else if !digits.isEmpty { error = nil }
             }
-            Button("Cancel") { dismiss() }
-        }
-        .padding(28)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Palette.panel)
-        .presentationDetents([.medium, .large])
-        .onAppear { focused = true }
-        .onChange(of: code) { _, now in
-            let digits = String(now.filter { $0.isASCII && $0.isNumber }.prefix(6))
-            if digits != now { code = digits } else if digits.count == 6 { pair() } else if !digits.isEmpty { error = nil }
         }
     }
 
@@ -184,43 +195,45 @@ private struct FolderConnected: View {
     @State private var leaving = false
 
     var body: some View {
-        let movies = app.folder.titles(.movie).count, shows = app.folder.titles(.series).count
-        let name = app.folder.state.address?.name ?? "Your computer"
-        SettingsForm {
-            Section {
-                LabeledContent {
-                    switch app.folderStatus {
-                    case .idle: Text("Connected").foregroundStyle(Palette.ok)
-                    case .loading: ProgressView()
-                    case .failed: Text("Not reachable").foregroundStyle(Palette.error)
+        WithPerceptionTracking {
+            let movies = app.folder.titles(.movie).count, shows = app.folder.titles(.series).count
+            let name = app.folder.state.address?.name ?? "Your computer"
+            SettingsForm {
+                Section {
+                    Labeled {
+                        switch app.folderStatus {
+                        case .idle: Text("Connected").foregroundStyle(Palette.ok)
+                        case .loading: ProgressView()
+                        case .failed: Text("Not reachable").foregroundStyle(Palette.error)
+                        }
+                    } label: {
+                        IconLabel("desktopcomputer") { TwoLines(name, "\(movies) \(movies == 1 ? "movie" : "movies") · \(shows) \(shows == 1 ? "show" : "shows")") }
                     }
-                } label: {
-                    IconLabel("desktopcomputer") { TwoLines(name, "\(movies) \(movies == 1 ? "movie" : "movies") · \(shows) \(shows == 1 ? "show" : "shows")") }
+                    if case .failed(let message) = app.folderStatus { Text(message).font(.footnote).foregroundStyle(Palette.muted) }
+                    Button("Look for new videos") { Task { await app.refreshFolder(now: true) } }.disabled(app.folderStatus == .loading)
+                } footer: {
+                    Text("To share a different folder, change it on the admin page.")
                 }
-                if case .failed(let message) = app.folderStatus { Text(message).font(.footnote).foregroundStyle(Palette.muted) }
-                Button("Look for new videos") { Task { await app.refreshFolder(now: true) } }.disabled(app.folderStatus == .loading)
-            } footer: {
-                Text("To share a different folder, change it on the admin page.")
+                Section {
+                    if let admin = app.folder.state.address?.admin { Link(destination: admin) { Text("Open the admin page") } }
+                } header: {
+                    SectionTitle("Managing it")
+                } footer: {
+                    Text("Folders, keys, and whether only your folder is shown are set on your computer's admin page, for every device at once.")
+                }
+                Section {
+                    Button("Disconnect", role: .destructive) { leaving = true }
+                } footer: {
+                    Text("Names like \"Film (2019).mkv\" and \"Show S01E02.mkv\" get their poster and details: the title is looked up in your catalog. A name that can't be matched for certain is shown as it is. To settle one, choose its title on the admin page.")
+                }
             }
-            Section {
-                if let admin = app.folder.state.address?.admin { Link(destination: admin) { Text("Open the admin page") } }
-            } header: {
-                SectionTitle("Managing it")
-            } footer: {
-                Text("Folders, keys, and whether only your folder is shown are set on your computer's admin page, for every device at once.")
+            .settingsPage("My folder")
+            .confirmationDialog("Disconnect from \(name)?", isPresented: $leaving, titleVisibility: .visible) {
+                Button("Disconnect", role: .destructive) { app.folder.disconnect() }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("Your files and watch progress stay. You'll need a new code to connect again.")
             }
-            Section {
-                Button("Disconnect", role: .destructive) { leaving = true }
-            } footer: {
-                Text("Names like \"Film (2019).mkv\" and \"Show S01E02.mkv\" get their poster and details: the title is looked up in your catalog. A name that can't be matched for certain is shown as it is. To settle one, choose its title on the admin page.")
-            }
-        }
-        .settingsPage("My folder")
-        .confirmationDialog("Disconnect from \(name)?", isPresented: $leaving, titleVisibility: .visible) {
-            Button("Disconnect", role: .destructive) { app.folder.disconnect() }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Your files and watch progress stay. You'll need a new code to connect again.")
         }
     }
 }

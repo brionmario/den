@@ -1,6 +1,7 @@
 import AetherEngine
 import KinemaServices
 import SwiftUI
+import Perception
 
 /**
  * Draws the subtitles in the chosen style, ignoring the file's own fonts and
@@ -15,25 +16,31 @@ struct SubtitleOverlay: View {
     var lift: CGFloat = 0
 
     var body: some View {
-        GeometryReader { geo in
-            let showing = cues.filter { $0.startTime <= time && time < $0.endTime }
-            let base = max(18, min(geo.size.width, geo.size.height * 16 / 9) * 0.032) * size.scale
-            ZStack {
-                ForEach(showing) { cue in
-                    switch cue.body {
-                    case .image(let image):
-                        picture(image, in: geo.size)
-                    case .text(let text):
-                        line(Text(text), base: base, placement: cue.placement, in: geo.size)
-                    case .richText(let runs):
-                        line(runs.reduce(Text("")) { $0 + styled($1) }, base: base, placement: cue.placement, in: geo.size)
+        WithPerceptionTracking {
+            GeometryReader { geo in
+                WithPerceptionTracking {
+                    let showing = cues.filter { $0.startTime <= time && time < $0.endTime }
+                    let base = max(18, min(geo.size.width, geo.size.height * 16 / 9) * 0.032) * size.scale
+                    ZStack {
+                        ForEach(showing) { cue in
+                            WithPerceptionTracking {
+                                switch cue.body {
+                                case .image(let image):
+                                    picture(image, in: geo.size)
+                                case .text(let text):
+                                    line(Text(text), base: base, placement: cue.placement, in: geo.size)
+                                case .richText(let runs):
+                                    line(runs.reduce(Text("")) { $0 + styled($1) }, base: base, placement: cue.placement, in: geo.size)
+                                }
+                            }
+                        }
                     }
+                    .frame(width: geo.size.width, height: geo.size.height)
                 }
             }
-            .frame(width: geo.size.width, height: geo.size.height)
+            .allowsHitTesting(false)
+            .animation(.easeOut(duration: 0.2), value: lift)
         }
-        .allowsHitTesting(false)
-        .animation(.easeOut(duration: 0.2), value: lift)
     }
 
     private func styled(_ run: SubtitleTextRun) -> Text {

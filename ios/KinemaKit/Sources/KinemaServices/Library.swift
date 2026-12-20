@@ -4,7 +4,7 @@
 // and a screen that imports both would have to spell the module out each time.
 import Foundation
 import KinemaCore
-import Observation
+import Perception
 
 public struct SavedTitle: Codable, Sendable, Equatable {
     public var title: TitleRef
@@ -226,10 +226,10 @@ public func parseProgressKey(_ key: String) -> ProgressKeyParts {
  * The personal library: membership, watched state and resume points, in one
  * JSON file in Application Support. Writes are serialized and atomic, off the main thread.
  */
-public final class Library: Observable, @unchecked Sendable {
+public final class Library: Perceptible, @unchecked Sendable {
     private let file: URL?
     private let storage: Locked<LibraryData>
-    private let registrar = ObservationRegistrar()
+    private let registrar = PerceptionRegistrar()
     private let writes = DispatchQueue(label: "com.yeshandev.kinema.library", qos: .utility)
     private let pendingWrite = Locked(false)
 
@@ -368,3 +368,6 @@ public final class Library: Observable, @unchecked Sendable {
         state.titles.map(\.title).filter { kind == nil || $0.kind == kind }
     }
 }
+
+@available(iOS 17, macOS 14, *)
+extension Library: Observable {}

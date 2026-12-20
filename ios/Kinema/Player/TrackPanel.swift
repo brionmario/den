@@ -2,6 +2,7 @@
 import KinemaCore
 import KinemaServices
 import SwiftUI
+import Perception
 
 /**
  * Audio and subtitles side by side. A tap picks a track and the panel stays
@@ -12,29 +13,31 @@ struct PlayerTrackPanel: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        NavigationStack {
-            Group {
-                if model.showSearch {
-                    PlayerSubtitleSearch(model: model)
-                } else {
-                    lists
-                }
-            }
-            .navigationTitle(model.showSearch ? "Find subtitles" : "Audio and subtitles")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                if model.showSearch {
-                    ToolbarItem(placement: .topBarLeading) {
-                        Button { model.showSearch = false } label: { Label("Back", systemImage: "chevron.left") }
+        WithPerceptionTracking {
+            NavigationStack {
+                Group {
+                    if model.showSearch {
+                        PlayerSubtitleSearch(model: model)
+                    } else {
+                        lists
                     }
                 }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Done") { dismiss() }.fontWeight(.semibold)
+                .navigationTitle(model.showSearch ? "Find subtitles" : "Audio and subtitles")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    if model.showSearch {
+                        ToolbarItem(placement: .topBarLeading) {
+                            Button { model.showSearch = false } label: { Label("Back", systemImage: "chevron.left") }
+                        }
+                    }
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("Done") { dismiss() }.fontWeight(.semibold)
+                    }
                 }
             }
+            .presentationDetents([.large])
+            .presentationBackground(Palette.panel)
         }
-        .presentationDetents([.large])
-        .presentationBackground(Palette.panel)
     }
 
     private var lists: some View {
@@ -63,7 +66,9 @@ struct PlayerTrackPanel: View {
                 Text("No audio tracks this device can play.").font(.subheadline).foregroundStyle(Palette.muted).padding(.horizontal, 12)
             }
             ForEach(audio, id: \.track.id) { row in
-                choice(row.label.primary, row.label.detail, selected: row.track.selected) { model.selectAudio(row.track.id) }
+                WithPerceptionTracking {
+                    choice(row.label.primary, row.label.detail, selected: row.track.selected) { model.selectAudio(row.track.id) }
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -74,7 +79,9 @@ struct PlayerTrackPanel: View {
             header("Subtitles")
             choice("Off", nil, selected: subtitles.allSatisfy { !$0.track.selected }) { model.selectSubtitle(nil) }
             ForEach(subtitles, id: \.track.id) { row in
-                choice(row.label.primary, row.label.detail, selected: row.track.selected) { model.selectSubtitle(row.track.id) }
+                WithPerceptionTracking {
+                    choice(row.label.primary, row.label.detail, selected: row.track.selected) { model.selectSubtitle(row.track.id) }
+                }
             }
             Divider().overlay(Palette.hairline).padding(.vertical, 6)
             row("magnifyingglass", "Find more online", "OpenSubtitles") {
@@ -139,35 +146,39 @@ struct PlayerSubtitleSearch: View {
     @Bindable var model: PlayerModel
 
     var body: some View {
-        let languages = model.prefs.subtitleLanguages.map { languageName($0) ?? $0 }.joined(separator: ", ")
-        List {
-            Section {
-                switch model.search {
-                case .idle, .searching:
-                    HStack(spacing: 10) { ProgressView(); Text("Searching…").foregroundStyle(Palette.text) }
-                case .failed(let message, let settings):
-                    Text(message).foregroundStyle(Palette.error)
-                    if !settings { Button("Try again") { model.runSearch() } }
-                case .found(let results, let downloading, let error):
-                    if let error { Text(error).foregroundStyle(Palette.error) }
-                    if results.isEmpty {
-                        Text("No subtitles found in these languages. Add languages in Settings › Subtitles and audio.").foregroundStyle(Palette.text)
-                    }
-                    ForEach(results, id: \.fileId) { s in
-                        Button { if downloading == nil { model.addSubtitle(s) } } label: {
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(resultTitle(s)).foregroundStyle(Palette.text)
-                                Text(downloading == s.fileId ? "Downloading…" : resultDetail(s)).font(.footnote).foregroundStyle(Palette.muted).lineLimit(2)
+        WithPerceptionTracking {
+            let languages = model.prefs.subtitleLanguages.map { languageName($0) ?? $0 }.joined(separator: ", ")
+            List {
+                Section {
+                    switch model.search {
+                    case .idle, .searching:
+                        HStack(spacing: 10) { ProgressView(); Text("Searching…").foregroundStyle(Palette.text) }
+                    case .failed(let message, let settings):
+                        Text(message).foregroundStyle(Palette.error)
+                        if !settings { Button("Try again") { model.runSearch() } }
+                    case .found(let results, let downloading, let error):
+                        if let error { Text(error).foregroundStyle(Palette.error) }
+                        if results.isEmpty {
+                            Text("No subtitles found in these languages. Add languages in Settings › Subtitles and audio.").foregroundStyle(Palette.text)
+                        }
+                        ForEach(results, id: \.fileId) { s in
+                            WithPerceptionTracking {
+                                Button { if downloading == nil { model.addSubtitle(s) } } label: {
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        Text(resultTitle(s)).foregroundStyle(Palette.text)
+                                        Text(downloading == s.fileId ? "Downloading…" : resultDetail(s)).font(.footnote).foregroundStyle(Palette.muted).lineLimit(2)
+                                    }
+                                }
+                                .disabled(downloading != nil && downloading != s.fileId)
                             }
                         }
-                        .disabled(downloading != nil && downloading != s.fileId)
                     }
+                } header: {
+                    Text("From OpenSubtitles in \(languages)")
                 }
-            } header: {
-                Text("From OpenSubtitles in \(languages)")
             }
+            .scrollContentBackground(.hidden)
         }
-        .scrollContentBackground(.hidden)
     }
 
     private func resultTitle(_ s: Subtitle) -> String {

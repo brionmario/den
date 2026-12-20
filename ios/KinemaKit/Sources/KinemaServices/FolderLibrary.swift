@@ -1,7 +1,7 @@
 // What is in the viewer's folder, as titles: each file matched to a movie or episode.
 import Foundation
 import KinemaCore
-import Observation
+import Perception
 
 /** One movie or show in the folder, with its files. */
 public struct FolderTitle: Codable, Sendable, Equatable {
@@ -33,7 +33,7 @@ public struct FolderTitle: Codable, Sendable, Equatable {
  * once. Names are looked up in the catalog; a file that can't be matched for
  * certain keeps its own name rather than a guessed title.
  */
-public final class FolderLibrary: Observable, @unchecked Sendable {
+public final class FolderLibrary: Perceptible, @unchecked Sendable {
     public struct State: Codable, Sendable, Equatable {
         public var address: FolderAddress?
         public var titles: [FolderTitle] = []
@@ -50,7 +50,7 @@ public final class FolderLibrary: Observable, @unchecked Sendable {
     private let file: URL?
     private let secrets: SecretStore
     private let storage: Locked<State>
-    private let registrar = ObservationRegistrar()
+    private let registrar = PerceptionRegistrar()
     private let refreshing = AsyncMutex()
     /** Names the catalog doesn't have: not asked for again until the app restarts. */
     private let missed = Locked<Set<String>>([])
@@ -297,3 +297,6 @@ public final class FolderLibrary: Observable, @unchecked Sendable {
         return (url, FolderServer.headers(token))
     }
 }
+
+@available(iOS 17, macOS 14, *)
+extension FolderLibrary: Observable {}

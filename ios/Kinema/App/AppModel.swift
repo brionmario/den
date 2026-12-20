@@ -1,8 +1,10 @@
+#if !CLASSIC
 import AetherEngine
+#endif
 import Foundation
 import KinemaCore
 import KinemaServices
-import Observation
+import Perception
 import UIKit
 
 /**
@@ -59,7 +61,7 @@ enum AppTab: String, CaseIterable, Identifiable {
         case .home: "house"
         case .movies: "film"
         case .shows: "tv"
-        case .myDen: "sofa"
+        case .myDen: if #available(iOS 16, *) { "sofa" } else { "heart.text.square" }
         case .search: "magnifyingglass"
         }
     }
@@ -67,7 +69,7 @@ enum AppTab: String, CaseIterable, Identifiable {
 
 /// The app's single instances, and what screens hand each other. There is no DI framework.
 @MainActor
-@Observable
+@Perceptible
 final class AppModel {
     let secrets: SecretStore
     let settings: Settings
@@ -81,8 +83,10 @@ final class AppModel {
     /// The viewer's own folder, shared from their computer.
     let folder: FolderLibrary
     let introDb = IntroDb()
-    /// One engine for the app's lifetime, as AetherEngine asks.
+    #if !CLASSIC
+    /// One engine for the app's lifetime, as AetherEngine asks. The iPadOS 15 app plays with AVPlayer.
     let engine: AetherEngine
+    #endif
 
     var tab: AppTab = .home
     /// Each tab's own stack of pages.
@@ -126,11 +130,13 @@ final class AppModel {
         openSubtitles = OpenSubtitles(
             via: { folder.via(FolderLibrary.openSubtitles) }
         )
+        #if !CLASSIC
         do {
             engine = try AetherEngine()
         } catch {
             fatalError("The video engine could not start: \(error)")
         }
+        #endif
         // The Keychain is slow to answer the first time; read it off the main thread.
         Task.detached(priority: .utility) {
             secrets.forgetServiceKeys()
@@ -148,7 +154,7 @@ final class AppModel {
         settingsOpen = true
     }
 
-    @ObservationIgnored private var hadTmdb = false
+    @PerceptionIgnored private var hadTmdb = false
 
     /// Takes over what the computer decides for every device, and the keys it has.
     private func follow(_ server: ServerSettings) {
@@ -208,7 +214,7 @@ final class AppModel {
 
     enum FolderStatus: Equatable { case idle, loading, failed(String) }
     private(set) var folderStatus: FolderStatus = .idle
-    @ObservationIgnored private var folderRead: Date?
+    @PerceptionIgnored private var folderRead: Date?
 
     /// Only the folder is shown: asked for on the computer, while one is connected.
     var folderOnly: Bool { settings.state.folderOnly && folder.connected }
@@ -279,9 +285,9 @@ final class AppModel {
     func openTitle(_ ref: TitleRef) { open(.title(ref)) }
 
     /// The player's cover is up: from a request until the cover has left the screen.
-    @ObservationIgnored private var playerUp = false
+    @PerceptionIgnored private var playerUp = false
     /// Asked for while the last player was still leaving; shown once it has gone.
-    @ObservationIgnored private var playNext: PlayRequest?
+    @PerceptionIgnored private var playNext: PlayRequest?
 
     func play(_ request: PlayRequest) {
         // The next episode can be ready before the last player has left the screen. A cover

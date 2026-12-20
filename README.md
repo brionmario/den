@@ -150,9 +150,13 @@ deleted from that device when it updates; add them on the admin page once.
 
 ## In a browser
 
-The folder server has The Den in it too, for a device the apps don't run on,
-such as an iPad Air 2 (the app needs iPadOS 18). It needs Safari 15 or a newer
-browser.
+The folder server has The Den in it too, for a device the apps don't run on.
+It needs Safari 15 or a newer browser.
+
+An iPad on iPadOS 15 or 16, such as an iPad Air 2, can also have the app itself:
+`scripts/ipad-install.sh --classic` makes `ios/build/TheDen-iPadOS15.ipa`, which
+you install with Sideloadly or AltStore and your Apple ID. It plays MP4 and MOV,
+not MKV. With a free Apple ID it has to be installed again every 7 days.
 
 1. Start the server, and open the `http://` address it shows on the other device.
 2. Type the six-digit code.

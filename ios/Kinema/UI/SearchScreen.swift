@@ -1,6 +1,7 @@
 import KinemaCore
 import KinemaServices
 import SwiftUI
+import Perception
 
 /**
  * Search as you type: suggestions (recent searches, categories, people, best
@@ -22,79 +23,83 @@ struct SearchScreen: View {
     private var searching: Bool { text.count >= 2 }
 
     var body: some View {
-        let _ = app.settings.state.providers
-        let recent = app.recentSearches.state
-        // "All genres" is a tile, not something to search for.
-        let categories = app.catalog.categories().filter { $0 != .all }
-        let kinds = categories.map { ($0, app.catalog.kinds($0)) }
-        let merged = results.map { mergeResults($0.movies, $0.series, query: text) }
-        let list = suggestions(text, recent: recent, kinds: kinds, titles: merged ?? [], people: people)
+        WithPerceptionTracking {
+            let _ = app.settings.state.providers
+            let recent = app.recentSearches.state
+            // "All genres" is a tile, not something to search for.
+            let categories = app.catalog.categories().filter { $0 != .all }
+            let kinds = categories.map { ($0, app.catalog.kinds($0)) }
+            let merged = results.map { mergeResults($0.movies, $0.series, query: text) }
+            let list = suggestions(text, recent: recent, kinds: kinds, titles: merged ?? [], people: people)
 
-        ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                if !searching {
-                    if !recent.isEmpty {
-                        VStack(alignment: .leading, spacing: 8) {
-                            HStack {
-                                Text("Recent searches").font(.headline).foregroundStyle(Palette.text)
-                                Spacer()
-                                Button("Clear recent searches") { app.recentSearches.clear() }.font(.subheadline)
-                            }
-                            FlowChips(items: list, label: suggestionLabel, pick: pick)
-                        }
-                        .padding(.horizontal, Spacing.page)
-                    }
-                    VStack(alignment: .leading, spacing: 10) {
-                        ShelfTitle("Browse by category")
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 8) {
-                                ForEach(categories, id: \.key) { c in
-                                    Button { app.open(.category(c, nil)) } label: { Text(c.label).modifier(GlassChip()) }.buttonStyle(.plain)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    if !searching {
+                        if !recent.isEmpty {
+                            VStack(alignment: .leading, spacing: 8) {
+                                HStack {
+                                    Text("Recent searches").font(.headline).foregroundStyle(Palette.text)
+                                    Spacer()
+                                    Button("Clear recent searches") { app.recentSearches.clear() }.font(.subheadline)
                                 }
+                                FlowChips(items: list, label: suggestionLabel, pick: pick)
                             }
                             .padding(.horizontal, Spacing.page)
                         }
-                        .scrollClipDisabled()
-                    }
-                    if !suggested.isEmpty { TitleRows(title: "Popular right now", items: suggested) }
-                } else {
-                    if !list.isEmpty {
-                        FlowChips(items: list, label: suggestionLabel, pick: pick)
-                            .padding(.horizontal, Spacing.page)
-                    }
-                    ChipPicker(options: [Kind?.none, .movie, .series], selection: $filter) { $0.map(kindLabel) ?? "All" }
-                        .padding(.horizontal, Spacing.page)
-                    let shown = merged?.filter { filter == nil || $0.kind == filter }
-                    if let shown {
-                        if shown.isEmpty && (merged ?? []).isEmpty {
-                            Message("No titles match \"\(text)\"", body: "Check the spelling, or try a category or a person.")
-                        } else if shown.isEmpty {
-                            Message("No \(filter == .movie ? "movies" : "shows") match \"\(text)\"", body: "Try All.")
-                        } else {
-                            PosterGrid(items: shown, open: { keep(); app.openTitle($0) }, info: { PosterInfo(caption: resultCaption($0)) })
-                                .id("\(text)|\(filter?.rawValue ?? "all")")
+                        VStack(alignment: .leading, spacing: 10) {
+                            ShelfTitle("Browse by category")
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 8) {
+                                    ForEach(categories, id: \.key) { c in
+                                        WithPerceptionTracking {
+                                            Button { app.open(.category(c, nil)) } label: { Text(c.label).modifier(GlassChip()) }.buttonStyle(.plain)
+                                        }
+                                    }
+                                }
+                                .padding(.horizontal, Spacing.page)
+                            }
+                            .compatScrollClipDisabled()
                         }
-                    } else if let error {
-                        Message("Search failed", body: error)
+                        if !suggested.isEmpty { TitleRows(title: "Popular right now", items: suggested) }
                     } else {
-                        Loading(label: busy ? "Searching…" : "")
+                        if !list.isEmpty {
+                            FlowChips(items: list, label: suggestionLabel, pick: pick)
+                                .padding(.horizontal, Spacing.page)
+                        }
+                        ChipPicker(options: [Kind?.none, .movie, .series], selection: $filter) { $0.map(kindLabel) ?? "All" }
+                            .padding(.horizontal, Spacing.page)
+                        let shown = merged?.filter { filter == nil || $0.kind == filter }
+                        if let shown {
+                            if shown.isEmpty && (merged ?? []).isEmpty {
+                                Message("No titles match \"\(text)\"", body: "Check the spelling, or try a category or a person.")
+                            } else if shown.isEmpty {
+                                Message("No \(filter == .movie ? "movies" : "shows") match \"\(text)\"", body: "Try All.")
+                            } else {
+                                PosterGrid(items: shown, open: { keep(); app.openTitle($0) }, info: { PosterInfo(caption: resultCaption($0)) })
+                                    .id("\(text)|\(filter?.rawValue ?? "all")")
+                            }
+                        } else if let error {
+                            Message("Search failed", body: error)
+                        } else {
+                            Loading(label: busy ? "Searching…" : "")
+                        }
                     }
                 }
+                .padding(.vertical, 12)
             }
-            .padding(.vertical, 12)
+            .compatDismissKeyboardOnScroll()
+            .navigationTitle("Search")
+            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Title, category or person")
+            .onSubmit(of: .search) { keep() }
+            .task(id: app.catalog.primaryName) {
+                async let shows = try? app.catalog.row(.series)
+                async let movies = try? app.catalog.row(.movie)
+                let (s, m) = await (shows ?? [], movies ?? [])
+                // One of each in turn.
+                suggested = (0..<10).flatMap { i in [s, m].compactMap { $0.indices.contains(i) ? $0[i] : nil } }
+            }
+            .task(id: "\(text)|\(app.settings.state.providers.map(\.rawValue))") { await search(text) }
         }
-        .scrollDismissesKeyboard(.immediately)
-        .navigationTitle("Search")
-        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Title, category or person")
-        .onSubmit(of: .search) { keep() }
-        .task(id: app.catalog.primaryName) {
-            async let shows = try? app.catalog.row(.series)
-            async let movies = try? app.catalog.row(.movie)
-            let (s, m) = await (shows ?? [], movies ?? [])
-            // One of each in turn.
-            suggested = (0..<10).flatMap { i in [s, m].compactMap { $0.indices.contains(i) ? $0[i] : nil } }
-        }
-        .task(id: "\(text)|\(app.settings.state.providers.map(\.rawValue))") { await search(text) }
     }
 
     private func search(_ text: String) async {
@@ -110,7 +115,7 @@ struct SearchScreen: View {
             error = nil
         } else {
             // How long typing must pause before a search goes out.
-            try? await Task.sleep(for: .milliseconds(350))
+            try? await sleep(seconds: 0.35)
             guard !Task.isCancelled else { return }
         }
         async let found: [Category] = (try? await catalog.people(text)) ?? []
@@ -174,25 +179,48 @@ private struct FlowChips: View {
     let pick: (Suggestion) -> Void
 
     var body: some View {
-        WrapLayout(spacing: 8) {
-            ForEach(Array(items.enumerated()), id: \.offset) { _, s in
-                let l = label(s)
-                Button { pick(s) } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: l.icon).font(.caption)
-                        Text(l.text).lineLimit(1)
-                        if let kind = l.kind {
-                            Text(kind).font(.caption).foregroundStyle(Palette.muted)
+        WithPerceptionTracking {
+            FlowWrap(spacing: 8) {
+                ForEach(Array(items.enumerated()), id: \.offset) { _, s in
+                    WithPerceptionTracking {
+                        let l = label(s)
+                        Button { pick(s) } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: l.icon).font(.caption)
+                                Text(l.text).lineLimit(1)
+                                if let kind = l.kind {
+                                    Text(kind).font(.caption).foregroundStyle(Palette.muted)
+                                }
+                            }
                         }
+                        .buttonStyle(ChipStyle(selected: false))
                     }
                 }
-                .buttonStyle(ChipStyle(selected: false))
+            }
+        }
+    }
+}
+
+/// Chips that wrap onto more lines; on iPadOS 15, which has no custom layouts, one row that scrolls.
+struct FlowWrap<Content: View>: View {
+    let spacing: CGFloat
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        WithPerceptionTracking {
+            if #available(iOS 16, *) {
+                WrapLayout(spacing: spacing) { content }
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: spacing) { content }
+                }
             }
         }
     }
 }
 
 /// Lays children out left to right, starting a new line when one doesn't fit.
+@available(iOS 16, *)
 struct WrapLayout: Layout {
     var spacing: CGFloat = 8
 
