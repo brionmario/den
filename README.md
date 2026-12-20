@@ -20,9 +20,9 @@
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/the-den-home.jpg" width="270" alt="Home in the Dusk theme: Night of the Living Dead fills the top, with the den logo above it, an amber Play button, and Continue watching below">
-  <img src="docs/screenshots/the-den-title.jpg" width="270" alt="The page for Tears of Steel: its picture and logo, 2012, 12 min, IMDb 5.6, and buttons for Play, Watchlist, Watched and About">
-  <img src="docs/screenshots/the-den-themes.jpg" width="270" alt="The Theme page in Settings: cards for Dusk, Seventies, Velvet, Midnight, Aurora, Ember, Pine and Citrus, each showing the logo and Play button in its colours">
+  <img src="docs/screenshots/the-den-home.jpg" width="32%" alt="Home in the Dusk theme: Night of the Living Dead fills the top, with the den logo above it, an amber Play button, and Continue watching below">
+  <img src="docs/screenshots/the-den-title.jpg" width="32%" alt="The page for Tears of Steel: its picture and logo, 2012, 12 min, IMDb 5.6, and buttons for Play, Watchlist, Watched and About">
+  <img src="docs/screenshots/the-den-themes.jpg" width="32%" alt="The Theme page in Settings: cards for Dusk, Seventies, Velvet, Midnight, Aurora, Ember, Pine and Citrus, each showing the logo and Play button in its colours">
 </p>
 
 > The Den is based on **[Filora](https://github.com/PasinduYeshan/filora)** by
