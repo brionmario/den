@@ -49,15 +49,8 @@ struct RootView: View {
         }
     }
 
-    /// No folder and no debrid account, or its last check failed: the app can't play yet, and the profile button says so.
-    private var needsSetup: Bool {
-        let _ = app.secrets.revision
-        if app.folder.connected { return false }
-        let secret = app.settings.state.debrid.secret
-        if !app.secrets.has(secret) { return true }
-        if case .failed = app.accountChecks[secret] { return true }
-        return false
-    }
+    /// No computer connected: the app can't play yet, and the profile button says so.
+    private var needsSetup: Bool { !app.folder.connected }
 
     @ViewBuilder private func page(_ tab: AppTab) -> some View {
         switch tab {

@@ -1,6 +1,7 @@
 package com.yeshandev.kinematv.providers
 
 import com.yeshandev.kinematv.data.ProviderException
+import com.yeshandev.kinematv.data.Via
 import com.yeshandev.kinematv.data.json
 import kotlinx.coroutines.runBlocking
 import mockwebserver3.MockResponse
@@ -59,11 +60,6 @@ class OpenSubtitlesQueryTest {
         assertNull(r[1].fileName)
     }
 
-    @Test
-    fun onlyTheTwoApiHostsAreAllowed() {
-        assertEquals("vip-api.opensubtitles.com", OpenSubtitles.allowedApiHost("https://vip-api.opensubtitles.com/"))
-        assertNull(OpenSubtitles.allowedApiHost("https://example.invalid"))
-    }
 }
 
 class OpenSubtitlesFlowTest {
@@ -80,11 +76,8 @@ class OpenSubtitlesFlowTest {
 
     private fun reply(code: Int, body: String = "") = server.enqueue(MockResponse.Builder().code(code).body(body).build())
 
-    private fun client(login: Pair<String, String>? = null) = OpenSubtitles(
-        apiKey = { "key" },
-        login = { login },
-        apiBase = server.url("/api/v1/"),
-        vipBase = server.url("/vip/api/v1/"),
+    private fun client() = OpenSubtitles(
+        via = { Via(server.url("/via/opensubtitles/"), "pass") },
         linkHost = server.hostName,
         linkHttps = false,
         spacingMs = 0,
@@ -92,66 +85,39 @@ class OpenSubtitlesFlowTest {
     )
 
     @Test
-    fun signsInSearchesAndDownloads() = runBlocking {
-        val os = client("user" to "secret")
-        reply(200, """{"token":"tok","base_url":"vip-api.opensubtitles.com","user":{"allowed_downloads":20,"remaining_downloads":19}}""")
+    fun searchesAndDownloadsThroughTheComputer() = runBlocking {
+        val os = client()
         reply(200, """{"data":[{"attributes":{"language":"en","files":[{"file_id":5,"file_name":"a.srt"}]}}]}""")
         reply(200, """{"link":"${server.url("/file/a.srt")}","file_name":"a.srt","remaining":18}""")
         reply(200, "1\n00:00:01,000 --> 00:00:02,000\nHi\n")
-        val results = os.search(SubtitleQuery(imdb = 1u, languages = listOf("en")))
-        assertEquals(1, results.size)
+        assertEquals(1, os.search(SubtitleQuery(imdb = 1u, languages = listOf("en"))).size)
         val file = os.download(5u)
         assertEquals(18, file.remaining)
         assertTrue(String(file.bytes).contains("Hi"))
 
-        val login = server.takeRequest()
-        assertEquals("/api/v1/login", login.url.encodedPath)
-        assertEquals("key", login.headers["Api-Key"])
-        assertTrue(login.headers["User-Agent"]!!.startsWith("KinemaTV v"))
         val search = server.takeRequest()
-        // The login moved later requests to the VIP host.
-        assertEquals("/vip/api/v1/subtitles", search.url.encodedPath)
+        assertEquals("/via/opensubtitles/subtitles", search.url.encodedPath)
         assertEquals("imdb_id=1&languages=en", search.url.encodedQuery)
-        assertEquals("Bearer tok", search.headers["Authorization"])
-        assertEquals("/vip/api/v1/download", server.takeRequest().url.encodedPath)
-        // The file host gets neither the key nor the token.
-        val link = server.takeRequest()
-        assertNull(link.headers["Api-Key"])
-        assertNull(link.headers["Authorization"])
+        assertEquals("Bearer pass", search.headers["Authorization"])
+        assertTrue(search.headers["User-Agent"]!!.startsWith("KinemaTV v"))
+        assertEquals("/via/opensubtitles/download", server.takeRequest().url.encodedPath)
+        // The file host gets no pass.
+        assertNull(server.takeRequest().headers["Authorization"])
     }
 
     @Test
-    fun rejectedLoginIsNotSentAgain() = runBlocking {
-        val os = client("user" to "wrong")
-        reply(401)
-        repeat(2) {
-            try {
-                os.checkLogin()
-                fail()
-            } catch (e: ProviderException.Service) {
-                assertTrue(e.message!!.contains("username or password"))
-            }
-        }
-        assertEquals(1, server.requestCount)
-    }
-
-    @Test
-    fun anonymousDownloadAsksToSignInAndQuotaSaysWhenItResets() = runBlocking {
-        val os = client()
-        reply(401)
-        try {
-            os.download(1u)
-            fail()
-        } catch (e: ProviderException.Service) {
-            assertTrue(e.message!!.contains("sign in"))
-        }
+    fun saysWhyItCannot() = runBlocking {
+        suspend fun words(): String = try { client().download(1u); fail(); "" } catch (e: ProviderException) { e.message!! }
         reply(406, """{"reset_time_utc":"2026-12-04T00:00:00Z"}""")
-        try {
-            os.download(1u)
-            fail()
-        } catch (e: ProviderException.Service) {
-            assertTrue(e.message!!.contains("2026-12-04"))
-        }
+        assertTrue(words().contains("2026-12-04"))
+        // The computer's own words come through; the same code from the service doesn't.
+        reply(502, """{"error":"OpenSubtitles refused the user name or password.","from":"den"}""")
+        assertEquals("OpenSubtitles refused the user name or password.", words())
+        reply(502, """{"error":"upstream"}""")
+        assertTrue(words().contains("error 502"))
+        reply(401)
+        assertTrue(words().contains("admin page"))
+        assertFalse(OpenSubtitles({ null }).ready)
     }
 
     @Test

@@ -1,6 +1,7 @@
 package com.yeshandev.kinematv.providers
 
 import com.yeshandev.kinematv.data.ProviderException
+import com.yeshandev.kinematv.data.Via
 import com.yeshandev.kinematv.model.Category
 import com.yeshandev.kinematv.model.Genre
 import com.yeshandev.kinematv.model.Kind
@@ -33,27 +34,28 @@ class TmdbBrowseTest {
     private val page = """{"page":2,"total_pages":3,"results":[{"id":1,"name":"One","first_air_date":"2020-01-01","poster_path":"/a.jpg"}]}"""
 
     @Test
-    fun aTokenTmdbTurnsDownLeavesItsRowsOutUntilTheTokenChanges() = runBlocking {
-        var current = "0123456789abcdef0123456789abcdef"
-        val tmdb = Tmdb({ current }, server.url("/"))
+    fun aKeyTmdbTurnsDownLeavesItsRowsOutUntilTheComputerIsAskedAgain() = runBlocking {
+        var has = true
+        val tmdb = Tmdb({ if (has) Via(server.url("/"), "pass") else null })
         assertTrue(tmdb.active && tmdb.offers(Listing.Trending))
         server.enqueue(MockResponse.Builder().code(401).body("""{"success":false,"status_code":7}""").build())
         try {
-            tmdb.check()
+            tmdb.popular(Kind.Movie, 1)
             fail("expected CredentialRejected")
         } catch (_: ProviderException.CredentialRejected) {
         }
         assertFalse(tmdb.active || tmdb.offers(Listing.Trending))
-        current = "eyJ.new.token"
+        assertEquals(KeyState.Refused, tmdb.state.value)
+        tmdb.retry()
         assertTrue(tmdb.active)
-        reply("""{"success":true}""")
-        tmdb.check()
-        assertTrue(tmdb.active)
+        has = false
+        tmdb.retry()
+        assertEquals(KeyState.None, tmdb.state.value)
     }
 
     @Test
     fun aGenrePageAsksDiscoverWithItsGenreOrderAndPage() = runBlocking {
-        val tmdb = Tmdb({ "token" }, server.url("/"))
+        val tmdb = Tmdb({ Via(server.url("/"), "token") })
         reply(page)
         val result = tmdb.browse(Category.OfGenre(Genre.Crime), Kind.Series, Sort.TopRated, 2)
         assertEquals(listOf("tmdb:tv:1"), result.items.map { it.id })
@@ -68,7 +70,7 @@ class TmdbBrowseTest {
 
     @Test
     fun regionsFilterByLanguageOrCountryAndNewestIsOutAlready() = runBlocking {
-        val tmdb = Tmdb({ "token" }, server.url("/"))
+        val tmdb = Tmdb({ Via(server.url("/"), "token") })
         reply("""{"total_pages":1,"results":[]}""")
         val last = tmdb.browse(Category.OfRegion(Region.Indian), Kind.Movie, Sort.Newest, 1)
         assertFalse(last.more)
@@ -86,17 +88,17 @@ class TmdbBrowseTest {
 
     @Test
     fun whatItCanListDependsOnTheGenreAndTheToken() {
-        val tmdb = Tmdb({ "token" }, server.url("/"))
+        val tmdb = Tmdb({ Via(server.url("/"), "token") })
         assertEquals(Sort.entries, tmdb.sorts(Category.OfGenre(Genre.Thriller), Kind.Movie))
         // TMDB has no Thriller genre for TV.
         assertTrue(tmdb.sorts(Category.OfGenre(Genre.Thriller), Kind.Series).isEmpty())
         assertEquals(listOf(Sort.Popular), tmdb.sorts(Category.Person(1, "Someone"), Kind.Movie))
-        assertTrue(Tmdb({ null }, server.url("/")).sorts(Category.OfGenre(Genre.Crime), Kind.Movie).isEmpty())
+        assertTrue(Tmdb({ null }).sorts(Category.OfGenre(Genre.Crime), Kind.Movie).isEmpty())
     }
 
     @Test
     fun aPersonsShowsPutRealRolesFirstAndLeaveOutTalkShowsAndPlayingThemselves() = runBlocking {
-        val tmdb = Tmdb({ "token" }, server.url("/"))
+        val tmdb = Tmdb({ Via(server.url("/"), "token") })
         reply(
             """{"cast":[
               {"id":1,"media_type":"tv","name":"Guest Spot","episode_count":1,"popularity":900,"poster_path":"/1.jpg"},

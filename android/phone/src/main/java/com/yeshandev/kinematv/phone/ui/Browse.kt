@@ -112,16 +112,16 @@ fun BrowseScreen(app: PhoneApp, kind: Kind, open: (TitleRef) -> Unit, listState:
     }
     val genres = remember(kind) { Genre.rows(kind) }
     val prefs by app.settings.state.collectAsState()
-    val tmdbRefused by app.catalog.tmdbRefused.collectAsState()
+    val tmdbState by app.catalog.tmdbState.collectAsState()
     val library by app.library.state.collectAsState()
-    val trending = remember(prefs.providers, tmdbRefused) { app.catalog.listingSource(Listing.Trending) != null }
-    val topRated = remember(prefs.providers, tmdbRefused) { app.catalog.listingSource(Listing.TopRated) != null }
+    val trending = remember(prefs.providers, tmdbState) { app.catalog.listingSource(Listing.Trending) != null }
+    val topRated = remember(prefs.providers, tmdbState) { app.catalog.listingSource(Listing.TopRated) != null }
     var popularIds by remember(kind) { mutableStateOf(app.catalog.cachedRow(kind)?.map { it.id }?.toSet().orEmpty()) }
 
     var filtersKey by rememberSaveable(kind) { mutableStateOf(Filters().key) }
     val filters = Filters.parse(filtersKey) ?: Filters()
     var chosenSort by rememberSaveable(kind) { mutableStateOf<Sort?>(null) }
-    val sorts = remember(kind, filters, prefs.providers, tmdbRefused) { app.catalog.findSorts(kind, filters) }
+    val sorts = remember(kind, filters, prefs.providers, tmdbState) { app.catalog.findSorts(kind, filters) }
     val sort = chosenSort?.takeIf { it in sorts } ?: sorts.firstOrNull()
     val filtering = !filters.isEmpty || chosenSort != null
     var total by remember { mutableStateOf<Int?>(null) }
@@ -149,7 +149,7 @@ fun BrowseScreen(app: PhoneApp, kind: Kind, open: (TitleRef) -> Unit, listState:
         Text(summary, style = MaterialTheme.typography.bodySmall, color = Palette.muted, modifier = Modifier.padding(horizontal = Spacing.page, vertical = 8.dp))
         if (sort == null) {
             val why = filters.genre?.takeIf { it !in app.catalog.genres(kind) }?.let { "There is no ${it.label} genre for $noun here." }
-                ?: "These filters need TMDB. Add a TMDB key in Settings."
+                ?: "These filters need TMDB. Add a TMDB key on your computer's admin page."
             Message("Nothing to show", why, "Clear filters", ::clear)
         } else {
             key(kind, filtersKey, sort) {
@@ -190,8 +190,8 @@ private fun FilterBar(
     onClear: () -> Unit,
 ) {
     val prefs by app.settings.state.collectAsState()
-    val tmdbRefused by app.catalog.tmdbRefused.collectAsState()
-    val full = remember(prefs.providers, tmdbRefused) { app.catalog.filtersActive }
+    val tmdbState by app.catalog.tmdbState.collectAsState()
+    val full = remember(prefs.providers, tmdbState) { app.catalog.filtersActive }
     val genres = remember(kind, prefs.providers) { app.catalog.genres(kind) }
     var panel by remember { mutableStateOf<Facet?>(null) }
     var locked by remember { mutableStateOf<Facet?>(null) }
@@ -225,7 +225,7 @@ private fun FilterBar(
         null -> emptyList()
     }
     panel?.let { facet -> ChoiceSheet(facet.title, groups, onDismiss = { panel = null }) }
-    locked?.let { facet -> TmdbSheet(facet, refused = tmdbRefused != null, onDismiss = { locked = null }) }
+    locked?.let { facet -> TmdbSheet(facet, refused = tmdbState == com.yeshandev.kinematv.providers.KeyState.Refused, onDismiss = { locked = null }) }
 }
 
 /** A filter that needs TMDB, with a lock where its arrow would be. */
@@ -252,8 +252,8 @@ private fun TmdbSheet(facet: Facet, refused: Boolean, onDismiss: () -> Unit) {
         ) {
             Text("Filter by ${facet.title.lowercase()}", style = MaterialTheme.typography.titleMedium, color = Palette.text)
             Text(
-                if (refused) "TMDB didn't accept your key. Check it in Settings to filter by year, rating and language."
-                else "Year, rating and language filters come from TMDB. Add a free TMDB key in Settings to use them.",
+                if (refused) "TMDB didn't accept the key. Replace it on your computer's admin page to filter by year, rating and language."
+                else "Year, rating and language filters come from TMDB. Add a free TMDB key on your computer's admin page to use them.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = Palette.muted,
             )
@@ -325,7 +325,7 @@ fun CategoryScreen(app: PhoneApp, category: Category, firstKind: Kind?, open: (T
     var kind by rememberSaveable { mutableStateOf(firstKind?.takeIf { it in kinds } ?: kinds.firstOrNull()) }
     val k = kind?.takeIf { it in kinds } ?: kinds.firstOrNull()
     if (k == null) {
-        Message("Nothing to show", "${category.label} needs TMDB. Add a TMDB key in Settings.")
+        Message("Nothing to show", "${category.label} needs TMDB. Add a TMDB key on your computer's admin page.")
         return
     }
     val sorts = remember(category, k, prefs.providers) { app.catalog.sorts(category, k) }
@@ -389,7 +389,7 @@ private fun FindPage(app: PhoneApp, start: Filters, firstKind: Kind?, open: (Tit
         Text(listOfNotNull(filters.summary, count).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = Palette.muted, modifier = Modifier.padding(horizontal = Spacing.page, vertical = 8.dp))
         if (sort == null) {
             val why = filters.genre?.takeIf { it !in genres }?.let { "There is no ${it.label} genre for $noun here." }
-                ?: "These filters need TMDB. Add a TMDB key in Settings."
+                ?: "These filters need TMDB. Add a TMDB key on your computer's admin page."
             Message("Nothing to show", why)
         } else {
             key(kind, filtersKey, sort) {

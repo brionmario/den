@@ -172,8 +172,8 @@ fun SourcesScreen(
     if (!app.playback.debridReady()) {
         LaunchedEffect(Unit) { runCatching { settingsFocus.requestFocus() } }
         Message(
-            "Add your ${prefs.debrid.label} token to play",
-            "Filora plays sources through your own debrid account. Add the token in Settings, then come back.",
+            "Add a debrid account to play this",
+            "It isn't in your folder. The Den plays it through your own debrid account, added on your computer's admin page.",
             action = "Open Settings",
             onAction = onSettings,
             focus = settingsFocus,

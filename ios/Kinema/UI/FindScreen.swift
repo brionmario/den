@@ -65,7 +65,7 @@ struct FindScreen: View {
                     .id("\(kind.rawValue)|\(filters.key)|\(sort.rawValue)")
                 } else {
                     let why = filters.genre.flatMap { genres.contains($0) ? nil : "There is no \($0.label) genre for \(noun) here." }
-                        ?? "These filters need TMDB. Add a TMDB key in Settings."
+                        ?? "These filters need TMDB. Add a TMDB key on your computer's admin page."
                     Message("Nothing to show", body: why, action: "Clear filters") { change(Filters()) }
                 }
             }

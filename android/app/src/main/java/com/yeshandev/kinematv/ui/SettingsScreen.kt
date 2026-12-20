@@ -82,14 +82,13 @@ import com.yeshandev.kinematv.R
 import com.yeshandev.kinematv.data.DebridService
 import com.yeshandev.kinematv.data.Indexer
 import com.yeshandev.kinematv.data.MetadataProvider
-import com.yeshandev.kinematv.data.Secret
+import com.yeshandev.kinematv.data.FolderStatus
 import com.yeshandev.kinematv.core.commonLanguages
 import com.yeshandev.kinematv.core.languageName
 
 private enum class Group(val label: String, val icon: Int) {
     Folder("My folder", R.drawable.ic_folder),
-    Phone("From your phone", R.drawable.ic_phone),
-    Debrid("Debrid account", R.drawable.ic_key),
+    Keys("Accounts and keys", R.drawable.ic_key),
     Sources("Sources", R.drawable.ic_sources),
     Catalog("Catalog", R.drawable.ic_catalog),
     Playback("Playback", R.drawable.ic_play),
@@ -100,7 +99,7 @@ private enum class Group(val label: String, val icon: Int) {
 /** Settings: a category rail on the left, the chosen category on the right. */
 @Composable
 fun SettingsScreen(app: KinemaApp, listState: LazyListState) {
-    var group by rememberSaveable { mutableStateOf(Group.Debrid) }
+    var group by rememberSaveable { mutableStateOf(Group.Folder) }
     val focus = LocalFocusManager.current
     val railFocus = remember { Group.entries.associateWith { FocusRequester() } }
     // A setting's choices open in a panel over the right; OK picks and Back closes, and
@@ -192,8 +191,7 @@ fun SettingsScreen(app: KinemaApp, listState: LazyListState) {
             ) {
                 when (group) {
                     Group.Folder -> item { FolderGroup(app) }
-                    Group.Phone -> item { PhoneSetupGroup(app) }
-                    Group.Debrid -> item { DebridGroup(app) }
+                    Group.Keys -> item { KeysGroup(app) }
                     Group.Sources -> item { SourcesGroup(app) }
                     Group.Catalog -> item { CatalogGroup(app) }
                     Group.Playback -> item { PlaybackGroup(app, pickerRows, open) }
@@ -237,123 +235,39 @@ internal fun Label(text: String) {
     Text(text, style = MaterialTheme.typography.labelMedium, color = Palette.muted)
 }
 
-/**
- * The debrid services in one list, each with its own key's state, and the key of
- * the one in use below. A service without a key is shown below first and is used
- * once its key connects, so playback never moves to an account that doesn't work.
- */
+/** Every key is on the computer, added on its admin page: this only says what is there. */
 @Composable
-private fun DebridGroup(app: KinemaApp) {
-    val prefs by app.settings.state.collectAsState()
-    var pending by remember { mutableStateOf<DebridService?>(null) }
-    var revision by remember { mutableIntStateOf(0) }
-    val results = remember { mutableStateMapOf<Secret, Check?>() }
-    val hasKey = remember(revision) { DebridService.entries.associateWith { app.secrets.has(it.secret) } }
-    val shown = pending ?: prefs.debrid
-    val use = { s: DebridService -> app.settings.update { it.copy(debrid = s) } }
+private fun KeysGroup(app: KinemaApp) {
+    val folder by app.folder.state.collectAsState()
+    val status by app.folder.status.collectAsState()
+    val keys = folder.settings.keys
+    val address = folder.address
     Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
-        Header("Debrid account", "For online sources: what isn't in your folder. They play through the one you pick; each keeps its own key.")
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Label("Play through")
-            DebridService.entries.forEach { s ->
-                DebridRow(s, inUse = s == prefs.debrid, hasKey = hasKey.getValue(s), check = results[s.secret]) {
-                    if (hasKey.getValue(s)) {
-                        pending = null
-                        use(s)
-                    } else {
-                        pending = s
-                    }
-                }
-            }
+        if (address == null) {
+            Header("Accounts and keys", "Keys are kept on the computer that shares your folder, so you add each one once. Connect to it in My folder first.")
+            return@Column
         }
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Label(if (pending != null) "${shown.label} ${shown.noun} · not in use yet" else "${shown.label} ${shown.noun}")
-            key(shown) {
-                AccountCard(
-                    app,
-                    shown.secret,
-                    check = { app.playback.check(shown) },
-                    help = shown.help,
-                    onChanged = {
-                        app.playback.onCredentialChanged()
-                        revision++
-                    },
-                    noun = shown.noun,
-                    startEditing = pending == shown && !hasKey.getValue(shown),
-                    onCancel = { if (pending == shown) pending = null },
-                    onResult = { r ->
-                        results[shown.secret] = r
-                        if (r == Check.Ok && pending == shown) {
-                            use(shown)
-                            pending = null
-                        }
-                    },
-                )
-            }
+        Header("Accounts and keys", "Keys are kept on ${address.name} and never on this TV. To add or change one, open http://${address.host}:${address.port}/admin in a browser on your phone or computer.")
+        Column(Modifier.fillMaxWidth().background(Palette.raised, RoundedCornerShape(12.dp)).padding(vertical = 8.dp)) {
+            KeyRow(folder.settings.service?.label ?: "Debrid account", "Plays what isn't in your folder", folder.settings.service != null)
+            KeyRow("TMDB", "Cast, Trending, Top rated and better matches", keys.tmdb)
+            KeyRow("OpenSubtitles", "Subtitles for videos that have none beside them", keys.opensubtitles)
         }
+        (status as? FolderStatus.Failed)?.let { Text(it.message, style = MaterialTheme.typography.bodyMedium, color = Palette.error) }
+        OutlinedButton(onClick = { app.refreshFolder(now = true) }) { Text(if (status == FolderStatus.Loading) "Checking…" else "Check again") }
+        Text("This product uses the TMDB API but is not endorsed or certified by TMDB.", style = MaterialTheme.typography.bodySmall, color = Palette.muted)
     }
 }
 
-/** One service: a tick when it's in use, its key's state, and what OK does. */
 @Composable
-private fun DebridRow(service: DebridService, inUse: Boolean, hasKey: Boolean, check: Check?, onClick: () -> Unit) {
-    var focused by remember { mutableStateOf(false) }
-    val (dot, status) = when {
-        !hasKey -> null to "No ${service.noun} yet"
-        check == Check.Ok -> Palette.ok to "Connected"
-        check == Check.Checking -> Palette.accent to "Checking…"
-        check is Check.Failed -> Palette.error to "Check failed"
-        else -> Palette.accent to "${service.noun.cap()} saved"
+private fun KeyRow(name: String, what: String, set: Boolean) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(name, style = MaterialTheme.typography.titleSmall, color = Palette.text)
+            Text(what, style = MaterialTheme.typography.bodySmall, color = Palette.muted)
+        }
+        Text(if (set) "Added" else "Not added", style = MaterialTheme.typography.labelLarge, color = if (set) Palette.ok else Palette.muted)
     }
-    val quiet = if (focused) Palette.accentOnFocus else Palette.muted
-    ListItem(
-        selected = inUse,
-        onClick = onClick,
-        modifier = Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused },
-        leadingContent = {
-            if (inUse) {
-                Box(Modifier.size(22.dp).background(if (focused) Palette.accentOnFocus else Palette.accent, CircleShape), contentAlignment = Alignment.Center) {
-                    Icon(painterResource(R.drawable.ic_check), contentDescription = null, tint = Palette.onAccent, modifier = Modifier.size(14.dp))
-                }
-            } else {
-                Box(Modifier.size(22.dp).border(2.dp, quiet, CircleShape))
-            }
-        },
-        headlineContent = { Text(service.label, fontWeight = if (inUse) FontWeight.SemiBold else FontWeight.Normal) },
-        supportingContent = {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (dot != null) Box(Modifier.size(8.dp).background(dot, CircleShape)) else Box(Modifier.size(8.dp).border(1.5.dp, quiet, CircleShape))
-                Text(status, color = quiet)
-            }
-        },
-        trailingContent = {
-            Text(
-                when {
-                    inUse -> "In use"
-                    hasKey -> "OK to use"
-                    else -> "OK to add a ${service.noun}"
-                },
-                style = MaterialTheme.typography.labelLarge,
-                color = when {
-                    focused -> Palette.accentOnFocus
-                    inUse -> Palette.accentHigh
-                    else -> Palette.muted
-                },
-            )
-        },
-        shape = ListItemDefaults.shape(RoundedCornerShape(12.dp)),
-        colors = ListItemDefaults.colors(
-            containerColor = Palette.raised,
-            contentColor = Palette.text,
-            selectedContainerColor = Palette.accentWash,
-            selectedContentColor = Palette.text,
-            focusedContainerColor = Palette.focus,
-            focusedContentColor = Palette.onFocus,
-            focusedSelectedContainerColor = Palette.focus,
-            focusedSelectedContentColor = Palette.onFocus,
-        ),
-        scale = ListItemDefaults.scale(focusedScale = 1f),
-    )
 }
 
 @Composable
@@ -378,18 +292,6 @@ private fun CatalogGroup(app: KinemaApp) {
             Choice(MetadataProvider.entries, prefs.providers.first(), { "${it.label} first" }) { first ->
                 app.settings.update { p -> p.copy(providers = listOf(first) + p.providers.filter { it != first }) }
             }
-        }
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Label("TMDB account (optional)")
-            AccountCard(
-                app,
-                Secret.Tmdb,
-                check = { app.catalog.checkTmdb() },
-                // Another catalog may know the folder's names that the last one didn't.
-                onChanged = { app.folder.retryMissed(); app.refreshFolder(now = true) },
-                help = "Copy the API Read Access Token from themoviedb.org/settings/api. " +
-                    "This product uses the TMDB API but is not endorsed or certified by TMDB.",
-            )
         }
     }
 }
@@ -718,23 +620,6 @@ private fun SubtitlesGroup(app: KinemaApp) {
             }
             Choice(SubtitleSize.entries, prefs.subtitleSize, { it.label }) { size -> app.settings.update { it.copy(subtitleSize = size) } }
         }
-
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            // State, so the sign-in card appears and goes with the key.
-            var hasKey by remember { mutableStateOf(app.secrets.has(Secret.OpenSubtitlesKey)) }
-            Label("OpenSubtitles (optional)")
-            AccountCard(
-                app,
-                Secret.OpenSubtitlesKey,
-                check = { app.openSubtitles.checkKey() },
-                onChanged = {
-                    app.openSubtitles.reset()
-                    hasKey = app.secrets.has(Secret.OpenSubtitlesKey)
-                },
-                help = "Finds subtitles from the player when a video has none in your language. Uses your own free API key, from API consumers in your opensubtitles.com profile.",
-            )
-            if (hasKey) LoginCard(app)
-        }
     }
 }
 
@@ -805,130 +690,6 @@ private fun LanguageGrid(options: List<Pair<String, String>>, onPick: (String) -
     }
 }
 
-/** OpenSubtitles sign-in: optional, but downloads need it once the anonymous allowance runs out. */
-@Composable
-private fun LoginCard(app: KinemaApp) {
-    var saved by remember { mutableStateOf(app.secrets.has(Secret.OpenSubtitlesUser) && app.secrets.has(Secret.OpenSubtitlesPassword)) }
-    var result by remember { mutableStateOf<Check?>(null) }
-    var allowance by remember { mutableStateOf<String?>(null) }
-    var editing by remember { mutableStateOf(false) }
-    var attempt by remember { mutableIntStateOf(0) }
-    LaunchedEffect(saved, attempt) {
-        if (!saved) {
-            result = null
-            return@LaunchedEffect
-        }
-        result = Check.Checking
-        result = try {
-            val a = app.openSubtitles.checkLogin(fresh = attempt > 0)
-            allowance = when {
-                a.remaining != null && a.allowed != null -> "${a.remaining} of ${a.allowed} downloads left today."
-                a.remaining != null -> "${a.remaining} downloads left today."
-                else -> null
-            }
-            Check.Ok
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Check.Failed(e.message ?: "OpenSubtitles didn't accept it.")
-        }
-    }
-    val r = result
-    val (dot, title, detail) = when {
-        !saved -> Triple(Palette.muted, "Not signed in", "Optional. Signing in raises the daily download allowance.")
-        r == Check.Checking -> Triple(Palette.accent, "Signing in…", "Login saved on this TV.")
-        r == Check.Ok -> Triple(Palette.ok, "Signed in", allowance ?: "Login saved on this TV.")
-        r is Check.Failed -> Triple(Palette.error, "Sign-in failed", r.message)
-        else -> Triple(Palette.accent, "Login saved", "Saved on this TV.")
-    }
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(
-            Modifier.fillMaxWidth().background(Palette.raised, RoundedCornerShape(12.dp)).padding(horizontal = 18.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            Box(Modifier.size(10.dp).background(dot, CircleShape))
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(title, style = MaterialTheme.typography.titleSmall, color = Palette.text)
-                Text(detail, style = MaterialTheme.typography.bodySmall, color = Palette.muted, maxLines = 2)
-            }
-            if (!editing) {
-                OutlinedButton(onClick = { editing = true }) { Text(if (saved) "Change login" else "Sign in") }
-                if (r is Check.Failed) OutlinedButton(onClick = { attempt++ }) { Text("Try again") }
-                if (saved) {
-                    OutlinedButton(
-                        onClick = {
-                            app.secrets.set(Secret.OpenSubtitlesUser, null)
-                            app.secrets.set(Secret.OpenSubtitlesPassword, null)
-                            app.openSubtitles.reset()
-                            saved = false
-                        },
-                        colors = ButtonDefaults.colors(containerColor = Color.Transparent, contentColor = Palette.error),
-                    ) { Text("Sign out") }
-                }
-            }
-        }
-        if (editing) {
-            LoginEntry(
-                onSave = { user, password ->
-                    app.secrets.set(Secret.OpenSubtitlesUser, user)
-                    app.secrets.set(Secret.OpenSubtitlesPassword, password)
-                    app.openSubtitles.reset()
-                    editing = false
-                    if (saved) attempt++ else saved = true
-                },
-                onCancel = { editing = false },
-            )
-        }
-    }
-}
-
-@Composable
-private fun LoginEntry(onSave: (String, String) -> Unit, onCancel: () -> Unit) {
-    var user by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
-    var error by remember { mutableStateOf<String?>(null) }
-    val first = remember { FocusRequester() }
-    LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Label("OpenSubtitles username")
-        EntryField(user, { user = it.trim().take(256); error = null }, "Username", masked = false, modifier = Modifier.focusRequester(first))
-        Label("OpenSubtitles password")
-        EntryField(password, { password = it.take(256); error = null }, "Password", masked = true)
-        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.buttons)) {
-            OutlinedButton(onClick = {
-                if (user.isBlank() || password.isBlank()) error = "Type both the username and the password." else onSave(user, password)
-            }) { Text("Sign in") }
-            OutlinedButton(onClick = onCancel) { Text("Cancel") }
-        }
-        error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Palette.error) }
-    }
-}
-
-@Composable
-private fun EntryField(value: String, onChange: (String) -> Unit, placeholder: String, masked: Boolean, modifier: Modifier = Modifier) {
-    var focused by remember { mutableStateOf(false) }
-    BasicTextField(
-        value = value,
-        onValueChange = onChange,
-        singleLine = true,
-        textStyle = MaterialTheme.typography.bodyLarge.copy(color = Palette.text),
-        cursorBrush = SolidColor(Palette.accent),
-        visualTransformation = if (masked) PasswordVisualTransformation() else VisualTransformation.None,
-        keyboardOptions = KeyboardOptions(keyboardType = if (masked) KeyboardType.Password else KeyboardType.Text),
-        modifier = modifier
-            .fillMaxWidth()
-            .dpadExit()
-            .onFocusChanged { focused = it.isFocused }
-            .border(2.dp, if (focused) Palette.accent else Palette.outline, RoundedCornerShape(8.dp))
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        decorationBox = { inner ->
-            if (value.isEmpty()) Text(placeholder, color = Palette.muted)
-            inner()
-        },
-    )
-}
-
 @Composable
 private fun <T> Choice(options: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit) {
     Row(horizontalArrangement = Arrangement.spacedBy(Spacing.buttons)) {
@@ -937,165 +698,3 @@ private fun <T> Choice(options: List<T>, selected: T, label: (T) -> String, onSe
         }
     }
 }
-
-internal sealed interface Check {
-    data object Checking : Check
-    data object Ok : Check
-    data class Failed(val message: String) : Check
-}
-
-/**
- * The state of one account token: connected, saved, failed or missing, with
- * Add/Replace and Remove. The token box appears only while adding one, and a
- * saved token is never shown again.
- */
-@Composable
-internal fun AccountCard(
-    app: KinemaApp,
-    secret: Secret,
-    check: suspend () -> Unit,
-    help: String,
-    onChanged: () -> Unit = {},
-    noun: String = "token",
-    /** Open with the token box showing, as when a service without a key is picked. */
-    startEditing: Boolean = false,
-    onCancel: () -> Unit = {},
-    /** Each check's result, and null when there is no token. */
-    onResult: (Check?) -> Unit = {},
-) {
-    var saved by remember(secret) { mutableStateOf(app.secrets.has(secret)) }
-    var result by remember(secret) { mutableStateOf<Check?>(null) }
-    var editing by remember(secret) { mutableStateOf(startEditing) }
-    LaunchedEffect(result) { onResult(result) }
-    var attempt by remember(secret) { mutableIntStateOf(0) }
-    val tokenButton = remember { FocusRequester() }
-    var returnFocus by remember { mutableStateOf(false) }
-    // After saving or cancelling, focus goes back to the button that opened the box.
-    LaunchedEffect(editing, returnFocus) {
-        if (!editing && returnFocus) {
-            runCatching { tokenButton.requestFocus() }
-            returnFocus = false
-        }
-    }
-
-    // A saved token is checked when the card opens, so the card can say "Connected".
-    LaunchedEffect(secret, saved, attempt) {
-        if (!saved) {
-            result = null
-            return@LaunchedEffect
-        }
-        result = Check.Checking
-        result = try {
-            check()
-            Check.Ok
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Check.Failed(e.message ?: "The service didn't accept it.")
-        }
-    }
-
-    val r = result
-    val (dot, title, detail) = when {
-        !saved -> Triple(Palette.muted, "Not connected", "No $noun on this TV yet.")
-        r == Check.Checking -> Triple(Palette.accent, "Checking…", "${noun.cap()} saved on this TV.")
-        r == Check.Ok -> Triple(Palette.ok, "Connected", "${noun.cap()} saved on this TV · checked just now")
-        r is Check.Failed -> Triple(Palette.error, "Check failed", r.message)
-        else -> Triple(Palette.accent, "${noun.cap()} saved", "Saved on this TV.")
-    }
-
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(
-            Modifier.fillMaxWidth().background(Palette.raised, RoundedCornerShape(12.dp)).padding(horizontal = 18.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            Box(Modifier.size(10.dp).background(dot, CircleShape))
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(title, style = MaterialTheme.typography.titleSmall, color = Palette.text)
-                Text(detail, style = MaterialTheme.typography.bodySmall, color = Palette.muted, maxLines = 2)
-            }
-            if (!editing) {
-                OutlinedButton(onClick = { editing = true }, modifier = Modifier.focusRequester(tokenButton)) {
-                    Text(if (saved) "Replace $noun" else "Add $noun")
-                }
-                if (r is Check.Failed) OutlinedButton(onClick = { attempt++ }) { Text("Check again") }
-                if (saved) {
-                    OutlinedButton(
-                        onClick = {
-                            app.secrets.set(secret, null)
-                            onChanged()
-                            saved = false
-                        },
-                        colors = ButtonDefaults.colors(containerColor = Color.Transparent, contentColor = Palette.error),
-                    ) { Text("Remove") }
-                }
-            }
-        }
-        if (editing) {
-            TokenEntry(
-                label = secret.label,
-                noun = noun,
-                onSave = { token ->
-                    app.secrets.set(secret, token)
-                    onChanged()
-                    editing = false
-                    returnFocus = true
-                    if (saved) attempt++ else saved = true
-                },
-                onCancel = {
-                    editing = false
-                    returnFocus = true
-                    onCancel()
-                },
-            )
-        }
-        Text(help, style = MaterialTheme.typography.bodySmall, color = Palette.muted)
-    }
-}
-
-/** A masked token box with Save and check, Show and Cancel. It takes focus when it opens. */
-@Composable
-internal fun TokenEntry(label: String, noun: String, onSave: (String) -> Unit, onCancel: () -> Unit) {
-    var draft by remember { mutableStateOf("") }
-    var show by remember { mutableStateOf(false) }
-    var focused by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
-    val fieldFocus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { runCatching { fieldFocus.requestFocus() } }
-
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Label(label)
-        BasicTextField(
-            value = draft,
-            onValueChange = {
-                draft = it.trim().take(4096)
-                error = null
-            },
-            singleLine = true,
-            textStyle = MaterialTheme.typography.bodyLarge.copy(color = Palette.text),
-            cursorBrush = SolidColor(Palette.accent),
-            visualTransformation = if (show) VisualTransformation.None else PasswordVisualTransformation(),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-            modifier = Modifier
-                .fillMaxWidth()
-                .focusRequester(fieldFocus)
-                .dpadExit()
-                .onFocusChanged { focused = it.isFocused }
-                .border(2.dp, if (focused) Palette.accent else Palette.outline, RoundedCornerShape(8.dp))
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            decorationBox = { inner ->
-                if (draft.isEmpty()) Text("Paste or type the $noun", color = Palette.muted)
-                inner()
-            },
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.buttons)) {
-            OutlinedButton(onClick = { if (draft.isBlank()) error = "Type the $noun first." else onSave(draft) }) { Text("Save and check") }
-            OutlinedButton(onClick = { show = !show }) { Text(if (show) "Hide" else "Show") }
-            OutlinedButton(onClick = onCancel) { Text("Cancel") }
-        }
-        error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Palette.error) }
-    }
-}
-
-private fun String.cap(): String = replaceFirstChar { it.uppercase() }

@@ -3,6 +3,7 @@ package com.yeshandev.kinematv.providers
 import com.yeshandev.kinematv.data.BoundedCache
 import com.yeshandev.kinematv.data.Http
 import com.yeshandev.kinematv.data.ProviderException
+import com.yeshandev.kinematv.data.Via
 import com.yeshandev.kinematv.data.arr
 import com.yeshandev.kinematv.data.get
 import com.yeshandev.kinematv.data.long
@@ -31,53 +32,48 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.serialization.json.JsonElement
-import okhttp3.HttpUrl
-import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.OkHttpClient
 import okhttp3.Request
 
+/** Whether the computer has a key for a service, and whether the service turned it down. */
+enum class KeyState { None, Ready, Refused }
+
 /**
- * TMDB with the user's own API Read Access Token. Without a token, or with one
+ * TMDB with the key on the paired computer. Without one, or with one
  * TMDB has turned down, it is inactive, so its rows, cast and filters are left
  * out rather than failing. "This product uses the TMDB API but is not endorsed or certified by TMDB."
  */
 class Tmdb(
-    private val token: () -> String?,
-    private val base: HttpUrl = "https://api.themoviedb.org/3/".toHttpUrl(),
+    /** The way there through the paired computer, or null when it has no key. */
+    private val via: () -> Via?,
+    private val using: OkHttpClient = Http.folder,
 ) : MetadataSource {
     override val name = "TMDB"
-    private val _refused = MutableStateFlow<String?>(null)
-    /** The last token TMDB answered 401 or 403 to; a different token is tried again. */
-    val refused: StateFlow<String?> = _refused.asStateFlow()
-    override val active get() = token().let { !it.isNullOrBlank() && it != _refused.value }
+    private val _state = MutableStateFlow(now())
+    /** Screens that ask what TMDB offers read it to update. */
+    val state: StateFlow<KeyState> = _state.asStateFlow()
+    private fun now() = if (via() != null) KeyState.Ready else KeyState.None
+    /** The computer was asked again: its key may be new, gone, or replaced after TMDB refused it. */
+    fun retry() { _state.value = now() }
+    override val active get() = _state.value != KeyState.Refused && via() != null
     override val seasonsSeparately get() = true
 
     private fun kindPath(kind: Kind) = if (kind == Kind.Movie) "movie" else "tv"
 
     private suspend fun call(path: String, vararg query: Pair<String, String>): JsonElement {
-        val t = token()?.takeIf { it.isNotBlank() } ?: throw ProviderException.CredentialRejected(name)
-        if (!t.all { c -> c in '!'..'~' }) {
-            _refused.value = t
-            throw ProviderException.CredentialRejected(name)
-        }
-        val url = base.newBuilder().addPathSegments(path).addQueryParameter("language", "en-US").apply {
+        val via = via()?.takeIf { v -> v.token.all { it in '!'..'~' } } ?: throw ProviderException.CredentialRejected(name)
+        val url = via.base.newBuilder().addPathSegments(path).addQueryParameter("language", "en-US").apply {
             query.forEach { (k, v) -> addQueryParameter(k, v) }
         }.build()
         val request = Request.Builder().url(url)
-            .header("Authorization", "Bearer $t")
+            .header("Authorization", "Bearer ${via.token}")
             .header("Accept", "application/json")
             .build()
         return try {
-            Http.getJson(request, name, 2L * 1024 * 1024)
+            Http.getJson(request, name, 2L * 1024 * 1024, using)
         } catch (e: ProviderException.CredentialRejected) {
-            _refused.value = t
+            _state.value = KeyState.Refused
             throw e
-        }
-    }
-
-    /** Checks the token authenticates. */
-    suspend fun check() {
-        if (call("authentication")["success"].let { it?.toString() } != "true") {
-            throw ProviderException.CredentialRejected(name)
         }
     }
 

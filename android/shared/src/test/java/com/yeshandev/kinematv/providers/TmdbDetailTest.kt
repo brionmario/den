@@ -1,5 +1,6 @@
 package com.yeshandev.kinematv.providers
 
+import com.yeshandev.kinematv.data.Via
 import com.yeshandev.kinematv.model.Kind
 import com.yeshandev.kinematv.model.TitleRef
 import kotlinx.coroutines.runBlocking
@@ -30,7 +31,7 @@ class TmdbDetailTest {
 
     @Test
     fun detailWithoutEpisodesIsOneRequestAndEpisodesLoadOnlyTheSeasons() = runBlocking {
-        val tmdb = Tmdb({ "token" }, server.url("/"))
+        val tmdb = Tmdb({ Via(server.url("/"), "token") })
         val ref = TitleRef("tmdb:tv:7", Kind.Series, "Show")
         reply(show)
         val d = tmdb.detail(ref, episodes = false)!!
@@ -59,7 +60,7 @@ class TmdbDetailTest {
 
     @Test
     fun oneSeasonIsOneRequestAndTheWholeShowLaterReusesIt() = runBlocking {
-        val tmdb = Tmdb({ "token" }, server.url("/"))
+        val tmdb = Tmdb({ Via(server.url("/"), "token") })
         val ref = TitleRef("tmdb:tv:7", Kind.Series, "Show")
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = MockResponse.Builder().code(200).body(
@@ -99,7 +100,7 @@ class TmdbDetailTest {
 
     @Test
     fun castComesInBillingOrderUpToTwelveAndOnlyWhenAsked() = runBlocking {
-        val tmdb = Tmdb({ "token" }, server.url("/"))
+        val tmdb = Tmdb({ Via(server.url("/"), "token") })
         val ref = TitleRef("tmdb:movie:9", Kind.Movie, "Film")
         val people = (1..15).reversed().joinToString(",") { """{"name":"P$it","character":"R$it","order":$it,"profile_path":"/p$it.jpg"}""" }
         reply("""{"cast":[$people]}""")
@@ -113,7 +114,7 @@ class TmdbDetailTest {
 
     @Test
     fun moreLikeThisFallsBackToSimilarWhenThereAreNoRecommendations() = runBlocking {
-        val tmdb = Tmdb({ "token" }, server.url("/"))
+        val tmdb = Tmdb({ Via(server.url("/"), "token") })
         val ref = TitleRef("tmdb:tv:7", Kind.Series, "Show")
         reply("""{"results":[]}""")
         reply("""{"results":[{"id":8,"name":"Other","first_air_date":"2020-01-01"}]}""")
@@ -124,7 +125,7 @@ class TmdbDetailTest {
 
     @Test
     fun detailCarriesTheReleaseDayAndOriginalLanguage() = runBlocking {
-        val tmdb = Tmdb({ "token" }, server.url("/"))
+        val tmdb = Tmdb({ Via(server.url("/"), "token") })
         reply("""{"id":8,"title":"Le Bossu","imdb_id":"tt7654321","release_date":"2027-02-03","original_language":"FR"}""")
         val d = tmdb.detail(TitleRef("tmdb:movie:8", Kind.Movie, "Le Bossu"), episodes = false)!!
         assertEquals("2027-02-03", d.ref.released)

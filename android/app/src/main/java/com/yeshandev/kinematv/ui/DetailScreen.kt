@@ -155,13 +155,13 @@ private fun DetailBody(
     onOpenTitle: (TitleRef) -> Unit,
 ) {
     val prefs by app.settings.state.collectAsState()
-    val tmdbRefused by app.catalog.tmdbRefused.collectAsState()
+    val tmdbState by app.catalog.tmdbState.collectAsState()
     // Cast and More like this come from TMDB; a token it turns down hides them.
-    val extras = remember(tmdbRefused) { app.catalog.extrasActive }
+    val extras = remember(tmdbState) { app.catalog.extrasActive }
     val title = d.ref
     val folder by app.folder.state.collectAsState()
     val inFolder = remember(folder, title.id) { folder.titles.any { it.ref.id == title.id } }
-    val online = title.imdbId != null && app.secrets.has(prefs.debrid.secret)
+    val online = title.imdbId != null && app.playback.debridReady()
     val playFocus = remember { FocusRequester() }
     var playFocusedOnce by remember { mutableStateOf(false) }
     // The round buttons, so Back from a panel returns to the one that opened it.

@@ -27,40 +27,28 @@ public struct PlaybackException: Error, Sendable, LocalizedError {
  */
 public final class Playback: Sendable {
     private let settings: Settings
-    private let secrets: SecretStore
+    private let folder: FolderLibrary
     private let indexers: Indexers
-    private let debridBases: [DebridService: String]
     public let cache = DebridCache()
 
-    public init(settings: Settings, secrets: SecretStore, indexers: Indexers = Indexers(), debridBases: [DebridService: String] = [:]) {
+    public init(settings: Settings, folder: FolderLibrary, indexers: Indexers = Indexers()) {
         self.settings = settings
-        self.secrets = secrets
+        self.folder = folder
         self.indexers = indexers
-        self.debridBases = debridBases
     }
 
-    private func client(_ service: DebridService) -> DebridClient {
-        let secrets = self.secrets
+    /** Through the paired computer, which holds the account's key. */
+    private func client(_ service: DebridService) throws -> DebridClient {
+        guard let via = folder.via(service.id) else { throw ProviderException.computer("\(service.label) has no key yet. Add one on your computer's admin page.") }
+        let token: @Sendable () -> String? = { via.token }
         switch service {
-        case .realDebrid:
-            let token: @Sendable () -> String? = { secrets.get(.realDebrid) }
-            return debridBases[.realDebrid].map { RealDebrid(token: token, base: $0) } ?? RealDebrid(token: token)
-        case .allDebrid:
-            let token: @Sendable () -> String? = { secrets.get(.allDebrid) }
-            return debridBases[.allDebrid].map { AllDebrid(token: token, base: $0) } ?? AllDebrid(token: token)
-        case .torBox:
-            let token: @Sendable () -> String? = { secrets.get(.torBox) }
-            return debridBases[.torBox].map { TorBox(token: token, base: $0) } ?? TorBox(token: token)
+        case .realDebrid: return RealDebrid(token: token, base: via.base)
+        case .allDebrid: return AllDebrid(token: token, base: via.base)
+        case .torBox: return TorBox(token: token, base: via.base)
         }
     }
 
-    public func debridReady() -> Bool {
-        secrets.has(settings.state.debrid.secret)
-    }
-
-    public func check(_ service: DebridService) async throws {
-        try await client(service).check()
-    }
+    public func debridReady() -> Bool { folder.debrid != nil }
 
     public func sources(_ target: PlayTarget) async throws -> SourceResults {
         try await indexers.fetch(settings.state.indexer, target: target)
@@ -72,7 +60,7 @@ public final class Playback: Sendable {
      * say; this never adds anything to the account.
      */
     public func ready() async throws -> Set<String> {
-        let debrid = client(settings.state.debrid)
+        let debrid = try client(settings.state.debrid)
         let scope = cache.scope()
         if let known = cache.ready(debrid.name, at: scope) { return known }
         do {
@@ -131,7 +119,7 @@ public final class Playback: Sendable {
 
     public func resolve(_ target: PlayTarget, _ stream: StreamCandidate) async throws -> Resolved {
         let service = settings.state.debrid
-        let debrid = client(service)
+        let debrid = try client(service)
         // Read the cache scope before the token, so old work can't fill a newer scope.
         let scope = cache.scope()
         do {

@@ -9,17 +9,20 @@ public enum ProviderException: Error, Sendable, Equatable, LocalizedError {
     case service(service: String, detail: String)
     case malformed(service: String)
     case tooLarge(service: String)
+    /** What the paired computer says it couldn't do, such as reach a service or find its key. */
+    case computer(String)
     /** The prepared job can't serve this file (any more); prepare again. */
     case fileNotFound(service: String)
 
     public var message: String {
         switch self {
         case .network: return "Couldn't reach the service. Check the connection and try again."
-        case .credentialRejected(let s): return "\(s) rejected the API token. Update it in Settings."
+        case .credentialRejected(let s): return "\(s) refused its key. Replace it on your computer's admin page."
         case .rateLimited(let s): return "\(s) is busy. Try again in a minute."
         case .service(let s, let detail): return "\(s): \(detail)"
         case .malformed(let s): return "\(s) sent a response The Den can't read."
         case .tooLarge(let s): return "\(s) sent too much data."
+        case .computer(let words): return words
         case .fileNotFound(let s): return "\(s) no longer has this file. Try again."
         }
     }
@@ -219,6 +222,12 @@ public enum Http {
         return Reply(code: bytes.code, body: String(decoding: bytes.body, as: UTF8.self))
     }
 
+    /** The paired computer's own error, when the reply is that and not the service's. */
+    static func fromComputer(_ code: Int, _ body: Data) -> ProviderException? {
+        guard code == 409 || code == 502, let body = try? JSON.parse(body), body["from"].text() == "den", let words = body["error"].text() else { return nil }
+        return .computer(String(words.prefix(300)))
+    }
+
     public static func getJson(
         _ request: HttpRequest,
         service: String,
@@ -226,6 +235,7 @@ public enum Http {
         using client: Client = .api
     ) async throws -> JSON {
         let reply = try await executeBytes(request, service: service, maxBytes: maxBytes, using: client)
+        if let error = fromComputer(reply.code, reply.body) { throw error }
         switch reply.code {
         case 200...299: break
         case 401, 403: throw ProviderException.credentialRejected(service: service)

@@ -58,24 +58,23 @@ class KinemaApp : Application(), SingletonImageLoader.Factory, UpdaterHost {
         // The Keystore and the HTTP clients are slow to start on a TV; get them ready off the
         // main thread while the first screen draws, so it doesn't wait on them.
         appScope.launch {
+            secrets.forgetServiceKeys()
             secrets.warm()
             Http.client
         }
         settings = Settings(this)
         library = Library(filesDir)
         finder = FolderFinder(this)
-        folder = FolderLibrary(filesDir, { secrets.get(Secret.FolderToken) }, { secrets.set(Secret.FolderToken, it) }, finder::locate)
-        catalog = Catalog(settings, secrets, folder)
+        folder = FolderLibrary(filesDir, { secrets.get(Secret.FolderToken) }, { secrets.set(Secret.FolderToken, it) }, finder::locate, deviceName(), "The Den for TV") { server ->
+            if (settings.follow(server)) playback.onCredentialChanged()
+            catalog.retryTmdb()
+        }
+        catalog = Catalog(settings, folder)
         recentSearches = RecentSearches(this)
         updater = Updater(this, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE.toLong(), Releases.APK_NAME, device = "TV")
-        playback = Playback(settings, secrets)
+        playback = Playback(settings, folder)
         openSubtitles = OpenSubtitles(
-            apiKey = { secrets.get(Secret.OpenSubtitlesKey) },
-            login = {
-                val user = secrets.get(Secret.OpenSubtitlesUser)?.takeIf { it.isNotBlank() }
-                val password = secrets.get(Secret.OpenSubtitlesPassword)?.takeIf { it.isNotBlank() }
-                if (user != null && password != null) user to password else null
-            },
+            via = { folder.via(FolderLibrary.OPEN_SUBTITLES) },
             userAgent = "KinemaTV v${BuildConfig.VERSION_NAME}",
         )
         forgetTrakt()
@@ -93,6 +92,10 @@ class KinemaApp : Application(), SingletonImageLoader.Factory, UpdaterHost {
     /** Settings went from the code box to the connected page: focus moves with it. Read once. */
     var folderJustConnected = false
 
+    /** What the computer's admin page calls this device. */
+    private fun deviceName(): String =
+        android.provider.Settings.Global.getString(contentResolver, android.provider.Settings.Global.DEVICE_NAME)?.takeIf { it.isNotBlank() } ?: android.os.Build.MODEL
+
     /** Reads the folder again in the background; at most every half minute unless [now]. */
     fun refreshFolder(now: Boolean = false) {
         appScope.launch { folder.refresh(now, catalog::match) }
@@ -101,8 +104,6 @@ class KinemaApp : Application(), SingletonImageLoader.Factory, UpdaterHost {
     suspend fun connectFolder(host: String, port: Int, code: String) {
         folder.pair(host, port, code)
         folderJustConnected = true
-        // With no other way to play, the folder is all there is to show.
-        if (!secrets.has(settings.state.value.debrid.secret)) settings.update { it.copy(folderOnly = true) }
         refreshFolder(now = true)
     }
 

@@ -117,12 +117,12 @@ public enum DebridService: String, CaseIterable, Codable, Sendable {
         }
     }
 
-    /** The key this service plays with. */
-    public var secret: Secret {
+    /** What the computer calls it. */
+    public var id: String {
         switch self {
-        case .realDebrid: return .realDebrid
-        case .allDebrid: return .allDebrid
-        case .torBox: return .torBox
+        case .realDebrid: return "real_debrid"
+        case .allDebrid: return "all_debrid"
+        case .torBox: return "torbox"
         }
     }
 }
@@ -131,6 +131,7 @@ public struct Prefs: Sendable, Equatable {
     /** Ordered; the first active one is primary, the rest enrich. */
     public var providers: [MetadataProvider] = [.cinemeta, .tmdb]
     public var indexer: Indexer = .torrentio
+    /** The account the computer holds a key for; kept from it, not chosen here. */
     public var debrid: DebridService = .realDebrid
     /** Open sources in an external player app instead of the built-in one. */
     public var externalPlayer = false
@@ -148,7 +149,7 @@ public struct Prefs: Sendable, Equatable {
     public var audioLanguage: String?
     public var subtitleStyle: SubtitleStyle = .shadow
     public var subtitleSize: SubtitleSize = .medium
-    /** Show only what is in the viewer's own folder, while one is connected. */
+    /** Show only what is in the viewer's own folder, while one is connected. Set for every device on the computer. */
     public var folderOnly = false
     public var theme: AppTheme = .ink
 

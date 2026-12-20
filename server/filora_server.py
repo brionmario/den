@@ -7,6 +7,7 @@ and shows a code to type in The Den. It needs only Python 3.9 or later.
     python3 server/filora_server.py                        # set up, then share
     python3 server/filora_server.py --folder ~/Movies      # choose the folder here instead
     python3 server/filora_server.py --reset                # forget every paired device
+    python3 server/filora_server.py --reset-password       # admin page back to admin/admin
 
 Files are only read, never changed. Only devices on your own network that were paired
 with the code can see the list or play anything.
@@ -21,6 +22,7 @@ import os
 import re
 import secrets
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -30,7 +32,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
-VERSION = "1.0.0"
+from den_admin import Account, Admin, Devices, ServiceError, Services, words
+
+VERSION = "1.1.0"
 SERVICE = "_filora._tcp"
 DEFAULT_PORT = 8642
 VIDEO = {".mkv", ".mp4", ".m4v", ".mov", ".avi", ".webm", ".ts", ".m2ts", ".mpg", ".mpeg", ".wmv", ".flv"}
@@ -47,6 +51,9 @@ PAGES = {
     "/web/style.css": ("style.css", "text/css; charset=utf-8"),
     "/web/icon.png": ("icon.png", "image/png"),
     "/web/favicon.svg": ("favicon.svg", "image/svg+xml"),
+    "/admin": ("admin.html", "text/html; charset=utf-8"),
+    "/web/admin.js": ("admin.js", "text/javascript; charset=utf-8"),
+    "/web/admin.css": ("admin.css", "text/css; charset=utf-8"),
 }
 # Scripts from here only; posters from anywhere over HTTPS; names to Cinemeta.
 PAGE_POLICY = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https:; "
@@ -60,7 +67,7 @@ def default_config_path():
 
 
 class Config:
-    """What is kept between runs: the folders, the name, the port and the device token."""
+    """What is kept between runs: folders, name, port, paired devices, the admin password and the service keys."""
 
     def __init__(self, path):
         self.path = Path(path)
@@ -74,17 +81,31 @@ class Config:
         self.name = raw.get("name") or socket.gethostname().split(".")[0]
         self.port = int(raw.get("port") or DEFAULT_PORT)
         self.id = raw.get("id") or secrets.token_hex(8)
-        self.token = raw.get("token") or secrets.token_urlsafe(32)
+        # None until it is set on the admin page.
+        self.folder_only = raw["folderOnly"] if isinstance(raw.get("folderOnly"), bool) else None
+        self.awake = raw.get("awake", True) is True
+        self.matches = {k: v for k, v in raw.get("matches", {}).items() if isinstance(v, dict) and "match" in v}
+        self.devices = Devices(raw.get("devices", []), self.save, raw.get("token"))
+        self.account = Account(raw.get("admin", {}), self.save)
+        self.services = Services(raw.get("keys", {}), self.save)
+        self.lock = threading.Lock()
+
+    def only_folder(self):
+        """Until it is set: only the folder, unless a debrid account can play the rest."""
+        return self.services.status()["debrid"] is None if self.folder_only is None else self.folder_only
 
     def save(self):
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        data = {"folders": self.folders, "name": self.name, "port": self.port, "id": self.id, "token": self.token}
-        tmp = self.path.with_suffix(".tmp")
-        # The token is a key to the folder: readable by this user only.
-        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump(data, f, indent=2)
-        os.replace(tmp, self.path)
+        with self.lock:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            data = {"folders": self.folders, "name": self.name, "port": self.port, "id": self.id,
+                    "folderOnly": self.folder_only, "awake": self.awake, "matches": dict(self.matches),
+                    "devices": list(self.devices.rows), "admin": self.account.data(), "keys": dict(self.services.keys)}
+            tmp = self.path.with_suffix(".tmp")
+            # It holds the service keys: readable by this user only.
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                json.dump(data, f, indent=2)
+            os.replace(tmp, self.path)
 
 
 class Library:
@@ -100,6 +121,10 @@ class Library:
             if self.scanned is None or time.monotonic() - self.scanned > RESCAN_SECONDS:
                 self._scan()
             return self.items
+
+    def age(self):
+        """Seconds since the folders were read."""
+        return None if self.scanned is None else int(time.monotonic() - self.scanned)
 
     def path(self, file_id):
         with self.lock:
@@ -122,7 +147,7 @@ class Library:
 
     def _scan(self):
         items, files = [], {}
-        for root in self.roots:
+        for number, root in enumerate(self.roots):
             for folder, dirs, names in os.walk(root):
                 dirs[:] = sorted(d for d in dirs if not d.startswith("."))
                 here = Path(folder)
@@ -152,7 +177,7 @@ class Library:
                     files[file_id] = (path, root)
                     items.append({
                         "id": file_id, "path": path.relative_to(root).as_posix(),
-                        "size": stat.st_size, "modified": int(stat.st_mtime), "subtitles": subs,
+                        "size": stat.st_size, "modified": int(stat.st_mtime), "subtitles": subs, "root": number,
                     })
         self.items, self.files, self.scanned = items, files, time.monotonic()
 
@@ -163,23 +188,44 @@ class Library:
 
 
 class Pairing:
-    """The six-digit code, new each run. Five wrong tries close pairing for a minute."""
+    """The six-digit code, new every ten minutes. Five wrong tries close pairing for a minute."""
 
-    TRIES, WAIT = 5, 60
+    TRIES, WAIT, PERIOD, GRACE = 5, 60, 600, 60
 
     def __init__(self, code=None):
-        self.code = code or f"{secrets.randbelow(10**6):06d}"
+        self.code, self.old = code or self._new(), None
         self.lock = threading.Lock()
+        self.since = time.monotonic()
         self.wrong, self.closed_until = 0, 0.0
+
+    @staticmethod
+    def _new():
+        return f"{secrets.randbelow(10**6):06d}"
+
+    def _turn(self):
+        now = time.monotonic()
+        if now - self.since >= self.PERIOD:
+            # Typed just as it changed: the last one still counts for a minute.
+            self.old = self.code if now - self.since < self.PERIOD + self.GRACE else None
+            self.code, self.since = self._new(), now
+        elif now - self.since >= self.GRACE:
+            self.old = None
+
+    def current(self):
+        """The code, and the seconds until the next one."""
+        with self.lock:
+            self._turn()
+            return self.code, max(1, int(self.PERIOD - (time.monotonic() - self.since)))
 
     def check(self, code):
         """True or False, or None while closed."""
         with self.lock:
+            self._turn()
             now = time.monotonic()
             if now < self.closed_until:
                 return None
-            given = re.sub(r"\D", "", str(code))
-            if hmac.compare_digest(given.encode(), self.code.encode()):
+            given = re.sub(r"\D", "", str(code)).encode()
+            if any(c and hmac.compare_digest(given, c.encode()) for c in (self.code, self.old)):
                 self.wrong = 0
                 return True
             self.wrong += 1
@@ -229,17 +275,19 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self.allowed():
             return
-        if urlsplit(self.path).path != "/api/pair":
-            return self.error(404, "Not found.")
-        try:
-            length = int(self.headers.get("Content-Length", 0))
-        except ValueError:
-            length = -1
-        if not 0 <= length <= 1024:
+        path = urlsplit(self.path).path
+        if path.startswith("/admin/api/"):
+            return self.server.admin.post(self, path[len("/admin/api/"):])
+        if path.startswith("/via/"):
+            return self.via("POST")
+        if path != "/api/pair":
             self.close_connection = True
+            return self.error(404, "Not found.")
+        raw = self.read_body(1024)
+        if raw is None:
             return self.error(413, "Too long.")
         try:
-            data = json.loads(self.rfile.read(length))
+            data = json.loads(raw)
             code = data["code"]
         except (ValueError, KeyError, TypeError):
             return self.error(400, "Send the code.")
@@ -248,29 +296,80 @@ class Handler(BaseHTTPRequestHandler):
             return self.error(429, "Too many wrong codes. Wait a minute, then try again.")
         if not result:
             return self.error(403, "That isn't the code shown on the computer.")
-        print(f"Paired with {self.client_address[0]}", flush=True)
+        name = data.get("name") or self.client_address[0]
+        token = self.server.config.devices.add(name, data.get("app") or ("Browser" if data.get("browser") else ""))
+        self.server.say(f"Paired with {re.sub(r'[^ -~]', '?', str(name))[:80]}")
         if data.get("browser"):
             # A browser's token goes in a cookie its scripts can't read, not in the answer.
-            return self.json(self.info(), headers={"Set-Cookie": f"{COOKIE}={self.server.config.token}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Strict"})
-        self.json({**self.info(), "token": self.server.config.token})
+            return self.json(self.info(), headers={"Set-Cookie": f"{COOKIE}={token}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Strict"})
+        self.json({**self.info(), "token": token})
+
+    def read_body(self, limit):
+        """The body, or None when it is longer than that or its length isn't given."""
+        try:
+            length = int(self.headers.get("Content-Length", 0))
+        except ValueError:
+            length = -1
+        if not 0 <= length <= limit:
+            self.close_connection = True
+            return None
+        return self.rfile.read(length)
+
+    def via(self, method):
+        """An app's call to a service, sent on with the key this computer holds."""
+        url = urlsplit(self.path)
+        service, _, rest = url.path[len("/via/"):].partition("/")
+        raw = self.read_body(64 * 1024) if method == "POST" else None
+        if method == "POST" and raw is None:
+            return self.error(413, "Too long.")
+        if not self.authorised():
+            return self.error(401, "Pair this device again.")
+        services = self.server.config.services
+        if not services.passes(service, method, rest):
+            return self.error(404, "Not found.")
+        try:
+            code, data, kind = services.ask(service, method, rest, url.query, raw, self.headers.get("Content-Type"),
+                                            self.headers.get("User-Agent"))
+        except ServiceError as e:
+            code, data, kind = 502, words(str(e)), "application/json"
+        self.send_response(code)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(data)
 
     def route(self, body):
         if not self.allowed():
             return
-        path = urlsplit(self.path).path
+        path, query = urlsplit(self.path).path, urlsplit(self.path).query
+        if path == "/admin/":
+            path = "/admin"
+        if path.startswith("/admin/api/"):
+            return self.server.admin.get(self, path[len("/admin/api/"):], query, body)
+        if path.startswith("/via/"):
+            return self.via("GET") if body else self.error(404, "Not found.", body=False)
         if path == "/api/info":
             return self.json(self.info(), body=body)
         if path in PAGES:
             return self.page(*PAGES[path], body)
-        if not self.authorised():
+        device = self.authorised()
+        if not device:
             return self.error(401, "Pair this device again.", body=body)
         if path == "/api/library":
-            return self.json({"items": self.server.library.list()}, body=body)
+            return self.json({"items": self.server.items()}, body=body)
+        if path == "/api/settings":
+            config = self.server.config
+            return self.json({"keys": config.services.status(), "folderOnly": config.only_folder()}, body=body)
         m = re.fullmatch(r"/file/([0-9a-f]{24})(?:/[^/]*)?", unquote(path))
         found = m and self.server.library.path(m[1])
         if not found:
             return self.error(404, "That file isn't in the folder any more.", body=body)
-        self.file(found, body)
+        self.server.config.devices.watching(device, 1)
+        try:
+            self.file(found, body)
+        finally:
+            self.server.config.devices.watching(device, -1)
 
     def allowed(self):
         if on_home_network(self.client_address[0]):
@@ -280,12 +379,14 @@ class Handler(BaseHTTPRequestHandler):
         return False
 
     def authorised(self):
-        token = self.server.config.token.encode()
+        """The paired device that is asking, or None."""
         given = self.headers.get("Authorization", "")
         if given:
-            return hmac.compare_digest(given.encode(), b"Bearer " + token)
-        cookie = re.search(rf"(?:^|;\s*){COOKIE}=([^;]*)", self.headers.get("Cookie", ""))
-        return bool(cookie) and hmac.compare_digest(cookie[1].encode(), token)
+            token = given[len("Bearer "):] if given.startswith("Bearer ") else ""
+        else:
+            cookie = re.search(rf"(?:^|;\s*){COOKIE}=([^;]*)", self.headers.get("Cookie", ""))
+            token = cookie[1] if cookie else ""
+        return self.server.config.devices.find(token) if token else None
 
     def page(self, name, kind, body):
         """One file of The Den in a browser, from web/ beside this file."""
@@ -376,15 +477,76 @@ class Server(ThreadingHTTPServer):
     def __init__(self, config, pairing, host=""):
         self.config, self.pairing = config, pairing
         self.library = Library(config.folders)
+        self.admin = Admin(self)
+        self.announcer = self.awake = None
+        self.helping = self.live_code = False
         super().__init__((host, config.port), Handler)
 
+    def share(self, folders):
+        """Other folders, or the same ones read again."""
+        self.library = Library(folders)
 
-def announce(config):
+    def items(self):
+        """The videos, with the titles chosen on the admin page."""
+        matches = self.config.matches
+        return [{**i, **matches.get(i["id"], {})} for i in self.library.list()]
+
+    @staticmethod
+    def address():
+        return local_address()
+
+    @staticmethod
+    def can_stay_awake():
+        return sys.platform == "darwin"
+
+    def start_helpers(self):
+        self.helping = True
+        self.settings_changed(True, True)
+
+    def settings_changed(self, name, awake):
+        """The network list and the sleep setting follow the admin page at once. The port waits for a restart."""
+        if not self.helping:
+            return
+        if name:
+            stop(self.announcer)
+            self.announcer = announce(self.config, self.server_port)
+        if awake:
+            stop(self.awake)
+            self.awake = keep_awake() if self.config.awake else None
+
+    def stop_helpers(self):
+        self.helping = False
+        stop(self.announcer)
+        stop(self.awake)
+
+    def say(self, words):
+        print(f"\r{words:<60}" if self.live_code else words, flush=True)
+        self.show_code()
+
+    def show_code(self):
+        """The pairing code on the last line of the window, kept up to date."""
+        if self.live_code:
+            code, _ = self.pairing.current()
+            print(f"\r    Code      {code[:3]} {code[3:]}   (a new one every 10 minutes)", end="", flush=True)
+
+    def keep_showing_code(self):
+        while self.live_code:
+            self.show_code()
+            time.sleep(min(self.pairing.current()[1], 15))
+
+
+def stop(process):
+    if process:
+        process.terminate()
+        process.wait()
+
+
+def announce(config, port):
     """Puts the server on the network's Bonjour list, so The Den finds it by itself."""
     if shutil.which("dns-sd"):
-        command = ["dns-sd", "-R", config.name, SERVICE, "local", str(config.port), f"id={config.id}"]
+        command = ["dns-sd", "-R", config.name, SERVICE, "local", str(port), f"id={config.id}"]
     elif shutil.which("avahi-publish-service"):
-        command = ["avahi-publish-service", config.name, SERVICE, str(config.port), f"id={config.id}"]
+        command = ["avahi-publish-service", config.name, SERVICE, str(port), f"id={config.id}"]
     else:
         return None
     return subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -430,6 +592,7 @@ def parse_args(argv):
     p.add_argument("--config", help="where the settings are kept", default=None)
     p.add_argument("--choose", action="store_true", help="choose the folder again")
     p.add_argument("--reset", action="store_true", help="forget every paired device")
+    p.add_argument("--reset-password", action="store_true", help="set the admin page back to admin/admin")
     p.add_argument("--allow-sleep", action="store_true", help="let this Mac sleep while sharing")
     return p.parse_args(argv)
 
@@ -455,7 +618,11 @@ def configure(args, env, ask=ask_for_folder):
     except ValueError:
         raise SystemExit(f"{port} isn't a port number.")
     if args.reset:
-        config.token = secrets.token_urlsafe(32)
+        config.devices.clear()
+    if args.reset_password:
+        config.account.reset()
+    if args.allow_sleep:
+        config.awake = False
     config.save()
     return config
 
@@ -469,28 +636,38 @@ def main(argv=None):
     except OSError as e:
         raise SystemExit(f"Couldn't use port {config.port} ({e.strerror}). Is it already running? Try --port {config.port + 1}.")
     count = len(server.library.list())
-    helpers = [p for p in (announce(config), None if args.allow_sleep else keep_awake()) if p]
-    code = f"{pairing.code[:3]} {pairing.code[3:]}"
+    server.start_helpers()
+    code, _ = pairing.current()
+    page = f"http://{local_address()}:{config.port}"
     print(f"""
   The Den is sharing {count} video{'' if count == 1 else 's'} from:
     {(os.linesep + '    ').join(config.folders)}
 
-  In The Den, open Settings > My folder and pick "{config.name}".
+  In The Den, open Settings > My folder, pick "{config.name}" and type the code.
+  On a device without the app, open {page} in its browser.
 
-    Code      {code}
+    Admin     {page}/admin
     Address   {local_address()}:{config.port}   (only if it isn't listed)
-
-  On a device without the app, open http://{local_address()}:{config.port} in its browser.
-
-  Keep this window open while you watch. Press Control-C to stop.
 """, flush=True)
+    if config.account.must_change:
+        print("  Open the admin page soon: until you choose a password there, it is admin / admin.\n")
+    print("  Keep this window open while you watch. Press Control-C to stop.\n", flush=True)
+    server.live_code = sys.stdout.isatty()
+    if server.live_code:
+        threading.Thread(target=server.keep_showing_code, daemon=True).start()
+    else:
+        print(f"    Code      {code[:3]} {code[3:]}   (a new one every 10 minutes, on the admin page)", flush=True)
+    # A closed Terminal window or a logout stops it as Control-C does, so it leaves the network's list.
+    for name in ("SIGTERM", "SIGHUP"):
+        if hasattr(signal, name) and threading.current_thread() is threading.main_thread():
+            signal.signal(getattr(signal, name), signal.default_int_handler)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
         print("\nStopped sharing.")
     finally:
-        for p in helpers:
-            p.terminate()
+        server.live_code = False
+        server.stop_helpers()
         server.server_close()
 
 

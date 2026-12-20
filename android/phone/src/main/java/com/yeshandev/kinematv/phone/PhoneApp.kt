@@ -66,6 +66,7 @@ class PhoneApp : Application(), SingletonImageLoader.Factory, UpdaterHost {
         secrets = SecretStore(this)
         // The Keystore and the HTTP clients are slow to start; get them ready off the main thread.
         appScope.launch {
+            secrets.forgetServiceKeys()
             secrets.warm()
             Http.client
         }
@@ -74,20 +75,22 @@ class PhoneApp : Application(), SingletonImageLoader.Factory, UpdaterHost {
         choosingProfile = profiles.state.value.profiles.size > 1
         Palette.theme = profiles.state.value.current.theme
         finder = FolderFinder(this)
-        folder = FolderLibrary(filesDir, { secrets.get(Secret.FolderToken) }, { secrets.set(Secret.FolderToken, it) }, finder::locate)
-        catalog = Catalog(settings, secrets, folder)
+        folder = FolderLibrary(filesDir, { secrets.get(Secret.FolderToken) }, { secrets.set(Secret.FolderToken, it) }, finder::locate, deviceName(), "The Den") { server ->
+            if (settings.follow(server)) playback.onCredentialChanged()
+            catalog.retryTmdb()
+        }
+        catalog = Catalog(settings, folder)
         updater = Updater(this, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE.toLong(), Releases.PHONE_APK_NAME, device = "phone", latestUrl = LATEST_URL)
-        playback = Playback(settings, secrets)
+        playback = Playback(settings, folder)
         openSubtitles = OpenSubtitles(
-            apiKey = { secrets.get(Secret.OpenSubtitlesKey) },
-            login = {
-                val user = secrets.get(Secret.OpenSubtitlesUser)?.takeIf { it.isNotBlank() }
-                val password = secrets.get(Secret.OpenSubtitlesPassword)?.takeIf { it.isNotBlank() }
-                if (user != null && password != null) user to password else null
-            },
+            via = { folder.via(FolderLibrary.OPEN_SUBTITLES) },
             userAgent = "KinemaTV v${BuildConfig.VERSION_NAME}",
         )
     }
+
+    /** What the computer's admin page calls this device. */
+    private fun deviceName(): String =
+        android.provider.Settings.Global.getString(contentResolver, android.provider.Settings.Global.DEVICE_NAME)?.takeIf { it.isNotBlank() } ?: android.os.Build.MODEL
 
     /** Reads the folder again in the background; at most every half minute unless [now]. */
     fun refreshFolder(now: Boolean = false) {
@@ -96,8 +99,6 @@ class PhoneApp : Application(), SingletonImageLoader.Factory, UpdaterHost {
 
     suspend fun connectFolder(host: String, port: Int, code: String) {
         folder.pair(host, port, code)
-        // With no other way to play, the folder is all there is to show.
-        if (!secrets.has(settings.state.value.debrid.secret)) settings.update { it.copy(folderOnly = true) }
         refreshFolder(now = true)
     }
 

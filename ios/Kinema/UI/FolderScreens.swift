@@ -38,7 +38,7 @@ struct FolderSearch: View {
         ScrollView {
             Group {
                 if found.isEmpty && !wanted.isEmpty {
-                    Message("Nothing in your folder matches \"\(query)\"", body: "To search online titles too, turn off Show only my folder in Settings.")
+                    Message("Nothing in your folder matches \"\(query)\"", body: "To search online titles too, turn off Show only my folder on your computer's admin page.")
                 } else if found.isEmpty {
                     FolderEmpty(what: "videos")
                 } else {

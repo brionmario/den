@@ -20,6 +20,8 @@ public struct FolderAddress: Codable, Sendable, Equatable {
     public static let defaultPort = 8642
 
     var base: URL? { Self.url(host, port) }
+    /** Where folders, keys and devices are managed. */
+    public var admin: URL? { base?.appendingPathComponent("admin") }
 
     static func url(_ host: String, _ port: Int) -> URL? {
         var c = URLComponents()
@@ -68,16 +70,52 @@ public struct FolderFile: Codable, Sendable, Hashable {
     /** Seconds since 1970. */
     public let modified: Int
     public let subtitles: [FolderSubtitle]
+    /** The IMDb ID chosen for it on the admin page, over what its name says. */
+    public let match: String?
+    public let matchName: String?
+    public let matchYear: Int?
 
-    public init(id: String, path: String, size: Int, modified: Int, subtitles: [FolderSubtitle] = []) {
+    public init(id: String, path: String, size: Int, modified: Int, subtitles: [FolderSubtitle] = [], match: String? = nil, matchName: String? = nil, matchYear: Int? = nil) {
         self.id = id
         self.path = path
         self.size = size
         self.modified = modified
         self.subtitles = subtitles
+        self.match = match
+        self.matchName = matchName
+        self.matchYear = matchYear
     }
 
     public var name: String { path.split(separator: "/").last.map(String.init) ?? path }
+}
+
+/** What the computer can do for the apps with the keys it holds, and what it decides for every device. */
+public struct ServerSettings: Codable, Sendable, Equatable {
+    public struct Keys: Codable, Sendable, Equatable {
+        public var tmdb = false
+        public var debrid: String?
+        public var opensubtitles = false
+
+        public init() {}
+    }
+
+    public var keys = Keys()
+    public var folderOnly = true
+
+    public init() {}
+
+    public var service: DebridService? { DebridService.allCases.first { $0.id == keys.debrid } }
+}
+
+/** The way to a service through the paired computer, which adds the key. [token] is the app's pass to the computer. */
+public struct Via: Sendable {
+    let base: String
+    let token: String
+
+    init(base: String, token: String) {
+        self.base = base.hasSuffix("/") ? base : base + "/"
+        self.token = token
+    }
 }
 
 /** Talks to one folder server: its name, pairing, the list, and links to files. */
@@ -91,11 +129,11 @@ public enum FolderServer {
     }
 
     /** Trades the code on the computer's screen for an access token. */
-    public static func pair(host: String, port: Int, code: String) async throws -> (FolderAddress, token: String) {
+    public static func pair(host: String, port: Int, code: String, device: String = "", app: String = "") async throws -> (FolderAddress, token: String) {
         guard let base = FolderAddress.url(host, port) else { throw ProviderException.network }
         let request = HttpRequest(
             url: base.appendingPathComponent("api/pair"), method: "POST", headers: ["Content-Type": "application/json"],
-            body: try JSONSerialization.data(withJSONObject: ["code": code])
+            body: try JSONSerialization.data(withJSONObject: ["code": code, "name": device, "app": app])
         )
         let reply = try await Http.execute(request, service: service, maxBytes: 64 * 1024)
         switch reply.code {
@@ -139,6 +177,25 @@ public enum FolderServer {
         struct Answer: Decodable { let items: [FolderFile] }
         guard let answer = try? JSONDecoder().decode(Answer.self, from: reply.body) else { throw ProviderException.malformed(service: service) }
         return answer.items
+    }
+
+    /** Nil from a server that is too old to hold keys. */
+    static func settings(_ at: FolderAddress, token: String) async throws -> ServerSettings? {
+        guard let base = at.base else { throw ProviderException.network }
+        let reply = try await Http.executeBytes(Http.get(base.appendingPathComponent("api/settings"), headers: headers(token)), service: service, maxBytes: 64 * 1024)
+        switch reply.code {
+        case 200:
+            guard let settings = try? JSONDecoder().decode(ServerSettings.self, from: reply.body) else { throw ProviderException.malformed(service: service) }
+            return settings
+        case 404: return nil
+        case 401: throw ProviderException.credentialRejected(service: service)
+        default: throw ProviderException.service(service: service, detail: "error \(reply.code)")
+        }
+    }
+
+    /** Where the computer passes calls to [service] on, with its key added. */
+    static func via(_ at: FolderAddress, token: String, _ service: String) -> Via? {
+        at.base.map { Via(base: $0.appendingPathComponent("via/\(service)").absoluteString, token: token) }
     }
 
     /** Sent with every request; kept out of links, so a link alone opens nothing. */

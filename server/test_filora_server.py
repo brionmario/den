@@ -28,6 +28,7 @@ class ServerTest(unittest.TestCase):
         args = fs.parse_args(["--folder", str(self.media), "--config", str(base / "c" / "config.json"), "--name", "Test"])
         self.config = fs.configure(args, {})
         self.config.port = 0
+        self.token = self.config.devices.add("Test", "Test app")
         self.server = fs.Server(self.config, fs.Pairing("123456"), "127.0.0.1")
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.addCleanup(self.server.server_close)
@@ -35,7 +36,7 @@ class ServerTest(unittest.TestCase):
 
     def ask(self, method, path, headers=None, body=None, token=True):
         c = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=5)
-        h = {"Authorization": f"Bearer {self.config.token}"} if token else {}
+        h = {"Authorization": f"Bearer {self.token}"} if token else {}
         c.request(method, path, body=body, headers={**h, **(headers or {})})
         r = c.getresponse()
         data = r.read()
@@ -58,7 +59,7 @@ class ServerTest(unittest.TestCase):
             self.assertEqual(self.ask("GET", path, token=False)[0].status, 401)
         r, data = self.ask("GET", "/api/info", token=False)
         self.assertEqual(r.status, 200)
-        self.assertNotIn(self.config.token.encode(), data)
+        self.assertNotIn(self.token.encode(), data)
         self.assertTrue(json.loads(data)["address"])
 
     def test_serves_ranges(self):
@@ -88,15 +89,17 @@ class ServerTest(unittest.TestCase):
 
     def test_pairs_with_the_code(self):
         r, data = self.pair("123 456")
-        self.assertEqual((r.status, json.loads(data)["token"]), (200, self.config.token))
+        self.assertEqual(r.status, 200)
+        own = {"Authorization": "Bearer " + json.loads(data)["token"]}
+        self.assertEqual(self.ask("GET", "/api/library", own, token=False)[0].status, 200)
 
     def test_a_browser_pairs_with_a_cookie(self):
         r, data = self.ask("POST", "/api/pair", {"Content-Type": "application/json"}, json.dumps({"code": "123456", "browser": True}), token=False)
-        self.assertNotIn(self.config.token.encode(), data)
+        self.assertNotIn("token", json.loads(data))
         cookie = r.getheader("Set-Cookie")
         self.assertTrue("HttpOnly" in cookie and "SameSite=Strict" in cookie)
         self.assertEqual(self.ask("GET", "/api/library", {"Cookie": "a=b; " + cookie.split(";")[0]}, token=False)[0].status, 200)
-        for wrong in ("den=", "den=nope", "den", "xden=" + self.config.token):
+        for wrong in ("den=", "den=nope", "den", "xden=" + self.token):
             self.assertEqual(self.ask("GET", "/api/library", {"Cookie": wrong}, token=False)[0].status, 401)
 
     def test_serves_the_browser_pages_and_nothing_beside_them(self):
@@ -116,10 +119,11 @@ class ServerTest(unittest.TestCase):
 
     def test_settings_are_kept_and_private(self):
         again = fs.configure(fs.parse_args(["--config", str(self.config.path)]), {}, ask=lambda: self.fail("asked again"))
-        self.assertEqual((again.token, again.folders, again.name), (self.config.token, self.config.folders, "Test"))
+        self.assertEqual((len(again.devices.rows), again.folders, again.name), (1, self.config.folders, "Test"))
         self.assertEqual(self.config.path.stat().st_mode & 0o777, 0o600)
         reset = fs.configure(fs.parse_args(["--config", str(self.config.path), "--reset"]), {})
-        self.assertNotEqual(reset.token, again.token)
+        self.assertEqual(reset.devices.rows, [])
+        self.assertNotIn(self.token, self.config.path.read_text())
 
     def test_environment_variables(self):
         with tempfile.TemporaryDirectory() as d:

@@ -33,19 +33,21 @@ class PlaybackException(message: String) : Exception(message)
  * From a title to a playable URL: indexer streams, debrid preparation, the
  * kinema-core file choice (never a guess), and the resolved link.
  */
-class Playback(private val settings: Settings, private val secrets: SecretStore) {
+class Playback(private val settings: Settings, private val folder: FolderLibrary) {
     private val indexers = Indexers()
     val cache = DebridCache()
 
-    private fun client(service: DebridService): DebridClient = when (service) {
-        DebridService.RealDebrid -> RealDebrid({ secrets.get(Secret.RealDebrid) })
-        DebridService.AllDebrid -> AllDebrid({ secrets.get(Secret.AllDebrid) })
-        DebridService.TorBox -> TorBox({ secrets.get(Secret.TorBox) })
+    /** Through the paired computer, which holds the account's key. */
+    private fun client(service: DebridService): DebridClient {
+        val via = folder.via(service.id) ?: throw ProviderException.Computer("${service.label} has no key yet. Add one on your computer's admin page.")
+        return when (service) {
+            DebridService.RealDebrid -> RealDebrid({ via.token }, via.base, Http.folder)
+            DebridService.AllDebrid -> AllDebrid({ via.token }, via.base, Http.folder)
+            DebridService.TorBox -> TorBox({ via.token }, via.base, Http.folder)
+        }
     }
 
-    fun debridReady(): Boolean = secrets.has(settings.state.value.debrid.secret)
-
-    suspend fun check(service: DebridService) = client(service).check()
+    fun debridReady(): Boolean = folder.debrid != null
 
     suspend fun sources(target: PlayTarget): SourceResults = indexers.fetch(settings.state.value.indexer, target)
 

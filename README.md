@@ -38,7 +38,7 @@
 
 - [What it does](#what-it-does)
 - [Set it up](#set-it-up)
-- [Add TMDB](#add-tmdb)
+- [The admin page](#the-admin-page)
 - [Name your files](#name-your-files)
 - [In a browser](#in-a-browser)
 - [Themes](#themes)
@@ -84,7 +84,7 @@ scripts/ipad-install.sh --bundle-id com.yourname.theden
 
 The script builds the app, signs it with your Apple ID, installs it, and says
 when the signature runs out: 7 days with a free Apple ID, a year with a paid
-one. Run it again before then; your library and keys are kept. With more than
+one. Run it again before then; your library and pairing are kept. With more than
 one device connected, name one with `--device`.
 
 **2. Share a folder.** Open [`server/`](server) and double-click
@@ -99,7 +99,27 @@ If your computer isn't listed, check that both are on the same network and that
 *Local Network* is on for The Den in the Settings app, or type the address shown
 beside the code.
 
-## Add TMDB
+## The admin page
+
+The server has an admin page for everything that is set once for all your
+devices. Open the **Admin** address it shows, such as
+`http://192.168.1.20:8642/admin`, on any device at home.
+
+1. Sign in with user name `admin` and password `admin`.
+2. Choose a new password. The page does nothing else until you have: anyone on
+   your network can open it, and everyone knows `admin`.
+
+| Page | What you do there |
+| --- | --- |
+| **Overview** | See what is shared, the pairing code, and what needs you. |
+| **Library** | Add or stop sharing folders, and choose the title of a video that wasn't matched. |
+| **API keys** | Add TMDB, a debrid account or OpenSubtitles, once. |
+| **Devices** | See what is paired, and remove a device. |
+| **Server** | The name, port and password, and *Show only my folder*. |
+
+Forgot the password? Stop the server and start it with `--reset-password`.
+
+### Add TMDB
 
 The Den works without any key, using Cinemeta. With your own free
 [TMDB](https://www.themoviedb.org) key it knows more titles, and adds Trending,
@@ -108,11 +128,16 @@ Top rated, cast, *More like this* and more filters.
 1. Copy the **API Key** or the **API Read Access Token** from
    [themoviedb.org/settings/api](https://www.themoviedb.org/settings/api).
    Either works.
-2. In The Den, open **Settings › TMDB**, paste it and press *Save and check*.
+2. On the admin page, open **API keys**, paste it and press *Check and save*.
 
-TMDB then runs Home, Movies, Shows and Search, and matches the videos in your
-folder; Cinemeta fills in what it lacks. The key stays in the device's Keychain
-and is sent only to TMDB.
+The apps pick it up by themselves. TMDB then runs Home, Movies, Shows and
+Search, and matches the videos in your folder; Cinemeta fills in what it lacks.
+
+**Where keys are kept.** In the server's settings file on your computer, which
+only your user account can read. The apps never get a key: they ask your
+computer, and it asks the service. So TMDB, subtitle search and a debrid account
+work while the server runs. Keys saved in an older version of The Den are
+deleted from that device when it updates; add them on the admin page once.
 
 ## Name your files
 
@@ -121,7 +146,7 @@ and is sent only to TMDB.
 | Film | `Film (2019).mkv` |
 | Episode | `Show S01E02.mkv`, or `Show/Season 1/02 - Name.mkv` |
 | Subtitles | `Film (2019).en.srt`, beside the video |
-| To settle a match | `Film {imdb-tt0111161}.mkv` |
+| To settle a match | `Film {imdb-tt0111161}.mkv`, or choose the title on the admin page |
 
 ## In a browser
 
@@ -166,20 +191,23 @@ easy to read.
 | Option | Or set | What |
 | --- | --- | --- |
 | `--folder PATH` | `FILORA_MEDIA_DIR` | The folder to share. Repeat the option for several. |
-| `--choose` | | Choose the folder again. |
+| `--choose` | | Choose the folder again. Also on the admin page. |
 | `--name NAME` | `FILORA_NAME` | The name shown in The Den. |
 | `--port PORT` | `FILORA_PORT` | The port; 8642 by default. |
 | `--reset` | | Forget every paired device. |
+| `--reset-password` | | Set the admin password back to `admin`. |
 | `--allow-sleep` | | Let a Mac sleep while sharing. |
 
 The server answers devices on your home network only. The connection isn't
-encrypted, so use it on a network you trust.
+encrypted, so your admin password, and a key while you add it, could be read by
+someone else on the network. Use it on a network you trust.
 
 ## Online sources
 
 The Den keeps Filora's online playback, through your own Real-Debrid, AllDebrid
-or TorBox account. It is optional: without one, The Den plays your folder.
-**Settings › My folder › Show only my folder** hides online titles.
+or TorBox account, added on the [admin page](#the-admin-page). It is optional:
+without one, The Den plays your folder. **Server › Show only my folder** there
+hides online titles on every device.
 
 ## Android apps
 

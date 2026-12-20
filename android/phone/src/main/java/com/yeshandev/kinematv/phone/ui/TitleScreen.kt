@@ -137,12 +137,12 @@ private fun TitleBody(
     onOpenTitle: (TitleRef) -> Unit,
 ) {
     val prefs by app.settings.state.collectAsState()
-    val tmdbRefused by app.catalog.tmdbRefused.collectAsState()
-    val extras = remember(tmdbRefused) { app.catalog.extrasActive }
+    val tmdbState by app.catalog.tmdbState.collectAsState()
+    val extras = remember(tmdbState) { app.catalog.extrasActive }
     val title = d.ref
     val folder by app.folder.state.collectAsState()
     val inFolder = remember(folder, title.id) { folder.titles.any { it.ref.id == title.id } }
-    val online = title.imdbId != null && app.secrets.has(prefs.debrid.secret)
+    val online = title.imdbId != null && app.playback.debridReady()
     val context = LocalContext.current
     val inLibrary = library.titles.any { it.title.id == title.id }
     val seasons = d.seasons

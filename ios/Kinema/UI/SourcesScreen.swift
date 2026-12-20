@@ -130,10 +130,10 @@ struct SourcesScreen: View {
         let prefs = app.settings.state
         if !app.playback.debridReady() {
             Message(
-                "Add your \(prefs.debrid.label) token to play",
-                body: "The Den plays sources through your own debrid account. Add the token in Settings, then come back.",
+                "No debrid account yet",
+                body: "The Den plays sources through your own debrid account. Add its key on your computer's admin page, then come back.",
                 action: "Open Settings"
-            ) { app.openSettings(.debrid) }
+            ) { app.openSettings(.keys) }
             .frame(maxHeight: .infinity)
         } else {
             ScrollView {

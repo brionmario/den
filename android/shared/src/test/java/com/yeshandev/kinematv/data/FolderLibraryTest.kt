@@ -13,6 +13,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -40,13 +41,14 @@ class FolderLibraryTest {
     @Test fun pairsListsAndLinksWithTheToken() = runBlocking {
         val folder = paired()
         assertTrue(folder.connected && token == "t0ken")
-        assertEquals("""{"code":"123456"}""", server.takeRequest().body?.utf8())
+        assertEquals("""{"code":"123456","name":"","app":""}""", server.takeRequest().body?.utf8())
         reply(
             """{"items":[{"id":"a","path":"Dune (2021).MKV","size":1,"modified":1,"subtitles":[{"id":"s","name":"Dune (2021).en.srt","tag":"en"}]},
             {"id":"b","path":"Show/Season 1/S01E02.mkv","size":1,"modified":9,"subtitles":[]},
             {"id":"c","path":"Show/Season 1/S01E01.mkv","size":1,"modified":1,"subtitles":[]},
             {"id":"d","path":"Holiday.mp4","size":1,"modified":1,"subtitles":[]}]}""",
         )
+        reply("{}", 404) // A server too old to hold keys.
         folder.refresh { n ->
             when (n.title) {
                 "Dune" -> TitleRef("tt1160419", Kind.Movie, "Dune", year = "2021")
@@ -70,6 +72,26 @@ class FolderLibraryTest {
         assertEquals(folder.state.value, library().state.value)
     }
 
+    @Test fun theComputerSaysWhatItHasKeysForAndWhichTitleAFileIs() = runBlocking {
+        reply("""{"app":"filora-server","id":"abc","name":"My Mac","token":"t0ken"}""")
+        val told = mutableListOf<ServerSettings>()
+        val folder = FolderLibrary(dir.root, { token }, { token = it }, device = "Living room", app = "The Den", onSettings = { told += it })
+        folder.pair(server.hostName, server.port, "123456")
+        assertTrue(server.takeRequest().body!!.utf8().contains(""""name":"Living room","app":"The Den""""))
+        assertNull(folder.via(FolderLibrary.TMDB))
+        reply("""{"items":[{"id":"a","path":"Odd name.mp4","size":1,"modified":1,"subtitles":[],"match":"tt1160419","matchName":"Dune","matchYear":2021}]}""")
+        reply("""{"keys":{"tmdb":true,"debrid":"torbox","opensubtitles":false},"folderOnly":false}""")
+        folder.refresh { fail("looked up a chosen title"); null }
+        assertEquals(listOf("tt1160419", "Dune", "2021"), folder.titles().single().let { listOf(it.id, it.name, it.year) })
+        assertEquals(DebridService.TorBox, folder.debrid)
+        assertEquals(listOf(false), told.map { it.folderOnly })
+        val via = folder.via("torbox")!!
+        assertTrue(via.base.toString().endsWith("/via/torbox/") && via.token == "t0ken")
+        assertTrue(folder.via(FolderLibrary.TMDB) != null && folder.via(FolderLibrary.OPEN_SUBTITLES) == null && folder.via("real_debrid") == null)
+        folder.disconnect()
+        assertTrue(folder.debrid == null && folder.via("torbox") == null)
+    }
+
     @Test fun aWrongCodeConnectsNothing() = runBlocking {
         val folder = library()
         reply("{}", 403)
@@ -83,6 +105,7 @@ class FolderLibraryTest {
         val folder = paired { if (it == "abc") new.hostName to new.port else null }
         server.close()
         reply("""{"items":[]}""", to = new)
+        reply("{}", 404, to = new)
         folder.refresh { null }
         assertEquals(new.port, folder.state.value.address?.port)
         new.close()
@@ -104,6 +127,7 @@ class FolderLibraryTest {
     @Test fun aShowListsOnlyTheEpisodesInTheFolder() = runBlocking {
         val folder = paired()
         reply("""{"items":[{"id":"b","path":"Show S01E02.mkv","size":1,"modified":1,"subtitles":[]}]}""")
+        reply("{}", 404)
         folder.refresh { show }
         val all = TitleDetail(show, episodes = (1..3).map { EpisodeInfo(1, it, "Name $it") })
         assertEquals(listOf("Name 2"), folder.narrowed(all).episodes.map { it.title })

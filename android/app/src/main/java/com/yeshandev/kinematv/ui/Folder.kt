@@ -100,7 +100,6 @@ internal fun FolderGroup(app: KinemaApp) {
 
 @Composable
 private fun FolderConnected(app: KinemaApp, address: FolderAddress, titles: List<FolderTitle>) {
-    val prefs by app.settings.state.collectAsState()
     val status by app.folder.status.collectAsState()
     var leaving by remember { mutableStateOf(false) }
     val first = remember { FocusRequester() }
@@ -114,18 +113,14 @@ private fun FolderConnected(app: KinemaApp, address: FolderAddress, titles: List
         }
         OutlinedButton(onClick = { leaving = true }) { Text("Disconnect") }
     }
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Label("Show on Home, Movies, Shows and Search")
-        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.buttons)) {
-            listOf(false to "Everything", true to "Only my folder").forEach { (only, label) ->
-                FilterChip(selected = prefs.folderOnly == only, onClick = { app.settings.update { it.copy(folderOnly = only) } }, colors = chipColors(), scale = chipScale()) { Text(label) }
-            }
-        }
-    }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Label("Naming your videos")
         Help("Movies: Tears of Steel (2012).mp4\nShows: Show name/Season 1/Show name S01E02.mkv\nSubtitles: the video's name, then .en.srt")
         Help("Your catalog gets the names, to find posters. The videos stay on your home network.")
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Label("Managing it")
+        Help("Folders, keys, devices and showing only your folder are on ${address.name}'s admin page: http://${address.host}:${address.port}/admin")
     }
     if (leaving) {
         ConfirmDialog(

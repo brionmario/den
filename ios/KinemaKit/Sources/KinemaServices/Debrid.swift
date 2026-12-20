@@ -74,18 +74,15 @@ enum DebridBody {
 }
 
 /**
- * Sends one request with the bearer token (BearerClient), whatever the reply's status.
- * [tokenParam] also puts the token in that query parameter, for a service that
- * asks for it there. Such a URL is never logged or kept.
+ * Sends one request with the app's pass as the bearer token (BearerClient), whatever the
+ * reply's status. The paired computer swaps the pass for the account's key.
  */
-private func exchange(_ name: String, _ token: () -> String?, _ base: String, _ path: String, body: DebridBody? = nil, tokenParam: String? = nil) async throws -> Http.Reply {
+private func exchange(_ name: String, _ token: () -> String?, _ base: String, _ path: String, body: DebridBody? = nil) async throws -> Http.Reply {
     // Printable ASCII only, as header values must be.
     guard let t = token()?.trimmingCharacters(in: .whitespacesAndNewlines), isHeaderSafe(t) else {
         throw ProviderException.credentialRejected(service: name)
     }
-    var address = base + path
-    if let tokenParam { address += (path.contains("?") ? "&" : "?") + tokenParam + "=" + queryEncode(t) }
-    guard let url = URL(string: address) else { throw ProviderException.malformed(service: name) }
+    guard let url = URL(string: base + path) else { throw ProviderException.malformed(service: name) }
     let headers = ["Authorization": "Bearer \(t)", "Accept": "application/json"]
     let request: HttpRequest
     switch body {
@@ -93,7 +90,9 @@ private func exchange(_ name: String, _ token: () -> String?, _ base: String, _ 
     case .multipart(let fields)?: request = HttpRequest.multipart(url, fields, headers: headers)
     case nil: request = HttpRequest(url: url, headers: headers)
     }
-    return try await Http.execute(request, service: name)
+    let reply = try await Http.execute(request, service: name)
+    if let error = Http.fromComputer(reply.code, Data(reply.body.utf8)) { throw error }
+    return reply
 }
 
 /** Sends one request with the bearer token (BearerClient); a reply outside 2xx throws. */
@@ -107,27 +106,12 @@ private func send(_ name: String, _ token: () -> String?, _ base: String, _ path
     }
 }
 
-/** Percent-encodes everything but unreserved ASCII, for a query value. */
-private func queryEncode(_ text: String) -> String {
-    var out = ""
-    for b in text.utf8 {
-        switch b {
-        case UInt8(ascii: "a")...UInt8(ascii: "z"), UInt8(ascii: "A")...UInt8(ascii: "Z"), UInt8(ascii: "0")...UInt8(ascii: "9"),
-             UInt8(ascii: "-"), UInt8(ascii: "_"), UInt8(ascii: "."), UInt8(ascii: "~"):
-            out.append(Character(UnicodeScalar(b)))
-        default:
-            out += String(format: "%%%02X", b)
-        }
-    }
-    return out
-}
-
 public final class RealDebrid: DebridClient {
     public let name = "Real-Debrid"
     private let token: @Sendable () -> String?
     private let base: String
 
-    public init(token: @escaping @Sendable () -> String?, base: String = "https://api.real-debrid.com/rest/1.0/") {
+    public init(token: @escaping @Sendable () -> String?, base: String) {
         self.token = token
         self.base = base.hasSuffix("/") ? base : base + "/"
     }
@@ -228,7 +212,7 @@ public final class AllDebrid: DebridClient {
     private let token: @Sendable () -> String?
     private let base: String
 
-    public init(token: @escaping @Sendable () -> String?, base: String = "https://api.alldebrid.com/") {
+    public init(token: @escaping @Sendable () -> String?, base: String) {
         self.token = token
         self.base = base.hasSuffix("/") ? base : base + "/"
     }
@@ -365,7 +349,7 @@ public final class TorBox: DebridClient {
     private let token: @Sendable () -> String?
     private let base: String
 
-    public init(token: @escaping @Sendable () -> String?, base: String = "https://api.torbox.app/v1/api/") {
+    public init(token: @escaping @Sendable () -> String?, base: String) {
         self.token = token
         self.base = base.hasSuffix("/") ? base : base + "/"
     }
@@ -373,12 +357,12 @@ public final class TorBox: DebridClient {
     private static let authCodes: Set<String> = ["BAD_TOKEN", "NO_AUTH", "AUTH_ERROR"]
     private static let limitCodes: Set<String> = ["MONTHLY_LIMIT", "COOLDOWN_LIMIT", "DOWNLOAD_LIMIT_REACHED", "DAILY_BANDWIDTH_LIMIT_EXCEEDED"]
 
-    private func exchange(_ path: String, body: DebridBody? = nil, tokenParam: String? = nil) async throws -> Http.Reply {
-        try await KinemaServices.exchange(name, token, base, path, body: body, tokenParam: tokenParam)
+    private func exchange(_ path: String, body: DebridBody? = nil) async throws -> Http.Reply {
+        try await KinemaServices.exchange(name, token, base, path, body: body)
     }
 
-    private func send(_ path: String, body: DebridBody? = nil, tokenParam: String? = nil) async throws -> String {
-        let reply = try await exchange(path, body: body, tokenParam: tokenParam)
+    private func send(_ path: String, body: DebridBody? = nil) async throws -> String {
+        let reply = try await exchange(path, body: body)
         if (200...299).contains(reply.code) { return reply.body }
         throw failure(reply.code, code(reply.body))
     }
@@ -506,7 +490,7 @@ public final class TorBox: DebridClient {
         // Same ID, path and size as when it was prepared, or it is gone.
         guard try files(info)?.contains(file) == true else { throw ProviderException.fileNotFound(service: name) }
         // The service asks for the key as a query parameter here, not only in the header.
-        let link = try data(try await send("torrents/requestdl?torrent_id=\(prepared.jobId)&file_id=\(file.id)", tokenParam: "token"))
+        let link = try data(try await send("torrents/requestdl?torrent_id=\(prepared.jobId)&file_id=\(file.id)"))
         return try mediaUrl(link.text(), name)
     }
 }

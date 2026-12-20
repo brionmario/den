@@ -1,5 +1,6 @@
 package com.yeshandev.kinematv.ui
 
+import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -22,6 +23,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -33,6 +36,9 @@ import com.yeshandev.kinematv.BuildConfig
 import com.yeshandev.kinematv.KinemaApp
 import com.yeshandev.kinematv.data.AppRelease
 import com.yeshandev.kinematv.R
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.EncodeHintType
+import com.google.zxing.qrcode.QRCodeWriter
 
 private const val SITE = "https://kinematv.yeshandev.com"
 
@@ -116,3 +122,13 @@ private fun Strong(text: String) = Text(text, style = MaterialTheme.typography.t
 
 @Composable
 private fun Small(text: String) = Text(text, style = MaterialTheme.typography.bodySmall, color = Palette.muted)
+
+/** A QR code as a bitmap with one pixel per module; drawn scaled up without smoothing. */
+private fun qrBitmap(text: String): ImageBitmap {
+    val matrix = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, 0, 0, mapOf(EncodeHintType.MARGIN to 0))
+    val bitmap = Bitmap.createBitmap(matrix.width, matrix.height, Bitmap.Config.ARGB_8888)
+    for (y in 0 until matrix.height) for (x in 0 until matrix.width) {
+        bitmap.setPixel(x, y, if (matrix[x, y]) android.graphics.Color.BLACK else android.graphics.Color.WHITE)
+    }
+    return bitmap.asImageBitmap()
+}

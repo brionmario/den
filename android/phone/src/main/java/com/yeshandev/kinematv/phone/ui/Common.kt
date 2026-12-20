@@ -224,9 +224,9 @@ fun CatalogShelf(
 ) {
     val prefs by app.settings.state.collectAsState()
     val library by app.library.state.collectAsState()
-    val tmdbRefused by app.catalog.tmdbRefused.collectAsState()
+    val tmdbState by app.catalog.tmdbState.collectAsState()
     // A list no active provider offers is left out, not filled with something else.
-    val source = remember(prefs.providers, tmdbRefused, listing) { listing?.let { app.catalog.listingSource(it) } }
+    val source = remember(prefs.providers, tmdbState, listing) { listing?.let { app.catalog.listingSource(it) } }
     if (listing != null && source == null) return
     var items by remember(prefs.providers, source) {
         mutableStateOf(if (listing != null) app.catalog.cachedListing(kind, listing) else app.catalog.cachedRow(kind, genre))

@@ -2,6 +2,7 @@ package com.yeshandev.kinematv.providers
 
 import com.yeshandev.kinematv.data.Http
 import com.yeshandev.kinematv.data.ProviderException
+import com.yeshandev.kinematv.data.Via
 import com.yeshandev.kinematv.data.arr
 import com.yeshandev.kinematv.data.bool
 import com.yeshandev.kinematv.data.get
@@ -18,9 +19,9 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import okhttp3.HttpUrl
-import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import com.yeshandev.kinematv.core.Subtitle
@@ -38,81 +39,42 @@ data class SubtitleQuery(
 /** A downloaded subtitle file; `remaining` is today's download allowance left. */
 class SubtitleFile(val bytes: ByteArray, val fileName: String?, val remaining: Int?)
 
-/** Download allowance of a signed-in account. */
-data class Allowance(val remaining: Int?, val allowed: Int?)
-
 /**
- * OpenSubtitles.com REST client, ported from Kinema's adapter.
- *
- * The user's own API key authorises every request. An optional login gives a
- * bearer token and may move requests to the VIP host. The key, token, login,
- * query and download link are never logged. Requests are spaced 200 ms apart
- * (the documented 5 per second) and logins 1 s apart; credentials the service
- * rejected are not sent again until they change.
+ * OpenSubtitles.com through the paired computer, which holds the API key and the optional
+ * login and does the signing in. Searches and downloads are spaced 200 ms apart (the
+ * documented 5 per second).
  */
 class OpenSubtitles(
-    private val apiKey: () -> String?,
-    private val login: () -> Pair<String, String>?,
-    private val apiBase: HttpUrl = "https://$API_HOST/api/v1/".toHttpUrl(),
-    private val vipBase: HttpUrl = "https://$VIP_HOST/api/v1/".toHttpUrl(),
+    private val via: () -> Via?,
+    private val using: OkHttpClient = Http.folder,
     private val linkHost: String = LINK_HOST,
     private val linkHttps: Boolean = true,
     private val spacingMs: Long = 200,
-    /** Sent with every request, as OpenSubtitles asks: the app's name and version. */
+    /** Passed on with every request, as OpenSubtitles asks: the app's name and version. */
     private val userAgent: String = "KinemaTV",
 ) {
-    private class Session(val token: String, val vip: Boolean, val forLogin: Int, val allowance: Allowance)
-
     private val gate = Mutex()
     private var lastRequest = 0L
-    private var lastLogin = 0L
-    private var session: Session? = null
-    private var rejectedLogin: Int? = null
 
-    /** Forgets the signed-in session, after the key or login changes. */
-    @Synchronized fun reset() {
-        session = null
-        rejectedLogin = null
-    }
-
-    /** Checks the API key with an empty-handed search the service answers quickly. */
-    suspend fun checkKey() {
-        search(SubtitleQuery(imdb = 133093u, languages = listOf("en")), useLogin = false)
-    }
-
-    /**
-     * Signs in and returns the download allowance. A session from the same
-     * login is reused (the service asks clients not to log in again while a
-     * token is valid); `fresh` signs in again, for an explicit retry.
-     */
-    suspend fun checkLogin(fresh: Boolean = false): Allowance {
-        if (fresh) synchronized(this) { session = null }
-        return session(required = true)!!.allowance
-    }
+    /** Whether the computer has a key for it. */
+    val ready: Boolean get() = via() != null
 
     /** Unranked results; the caller ranks them with kinema-core. Empty is a valid answer. */
-    suspend fun search(query: SubtitleQuery, useLogin: Boolean = true): List<Subtitle> {
-        val s = if (useLogin) session(required = false) else null
-        val url = base(s).newBuilder()
-            .addPathSegment("subtitles")
-            .encodedQuery(canonicalQuery(query))
-            .build()
-        val body = send(Request.Builder().url(url), Endpoint.Search, s)
+    suspend fun search(query: SubtitleQuery): List<Subtitle> {
+        val body = send("subtitles") { url -> Request.Builder().url(url.newBuilder().encodedQuery(canonicalQuery(query)).build()) }
         // A full page of results is a lot to read on the main thread, where the player asks from.
         return withContext(Dispatchers.Default) { parseResults(parse(body)) }
     }
 
     /** Spends one download from the allowance and fetches the file. */
     suspend fun download(fileId: ULong): SubtitleFile {
-        val s = session(required = false)
-        val request = Request.Builder()
-            .url(base(s).newBuilder().addPathSegment("download").build())
-            .post(buildJsonObject { put("file_id", fileId.toLong()) }.toString().toRequestBody(JSON))
-        val reply = parse(send(request, Endpoint.Download, s))
+        val reply = parse(send("download") { url ->
+            Request.Builder().url(url).post(buildJsonObject { put("file_id", fileId.toLong()) }.toString().toRequestBody(JSON))
+        })
         val link = validLink(reply["link"].str())
         val fileName = reply["file_name"].text()?.takeIf { it.length <= 512 }
         val remaining = reply["remaining"].long()?.toInt()
-        // The link host receives no key or token.
+        // Straight from the file host, which receives no key or token.
         val bytes = Http.executeBytes(
             Request.Builder().url(link).header("User-Agent", userAgent).build(),
             NAME,
@@ -122,70 +84,23 @@ class OpenSubtitles(
         return SubtitleFile(bytes.body, fileName, remaining)
     }
 
-    private fun base(s: Session?): HttpUrl = if (s?.vip == true) vipBase else apiBase
-
-    private suspend fun session(required: Boolean): Session? {
-        val credentials = login()
-        if (credentials == null) {
-            if (required) throw ProviderException.Service(NAME, "add a username and password first.")
-            return null
-        }
-        val fingerprint = credentials.hashCode()
-        session?.takeIf { it.forLogin == fingerprint }?.let { return it }
-        if (rejectedLogin == fingerprint) throw ProviderException.Service(NAME, "the username or password was not accepted.")
-        gate.withLock {
-            val wait = lastLogin + 1_000 - System.currentTimeMillis()
-            if (wait > 0) delay(wait)
-            lastLogin = System.currentTimeMillis()
-        }
-        val body = buildJsonObject {
-            put("username", credentials.first)
-            put("password", credentials.second)
-        }.toString().toRequestBody(JSON)
-        val reply = try {
-            parse(send(Request.Builder().url(apiBase.newBuilder().addPathSegment("login").build()).post(body), Endpoint.Login, null))
-        } catch (e: LoginRejected) {
-            rejectedLogin = fingerprint
-            throw ProviderException.Service(NAME, "the username or password was not accepted.")
-        }
-        val token = reply["token"].text()?.takeIf { t -> t.all { it in '!'..'~' } } ?: throw ProviderException.Malformed(NAME)
-        val host = reply["base_url"].text()?.let { allowedApiHost(it) ?: throw ProviderException.Malformed(NAME) } ?: API_HOST
-        val user = reply["user"]
-        val allowance = Allowance(user["remaining_downloads"].long()?.toInt(), user["allowed_downloads"].long()?.toInt())
-        return Session(token, host == VIP_HOST, fingerprint, allowance).also { session = it }
-    }
-
-    private class LoginRejected : Exception()
-
-    private enum class Endpoint { Login, Search, Download }
-
-    private suspend fun send(builder: Request.Builder, endpoint: Endpoint, s: Session?): String {
-        val key = apiKey()?.trim()?.takeIf { it.isNotEmpty() }
-            ?: throw ProviderException.Service(NAME, "add your API key in Settings first.")
-        // Printable ASCII only: OkHttp refuses other header characters with a message that quotes the value.
-        if (!key.all { it in '!'..'~' }) throw ProviderException.CredentialRejected(NAME)
+    private suspend fun send(path: String, build: (HttpUrl) -> Request.Builder): String {
+        val via = via() ?: throw ProviderException.Computer("OpenSubtitles has no key yet. Add one on your computer's admin page.")
         gate.withLock {
             val wait = lastRequest + spacingMs - System.currentTimeMillis()
             if (wait > 0) delay(wait)
             lastRequest = System.currentTimeMillis()
         }
-        builder
-            .header("Api-Key", key)
+        val request = build(via.base.newBuilder().addPathSegment(path).build())
+            .header("Authorization", "Bearer ${via.token}")
             .header("User-Agent", userAgent)
             .header("Accept", "application/json")
-        if (s != null) builder.header("Authorization", "Bearer ${s.token}")
-        val reply = Http.execute(builder.build(), NAME)
+            .build()
+        val reply = Http.execute(request, NAME, using = using)
         if (reply.code in 200..299) return reply.body
-        throw when {
-            reply.code == 401 && endpoint == Endpoint.Login -> LoginRejected()
-            reply.code == 401 && endpoint == Endpoint.Download && s == null ->
-                ProviderException.Service(NAME, "sign in (Settings › Subtitles) to download subtitles.")
-            reply.code == 401 && s != null -> {
-                session = null
-                ProviderException.Service(NAME, "the session expired. Try again.")
-            }
+        throw Http.fromComputer(reply) ?: when {
             reply.code == 401 || reply.code == 403 -> ProviderException.CredentialRejected(NAME)
-            reply.code == 406 && endpoint == Endpoint.Download -> {
+            reply.code == 406 && path == "download" -> {
                 val reset = runCatching { json.parseToJsonElement(reply.body)["reset_time_utc"].text() }.getOrNull()
                 ProviderException.Service(NAME, "today's download allowance is used up" + (reset?.let { ". It resets at $it UTC." } ?: "."))
             }
@@ -206,19 +121,11 @@ class OpenSubtitles(
 
     companion object {
         const val NAME = "OpenSubtitles"
-        const val API_HOST = "api.opensubtitles.com"
-        const val VIP_HOST = "vip-api.opensubtitles.com"
         const val LINK_HOST = "www.opensubtitles.com"
         const val MAX_SUBTITLE_BYTES = 64L * 1024 * 1024
         private const val MAX_ITEMS = 500
         private const val MAX_FILES_PER_ITEM = 32
         private val JSON = "application/json".toMediaType()
-
-        /** Accepts `host`, `https://host` or `https://host/`, only for the two API hosts. */
-        fun allowedApiHost(raw: String): String? {
-            val host = raw.trim().removePrefix("https://").trimEnd('/')
-            return host.takeIf { it == API_HOST || it == VIP_HOST }
-        }
 
         /**
          * Parameters sorted by name, lowercase, defaults left out and languages

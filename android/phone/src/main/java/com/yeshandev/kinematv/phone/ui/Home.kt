@@ -62,10 +62,10 @@ import kotlinx.coroutines.coroutineScope
 fun HomeScreen(app: PhoneApp, open: (TitleRef) -> Unit, play: (TitleRef) -> Unit, openCategory: (Category, Kind?) -> Unit, listState: LazyListState) {
     val library by app.library.state.collectAsState()
     val prefs by app.settings.state.collectAsState()
-    val tmdbRefused by app.catalog.tmdbRefused.collectAsState()
-    val trending = remember(prefs.providers, tmdbRefused) { app.catalog.listingSource(Listing.Trending) != null }
-    val topRated = remember(prefs.providers, tmdbRefused) { app.catalog.listingSource(Listing.TopRated) != null }
-    val extras = remember(prefs.providers, tmdbRefused) { app.catalog.extrasActive }
+    val tmdbState by app.catalog.tmdbState.collectAsState()
+    val trending = remember(prefs.providers, tmdbState) { app.catalog.listingSource(Listing.Trending) != null }
+    val topRated = remember(prefs.providers, tmdbState) { app.catalog.listingSource(Listing.TopRated) != null }
+    val extras = remember(prefs.providers, tmdbState) { app.catalog.extrasActive }
     val categories = remember(prefs.providers) { app.catalog.categories() }
     val continuing = remember(library) { app.library.continueWatching(library).isNotEmpty() }
     val watched = remember(library.history) { library.historyTitles() }

@@ -16,9 +16,9 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import okhttp3.FormBody
 import okhttp3.HttpUrl
-import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MultipartBody
+import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody
 
@@ -61,26 +61,22 @@ private fun mediaUrl(value: String?, service: String): String {
     return value
 }
 
-private abstract class BearerClient(private val token: () -> String?, protected val base: HttpUrl) : DebridClient {
-    /**
-     * [tokenParam] also puts the token in that query parameter, for a service
-     * that asks for it there. Such a URL is never logged or kept.
-     */
-    protected suspend fun send(path: String, body: RequestBody? = null, tokenParam: String? = null): String {
-        val reply = exchange(path, body, tokenParam)
+/** [base] leads to the service through the paired computer, which swaps [token], the app's pass, for the account's key. */
+private abstract class BearerClient(private val token: () -> String?, protected val base: HttpUrl, private val using: OkHttpClient) : DebridClient {
+    protected suspend fun send(path: String, body: RequestBody? = null): String {
+        val reply = exchange(path, body)
         if (reply.code in 200..299) return reply.body
         throw failure(reply.code, reply.body)
     }
 
     /** One request, whatever the reply's status. */
-    protected suspend fun exchange(path: String, body: RequestBody? = null, tokenParam: String? = null): Http.Reply {
+    protected suspend fun exchange(path: String, body: RequestBody? = null): Http.Reply {
         // Printable ASCII only: OkHttp refuses other header characters with a message that may quote the value.
         val t = token()?.trim()?.takeIf { it.isNotEmpty() && it.all { c -> c in '!'..'~' } }
             ?: throw ProviderException.CredentialRejected(name)
         val url = base.newBuilder()
             .addPathSegments(path.substringBefore('?'))
             .encodedQuery(path.substringAfter('?', "").ifEmpty { null })
-            .apply { if (tokenParam != null) addQueryParameter(tokenParam, t) }
             .build()
         val request = Request.Builder()
             .url(url)
@@ -88,7 +84,7 @@ private abstract class BearerClient(private val token: () -> String?, protected 
             .header("Accept", "application/json")
             .apply { if (body != null) post(body) }
             .build()
-        return Http.execute(request, name)
+        return Http.execute(request, name, using = using).also { reply -> Http.fromComputer(reply)?.let { throw it } }
     }
 
     /** The error for a reply outside 2xx. */
@@ -102,10 +98,10 @@ private abstract class BearerClient(private val token: () -> String?, protected 
         try { json.parseToJsonElement(body) } catch (e: Exception) { throw ProviderException.Malformed(name) }
 }
 
-class RealDebrid(token: () -> String?, base: HttpUrl = "https://api.real-debrid.com/rest/1.0/".toHttpUrl()) :
-    DebridClient by RealDebridImpl(token, base)
+class RealDebrid(token: () -> String?, base: HttpUrl, using: OkHttpClient = Http.client) :
+    DebridClient by RealDebridImpl(token, base, using)
 
-private class RealDebridImpl(token: () -> String?, base: HttpUrl) : BearerClient(token, base) {
+private class RealDebridImpl(token: () -> String?, base: HttpUrl, using: OkHttpClient) : BearerClient(token, base, using) {
     override val name = "Real-Debrid"
 
     override suspend fun check() {
@@ -187,10 +183,10 @@ private class RealDebridImpl(token: () -> String?, base: HttpUrl) : BearerClient
     }
 }
 
-class AllDebrid(token: () -> String?, base: HttpUrl = "https://api.alldebrid.com/".toHttpUrl()) :
-    DebridClient by AllDebridImpl(token, base)
+class AllDebrid(token: () -> String?, base: HttpUrl, using: OkHttpClient = Http.client) :
+    DebridClient by AllDebridImpl(token, base, using)
 
-private class AllDebridImpl(token: () -> String?, base: HttpUrl) : BearerClient(token, base) {
+private class AllDebridImpl(token: () -> String?, base: HttpUrl, using: OkHttpClient) : BearerClient(token, base, using) {
     override val name = "AllDebrid"
 
     private fun envelope(body: String): JsonElement {
@@ -302,15 +298,15 @@ private class AllDebridImpl(token: () -> String?, base: HttpUrl) : BearerClient(
     }
 }
 
-class TorBox(token: () -> String?, base: HttpUrl = "https://api.torbox.app/v1/api/".toHttpUrl()) :
-    DebridClient by TorBoxImpl(token, base)
+class TorBox(token: () -> String?, base: HttpUrl, using: OkHttpClient = Http.client) :
+    DebridClient by TorBoxImpl(token, base, using)
 
 /**
  * TorBox (api.torbox.app/v1/api). Every reply is an envelope:
  * `{"success", "error": CODE, "detail", "data"}`. A torrent's files are listed
  * once it is on TorBox's servers, so preparing waits for that.
  */
-private class TorBoxImpl(token: () -> String?, base: HttpUrl) : BearerClient(token, base) {
+private class TorBoxImpl(token: () -> String?, base: HttpUrl, using: OkHttpClient) : BearerClient(token, base, using) {
     override val name = "TorBox"
 
     /** The service's error code when it is a plain code, else null. */
@@ -426,7 +422,7 @@ private class TorBoxImpl(token: () -> String?, base: HttpUrl) : BearerClient(tok
         // Same ID, path and size as when it was prepared, or it is gone.
         if (files(info)?.contains(file) != true) throw ProviderException.FileNotFound(name)
         // The service asks for the key as a query parameter here, not only in the header.
-        val link = data(send("torrents/requestdl?torrent_id=${prepared.jobId}&file_id=${file.id}", tokenParam = "token"))
+        val link = data(send("torrents/requestdl?torrent_id=${prepared.jobId}&file_id=${file.id}"))
         return mediaUrl(link.text(), name)
     }
 

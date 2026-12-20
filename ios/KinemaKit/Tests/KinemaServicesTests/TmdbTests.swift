@@ -41,19 +41,6 @@ private struct Pair: Hashable {
         #expect(url.query("vote_count.gte") == "500")
     }
 
-    @Test func eitherKindOfTmdbKeyWorks() async throws {
-        let key = "0123456789abcdef0123456789abcdef"
-        server.reply(#"{"success":true}"#)
-        try await Tmdb(token: { key }, base: server.url()).check()
-        let short = server.takeRequest()
-        #expect(short.query("api_key") == key && short.headers["Authorization"] == nil)
-
-        server.reply(#"{"success":true}"#)
-        try await Tmdb(token: { "long.read.token" }, base: server.url()).check()
-        let long = server.takeRequest()
-        #expect(long.query("api_key") == nil && long.headers["Authorization"] == "Bearer long.read.token")
-    }
-
     @Test func tmdbNewestNeverListsTitlesNotOutYetAndShowsUseFirstAirDates() async throws {
         let tmdb = Tmdb(token: { "token" }, base: server.url())
         server.reply(#"{"total_pages":1,"results":[]}"#)
@@ -133,18 +120,21 @@ private struct Pair: Hashable {
         #expect(anime.query("with_genres") == "16")
     }
 
-    @Test func aTokenTmdbTurnsDownLeavesItsRowsOutUntilTheTokenChanges() async throws {
-        let current = Locked("0123456789abcdef0123456789abcdef")
-        let tmdb = Tmdb(token: { current.current }, base: server.url())
+    @Test func aKeyTmdbTurnsDownLeavesItsRowsOutUntilTheComputerIsAskedAgain() async throws {
+        let has = Locked(true)
+        let base = server.url()
+        let tmdb = Tmdb(via: { has.current ? Via(base: base, token: "pass") : nil })
         #expect(tmdb.active && tmdb.offers(.trending))
         server.reply(401, #"{"success":false,"status_code":7}"#)
-        await #expect(throws: ProviderException.credentialRejected(service: "TMDB")) { try await tmdb.check() }
+        await #expect(throws: ProviderException.credentialRejected(service: "TMDB")) { try await tmdb.popular(kind: .movie, page: 1) }
         #expect(!tmdb.active && !tmdb.offers(.trending))
-        current.withLock { $0 = "eyJ.new.token" }
+        tmdb.retry()
         #expect(tmdb.active)
-        server.reply(#"{"success":true}"#)
-        try await tmdb.check()
-        #expect(tmdb.active)
+        // The computer's own words come through.
+        server.reply(502, #"{"error":"This computer couldn't reach TMDB.","from":"den"}"#)
+        await #expect(throws: ProviderException.computer("This computer couldn't reach TMDB.")) { try await tmdb.popular(kind: .movie, page: 1) }
+        has.withLock { $0 = false }
+        #expect(!tmdb.active)
     }
 
     @Test func whatItCanListDependsOnTheGenreAndTheToken() {
@@ -290,8 +280,8 @@ private struct Pair: Hashable {
 
     @Test func theTokenTravelsAsABearerHeader() async throws {
         let tmdb = Tmdb(token: { "abc" }, base: server.url())
-        server.reply(#"{"success":true}"#)
-        try await tmdb.check()
+        server.reply(#"{"results":[]}"#)
+        _ = try await tmdb.popular(kind: .movie, page: 1)
         let r = server.takeRequest()
         #expect(r.headers["Authorization"] == "Bearer abc")
         #expect(r.query("language") == "en-US")

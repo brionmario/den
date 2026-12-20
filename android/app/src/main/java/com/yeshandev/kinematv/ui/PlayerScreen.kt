@@ -107,7 +107,6 @@ import com.yeshandev.kinematv.R
 import com.yeshandev.kinematv.data.ADDED_SUBTITLE
 import com.yeshandev.kinematv.data.Http
 import com.yeshandev.kinematv.data.PlayerTrack
-import com.yeshandev.kinematv.data.Secret
 import com.yeshandev.kinematv.data.SubtitleSize
 import com.yeshandev.kinematv.data.SubtitleStyle
 import com.yeshandev.kinematv.data.playerTracks
@@ -211,7 +210,7 @@ fun PlayerScreen(
     var interaction by remember { mutableIntStateOf(0) }
     var subtitles by remember { mutableStateOf<SubtitleView?>(null) }
     val prefs by app.settings.state.collectAsState()
-    val hasSources = remember { request.folder == null || (target.title.imdbId != null && app.secrets.has(app.settings.state.value.debrid.secret)) }
+    val hasSources = remember { request.folder == null || (target.title.imdbId != null && app.playback.debridReady()) }
     val scope = rememberCoroutineScope()
     // Audio and subtitle tracks the player can play, refreshed whenever they change.
     var tracks by remember { mutableStateOf<List<PlayerTrack>>(emptyList()) }
@@ -474,8 +473,8 @@ fun PlayerScreen(
         search = SubtitleSearch.Searching
         scope.launch {
             search = try {
-                if (!app.secrets.has(Secret.OpenSubtitlesKey)) {
-                    SubtitleSearch.Failed("Add your OpenSubtitles API key in Settings › Subtitles and audio to search for subtitles.", settings = true)
+                if (!app.openSubtitles.ready) {
+                    SubtitleSearch.Failed("Add an OpenSubtitles key on your computer's admin page to search for subtitles.", settings = true)
                 } else {
                     val languages = app.settings.state.value.subtitleLanguages
                     val at = target.title.imdbId?.let {

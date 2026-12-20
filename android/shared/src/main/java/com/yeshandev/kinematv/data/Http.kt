@@ -18,13 +18,15 @@ import kotlin.coroutines.resumeWithException
 /** Why a provider call failed. Messages are safe to show: no URLs, tokens or bodies. */
 sealed class ProviderException(message: String) : Exception(message) {
     class Network : ProviderException("Couldn't reach the service. Check the connection and try again.")
-    class CredentialRejected(service: String) : ProviderException("$service rejected the API token. Update it in Settings.")
+    class CredentialRejected(service: String) : ProviderException("$service refused its key. Replace it on your computer's admin page.")
     class RateLimited(service: String) : ProviderException("$service is busy. Try again in a minute.")
     open class Service(service: String, detail: String) : ProviderException("$service: $detail")
     /** The service answered that it has no such thing (404). */
     class NotFound(service: String) : Service(service, "not found")
     class Malformed(service: String) : ProviderException("$service sent a response Filora can't read.")
     class TooLarge(service: String) : ProviderException("$service sent too much data.")
+    /** What the paired computer says it couldn't do, such as reach a service or find its key. */
+    class Computer(message: String) : ProviderException(message)
     /** The prepared job can't serve this file (any more); prepare again. */
     class FileNotFound(service: String) : ProviderException("$service no longer has this file. Try again.")
 }
@@ -169,6 +171,13 @@ object Http {
             }
         }
 
+    /** The paired computer's own error, when [reply] is that and not the service's. */
+    fun fromComputer(reply: Reply): ProviderException? {
+        if (reply.code != 409 && reply.code != 502) return null
+        val body = runCatching { json.parseToJsonElement(reply.body) }.getOrNull()
+        return if (body["from"].text() == "den") body["error"].text()?.let { ProviderException.Computer(it.take(300)) } else null
+    }
+
     suspend fun getJson(
         request: Request,
         service: String,
@@ -176,6 +185,7 @@ object Http {
         using: OkHttpClient = client,
     ): JsonElement {
         val reply = execute(request, service, maxBytes, using)
+        fromComputer(reply)?.let { throw it }
         when (reply.code) {
             in 200..299 -> {}
             401, 403 -> throw ProviderException.CredentialRejected(service)

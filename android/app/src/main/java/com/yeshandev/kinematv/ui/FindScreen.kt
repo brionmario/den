@@ -123,7 +123,7 @@ fun FindScreen(app: KinemaApp, start: Filters, firstKind: Kind?, open: (TitleRef
         Box(Modifier.onFocusChanged { inGrid = it.hasFocus }) {
             if (sort == null) {
                 val why = filters.genre?.takeIf { it !in genres }?.let { "There is no ${it.label} genre for $noun here." }
-                    ?: "These filters need TMDB. Add a TMDB key in Settings."
+                    ?: "These filters need TMDB. Add a TMDB key on your computer's admin page."
                 Message("Nothing to show", why, "Clear filters", { change(Filters()) }, takeFocus = !settled)
             } else {
                 key(kind, filtersKey, sort) {
@@ -171,8 +171,8 @@ internal fun FilterBar(
     onPick: (Facet) -> Unit = {},
 ) {
     val prefs by app.settings.state.collectAsState()
-    val tmdbRefused by app.catalog.tmdbRefused.collectAsState()
-    val full = remember(prefs.providers, tmdbRefused) { app.catalog.filtersActive }
+    val tmdbState by app.catalog.tmdbState.collectAsState()
+    val full = remember(prefs.providers, tmdbState) { app.catalog.filtersActive }
     val genres = remember(kind, prefs.providers) { app.catalog.genres(kind) }
     var panel by remember { mutableStateOf<Facet?>(null) }
     // Coming down into the row lands on the chip used last, else Genre, not whichever sits below.

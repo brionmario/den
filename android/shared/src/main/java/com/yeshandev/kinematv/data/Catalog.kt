@@ -13,6 +13,7 @@ import com.yeshandev.kinematv.model.Release
 import com.yeshandev.kinematv.model.Sort
 import com.yeshandev.kinematv.model.TitleDetail
 import com.yeshandev.kinematv.model.TitleRef
+import com.yeshandev.kinematv.providers.KeyState
 import com.yeshandev.kinematv.providers.Cinemeta
 import com.yeshandev.kinematv.providers.MetadataSource
 import com.yeshandev.kinematv.providers.Tmdb
@@ -39,15 +40,14 @@ import java.util.concurrent.ConcurrentHashMap
  */
 class Catalog(
     private val settings: Settings,
-    private val secrets: SecretStore,
     /** The viewer's own folder: its titles have pages too, and it can stand in for the catalog. */
     private val folder: FolderLibrary,
 ) {
-    /** Only the folder is shown: asked for in Settings, while one is connected. */
+    /** Only the folder is shown: asked for on the computer, while one is connected. */
     val folderOnly: Boolean get() = settings.state.value.folderOnly && folder.connected
 
     private val cinemeta = Cinemeta()
-    private val tmdb = Tmdb({ secrets.get(Secret.Tmdb) })
+    private val tmdb = Tmdb({ folder.via(FolderLibrary.TMDB) })
     /**
      * What is kept of titles, and the providers it was read from. Each cache holds the last
      * titles opened or rested on: a poster that keeps focus loads its whole title, episodes
@@ -59,6 +59,9 @@ class Catalog(
         val casts = BoundedCache<String, List<CastMember>>(TITLES_KEPT)
         val similars = BoundedCache<String, List<TitleRef>>(TITLES_KEPT)
     }
+
+    /** The computer was asked again: a key TMDB had refused may have been replaced there. */
+    fun retryTmdb() = tmdb.retry()
 
     @Volatile private var kept = Kept(emptyList())
 
@@ -259,7 +262,7 @@ class Catalog(
 
     /** A page with only the folder's episodes when nothing else could play. */
     private fun shaped(d: TitleDetail): TitleDetail =
-        if (folderOnly || (folder.title(d.ref.id) != null && !secrets.has(settings.state.value.debrid.secret))) folder.narrowed(d) else d
+        if (folderOnly || (folder.title(d.ref.id) != null && folder.debrid == null)) folder.narrowed(d) else d
 
     /** The page of a title from the folder alone, when the catalog has none to give. */
     private fun own(ref: TitleRef): TitleDetail = folder.detail(ref) ?: throw PlaybackException("It isn't in your folder any more.")
@@ -405,14 +408,11 @@ class Catalog(
         return merged
     }
 
-    suspend fun checkTmdb() = tmdb.check()
-
     /** Whether cast and More like this can be shown: they come from TMDB. */
     val extrasActive: Boolean get() = tmdb.active && !folderOnly
 
-    /** Changes when TMDB turns a token down; screens that ask what TMDB offers read it to update. */
-    val tmdbRefused: StateFlow<String?> get() = tmdb.refused
-
+    /** Changes as the computer gets, loses or replaces its TMDB key; screens that ask what TMDB offers read it to update. */
+    val tmdbState: StateFlow<KeyState> get() = tmdb.state
 
     /** The main cast, loaded the first time it is asked for and kept for recent titles. */
     suspend fun cast(ref: TitleRef): List<CastMember> = if (FolderLibrary.isUnmatched(ref)) emptyList() else casts[ref.id] ?: tmdb.cast(ref).also { casts[ref.id] = it }

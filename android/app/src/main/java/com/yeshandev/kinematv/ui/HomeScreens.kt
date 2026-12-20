@@ -111,12 +111,12 @@ fun HomeScreen(
     val continuing = remember(library) { app.library.continueWatching(library) }
     val saved = remember(library) { library.titles.map { it.title } }
     val prefs by app.settings.state.collectAsState()
-    val tmdbRefused by app.catalog.tmdbRefused.collectAsState()
+    val tmdbState by app.catalog.tmdbState.collectAsState()
     // Trending and Top rated need a provider that has them (TMDB). Without one they are left
     // out of the list, not drawn empty: an empty row would stop Down from reaching the rows below.
-    val trending = remember(prefs.providers, tmdbRefused) { app.catalog.listingSource(Listing.Trending) != null }
-    val topRated = remember(prefs.providers, tmdbRefused) { app.catalog.listingSource(Listing.TopRated) != null }
-    val extras = remember(prefs.providers, tmdbRefused) { app.catalog.extrasActive }
+    val trending = remember(prefs.providers, tmdbState) { app.catalog.listingSource(Listing.Trending) != null }
+    val topRated = remember(prefs.providers, tmdbState) { app.catalog.listingSource(Listing.TopRated) != null }
+    val extras = remember(prefs.providers, tmdbState) { app.catalog.extrasActive }
     val categories = remember(prefs.providers) { app.catalog.categories() }
     // Rows from what was watched: titles like the last one, and the genres watched most.
     val watched = remember(library.history) { library.historyTitles() }
@@ -292,17 +292,17 @@ fun BrowseScreen(app: KinemaApp, kind: Kind, open: (TitleRef) -> Unit, listState
     }
     val genres = remember(kind) { Genre.rows(kind) }
     val prefs by app.settings.state.collectAsState()
-    val tmdbRefused by app.catalog.tmdbRefused.collectAsState()
+    val tmdbState by app.catalog.tmdbState.collectAsState()
     val library by app.library.state.collectAsState()
-    val trending = remember(prefs.providers, tmdbRefused) { app.catalog.listingSource(Listing.Trending) != null }
-    val topRated = remember(prefs.providers, tmdbRefused) { app.catalog.listingSource(Listing.TopRated) != null }
+    val trending = remember(prefs.providers, tmdbState) { app.catalog.listingSource(Listing.Trending) != null }
+    val topRated = remember(prefs.providers, tmdbState) { app.catalog.listingSource(Listing.TopRated) != null }
     // Genre rows leave out what the Popular row already shows, so rows don't repeat.
     var popularIds by remember(kind) { mutableStateOf(app.catalog.cachedRow(kind)?.map { it.id }?.toSet().orEmpty()) }
 
     var filtersKey by rememberSaveable { mutableStateOf(Filters().key) }
     val filters = Filters.parse(filtersKey) ?: Filters()
     var chosenSort by rememberSaveable { mutableStateOf<Sort?>(null) }
-    val sorts = remember(kind, filters, prefs.providers, tmdbRefused) { app.catalog.findSorts(kind, filters) }
+    val sorts = remember(kind, filters, prefs.providers, tmdbState) { app.catalog.findSorts(kind, filters) }
     val sort = chosenSort?.takeIf { it in sorts } ?: sorts.firstOrNull()
     val filtering = !filters.isEmpty || chosenSort != null
     var openedId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -357,7 +357,7 @@ fun BrowseScreen(app: KinemaApp, kind: Kind, open: (TitleRef) -> Unit, listState
         Box(Modifier.weight(1f).onFocusChanged { inGrid = it.hasFocus }) {
             if (sort == null) {
                 val why = filters.genre?.takeIf { it !in app.catalog.genres(kind) }?.let { "There is no ${it.label} genre for $noun here." }
-                    ?: "These filters need TMDB. Add a TMDB key in Settings."
+                    ?: "These filters need TMDB. Add a TMDB key on your computer's admin page."
                 Message("Nothing to show", why, "Clear filters", ::clear, takeFocus = false)
             } else {
                 key(kind, filtersKey, sort) {
@@ -397,9 +397,9 @@ private fun CatalogShelf(
 ) {
     val prefs by app.settings.state.collectAsState()
     val library by app.library.state.collectAsState()
-    val tmdbRefused by app.catalog.tmdbRefused.collectAsState()
+    val tmdbState by app.catalog.tmdbState.collectAsState()
     // A list no active provider offers is left out, not filled with something else.
-    val source = remember(prefs.providers, tmdbRefused, listing) { listing?.let { app.catalog.listingSource(it) } }
+    val source = remember(prefs.providers, tmdbState, listing) { listing?.let { app.catalog.listingSource(it) } }
     if (listing != null && source == null) return
     var items by remember(prefs.providers, source) {
         mutableStateOf(if (listing != null) app.catalog.cachedListing(kind, listing) else app.catalog.cachedRow(kind, genre))

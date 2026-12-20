@@ -30,17 +30,18 @@ enum class PlayMode(val label: String, val help: String, val maxResolution: Stri
     /** Play starts a source by itself, without showing the list first. */
     val startsAlone: Boolean get() = this != List
 }
-/** A debrid service, the key it plays with, what the service calls that key, and where the user gets it. */
-enum class DebridService(val label: String, val secret: Secret, val noun: String, val help: String) {
-    RealDebrid("Real-Debrid", Secret.RealDebrid, "token", "Your token is at real-debrid.com/apitoken. Easiest from your phone: Settings › From your phone."),
-    AllDebrid("AllDebrid", Secret.AllDebrid, "key", "Create a key at alldebrid.com/apikeys. Easiest from your phone: Settings › From your phone."),
-    TorBox("TorBox", Secret.TorBox, "key", "Your API key is on torbox.app/settings. Easiest from your phone: Settings › From your phone."),
+/** A debrid service, and what the computer calls it. */
+enum class DebridService(val label: String, val id: String) {
+    RealDebrid("Real-Debrid", "real_debrid"),
+    AllDebrid("AllDebrid", "all_debrid"),
+    TorBox("TorBox", "torbox"),
 }
 
 data class Prefs(
     /** Ordered; the first active one is primary, the rest enrich. */
     val providers: List<MetadataProvider> = listOf(MetadataProvider.Cinemeta, MetadataProvider.Tmdb),
     val indexer: Indexer = Indexer.Torrentio,
+    /** The account the computer holds a key for; kept from it, not chosen here. */
     val debrid: DebridService = DebridService.RealDebrid,
     /** Open sources in an external player app instead of the built-in one. */
     val externalPlayer: Boolean = false,
@@ -58,7 +59,7 @@ data class Prefs(
     val audioLanguage: String? = null,
     val subtitleStyle: SubtitleStyle = SubtitleStyle.Shadow,
     val subtitleSize: SubtitleSize = SubtitleSize.Medium,
-    /** Show only what is in the viewer's own folder, while one is connected. */
+    /** Show only what is in the viewer's own folder, while one is connected. Set for every device on the computer. */
     val folderOnly: Boolean = false,
 )
 
@@ -92,7 +93,15 @@ class Settings(context: Context) {
         )
     }
 
-    /** One change at a time: the phone page saves from its own thread. */
+    /** Takes over what the computer decides for every device. True when the debrid account is another one. */
+    fun follow(server: ServerSettings): Boolean {
+        val now = _state.value
+        val debrid = server.service ?: now.debrid
+        if (now.folderOnly != server.folderOnly || now.debrid != debrid) update { it.copy(folderOnly = server.folderOnly, debrid = debrid) }
+        return now.debrid != debrid
+    }
+
+    /** One change at a time: the folder's settings arrive on their own thread. */
     @Synchronized
     fun update(transform: (Prefs) -> Prefs) {
         val next = transform(_state.value)

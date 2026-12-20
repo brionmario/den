@@ -3,33 +3,13 @@ import Foundation
 import Observation
 import Security
 
-/** API tokens the user enters. Kinema ships no keys of its own. */
+/** What the app keeps in the Keychain: only its pass to the paired computer, which holds every service key. */
 public enum Secret: String, CaseIterable, Sendable {
-    case tmdb = "tmdb"
-    case realDebrid = "real_debrid"
-    case allDebrid = "all_debrid"
-    case torBox = "torbox"
-    case openSubtitlesKey = "opensubtitles_key"
-    case openSubtitlesUser = "opensubtitles_user"
-    case openSubtitlesPassword = "opensubtitles_password"
     /** From pairing with the viewer's own folder server; never typed. */
     case folderToken = "folder_token"
 
     /** The name the value is stored under. */
     public var key: String { rawValue }
-
-    public var label: String {
-        switch self {
-        case .tmdb: return "TMDB API key or Read Access Token"
-        case .realDebrid: return "Real-Debrid API token"
-        case .allDebrid: return "AllDebrid API key"
-        case .torBox: return "TorBox API key"
-        case .openSubtitlesKey: return "OpenSubtitles API key"
-        case .openSubtitlesUser: return "OpenSubtitles username"
-        case .openSubtitlesPassword: return "OpenSubtitles password"
-        case .folderToken: return "Folder access"
-        }
-    }
 }
 
 /** Where secrets are kept: the Keychain in the app, memory in tests. */
@@ -129,6 +109,16 @@ public final class SecretStore: Observable, Sendable {
     /** Reads every secret once, so screens never wait on the Keychain. Call off the main thread. */
     public func warm() {
         for s in Secret.allCases { _ = get(s) }
+    }
+
+    /**
+     * Earlier versions kept service keys here. They belong on the computer's admin page now, so
+     * what is left on this device is deleted. Nothing is sent anywhere.
+     */
+    public func forgetServiceKeys() {
+        for key in ["tmdb", "real_debrid", "all_debrid", "torbox", "opensubtitles_key", "opensubtitles_user", "opensubtitles_password"] where backend.read(key) != nil {
+            backend.write(key, nil)
+        }
     }
 
     public func has(_ secret: Secret) -> Bool {

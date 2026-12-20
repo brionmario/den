@@ -10,17 +10,10 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-/** API tokens the user enters. Kinema-TV ships no keys of its own. */
-enum class Secret(val key: String, val label: String) {
-    Tmdb("tmdb", "TMDB API Read Access Token"),
-    RealDebrid("real_debrid", "Real-Debrid API token"),
-    AllDebrid("all_debrid", "AllDebrid API key"),
-    TorBox("torbox", "TorBox API key"),
-    OpenSubtitlesKey("opensubtitles_key", "OpenSubtitles API key"),
-    OpenSubtitlesUser("opensubtitles_user", "OpenSubtitles username"),
-    OpenSubtitlesPassword("opensubtitles_password", "OpenSubtitles password"),
+/** What the app keeps encrypted: only its pass to the paired computer, which holds every service key. */
+enum class Secret(val key: String) {
     /** From pairing with the viewer's own folder server; never typed. */
-    FolderToken("folder_token", "Folder access"),
+    FolderToken("folder_token"),
 }
 
 /**
@@ -72,6 +65,15 @@ class SecretStore(context: Context) {
     /** Reads every secret once, so screens never wait on the Keystore. Call off the main thread. */
     fun warm() = Secret.entries.forEach(::get)
 
+    /**
+     * Earlier versions kept service keys here. They belong on the computer's admin page now, so
+     * what is left on this device is deleted. Nothing is sent anywhere.
+     */
+    fun forgetServiceKeys() {
+        val old = prefs.all.keys.filter { it in OLD }
+        if (old.isNotEmpty()) prefs.edit().apply { old.forEach(::remove) }.apply()
+    }
+
     fun has(secret: Secret): Boolean = !get(secret).isNullOrBlank()
 
     @Synchronized
@@ -86,5 +88,9 @@ class SecretStore(context: Context) {
         cipher.init(Cipher.ENCRYPT_MODE, key())
         val sealed = cipher.iv + cipher.doFinal(trimmed.toByteArray(Charsets.UTF_8))
         prefs.edit().putString(secret.key, Base64.encodeToString(sealed, Base64.NO_WRAP)).apply()
+    }
+
+    private companion object {
+        val OLD = setOf("tmdb", "real_debrid", "all_debrid", "torbox", "opensubtitles_key", "opensubtitles_user", "opensubtitles_password")
     }
 }

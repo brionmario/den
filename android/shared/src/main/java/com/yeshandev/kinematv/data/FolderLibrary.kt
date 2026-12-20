@@ -38,6 +38,8 @@ data class FolderState(
     val titles: List<FolderTitle> = emptyList(),
     /** The catalog's answer per name, so a title is looked up once. */
     val matches: Map<String, TitleRef> = emptyMap(),
+    /** What the computer said last; nothing until it answers. */
+    val settings: ServerSettings = ServerSettings(),
 )
 
 /** What the last look in the folder came to. */
@@ -64,6 +66,11 @@ class FolderLibrary(
     private val saveToken: (String?) -> Unit,
     /** Finds a paired server again when its address changed. */
     private val locate: suspend (id: String) -> Pair<String, Int>? = { null },
+    /** This device and app, as the admin page lists them. */
+    private val device: String = "",
+    private val app: String = "",
+    /** The computer's settings, each time they are read. */
+    private val onSettings: (ServerSettings) -> Unit = {},
 ) {
     private val file = dir?.let { File(it, "folder.json") }
     private val _state = MutableStateFlow(load())
@@ -93,8 +100,23 @@ class FolderLibrary(
 
     val connected: Boolean get() = state.value.address != null && !token().isNullOrBlank()
 
+    /** The way to [service] through the computer, or null when it has no key for it. */
+    fun via(service: String): Via? {
+        val s = state.value
+        val has = when (service) {
+            TMDB -> s.settings.keys.tmdb
+            OPEN_SUBTITLES -> s.settings.keys.opensubtitles
+            else -> s.settings.keys.debrid == service
+        }
+        val at = s.address?.takeIf { has } ?: return null
+        return token()?.takeIf { it.isNotBlank() }?.let { FolderServer.via(at, it, service) }
+    }
+
+    /** The debrid account the computer holds, if any: what isn't in the folder plays through it. */
+    val debrid: DebridService? get() = if (connected) state.value.settings.service else null
+
     suspend fun pair(host: String, port: Int, code: String) {
-        val (address, token) = FolderServer.pair(host, port, code)
+        val (address, token) = FolderServer.pair(host, port, code, device, app)
         saveToken(token)
         _status.value = FolderStatus.Idle
         update { s -> if (s.address?.id == address.id) s.copy(address = address) else FolderState(address, matches = s.matches) }
@@ -103,11 +125,9 @@ class FolderLibrary(
     fun disconnect() {
         saveToken(null)
         update { FolderState() }
+        onSettings(ServerSettings())
         _status.value = FolderStatus.Idle
     }
-
-    /** Asks again for names nobody knew, as after another catalog was added. */
-    fun retryMissed() = missed.clear()
 
     /** Reads the folder again and matches what is new with [match]; at most every half minute unless [now]. */
     suspend fun refresh(now: Boolean = false, match: suspend (FolderName) -> TitleRef?) {
@@ -146,8 +166,16 @@ class FolderLibrary(
             at = at.copy(host = host, port = port)
             FolderServer.files(at, token)
         }
-        val parsed = files.map { it to FolderName.parse(it.path) }
-        val known = state.value.matches
+        // Before any name is looked up: a key on the computer makes better matches.
+        (FolderServer.settings(at, token) ?: ServerSettings()).let { settings ->
+            // Another catalog may know the names that the last one didn't.
+            if (settings.keys.tmdb && !state.value.settings.keys.tmdb) missed.clear()
+            update { s -> if (s.address?.id != at.id) s else s.copy(address = at, settings = settings) }
+            if (connected) onSettings(settings)
+        }
+        val parsed = files.map { f -> f to named(f) }
+        // A title chosen on the computer goes by its own name, whatever the file is called.
+        val known = state.value.matches + parsed.filter { (f, _) -> f.matchName != null }.associate { (_, n) -> matchKey(n) to byId(n, n.imdbId!!) }
 
         // What is known shows at once; the rest takes its poster as the catalog answers.
         fun show(matches: Map<String, TitleRef>) {
@@ -168,9 +196,7 @@ class FolderLibrary(
     }
 
     private suspend fun find(key: String, name: FolderName, match: suspend (FolderName) -> TitleRef?): TitleRef? {
-        name.imdbId?.let { id ->
-            return TitleRef(id, name.kind, name.title, "https://images.metahub.space/poster/medium/$id/img", name.year?.toString())
-        }
+        name.imdbId?.let { return byId(name, it) }
         return try {
             match(name).also { if (it == null) missed.add(key) }
         } catch (e: CancellationException) {
@@ -215,10 +241,25 @@ class FolderLibrary(
 
     companion object {
         private const val HALF_MINUTE_NS = 30_000_000_000L
+        const val TMDB = "tmdb"
+        const val OPEN_SUBTITLES = "opensubtitles"
         private const val ID_PREFIX = "folder-"
 
         /** True for a title the catalog doesn't know. */
         fun isUnmatched(ref: TitleRef): Boolean = ref.id.startsWith(ID_PREFIX)
+
+        /** What a file is: the title chosen on the computer, else what its name says. */
+        private fun named(f: FolderFile): FolderName {
+            val name = FolderName.parse(f.path)
+            return when {
+                f.match == null -> name
+                f.matchName == null -> name.copy(imdbId = f.match)
+                else -> name.copy(imdbId = f.match, title = f.matchName, year = f.matchYear)
+            }
+        }
+
+        private fun byId(n: FolderName, id: String) =
+            TitleRef(id, n.kind, n.title, "https://images.metahub.space/poster/medium/$id/img", n.year?.toString())
 
         internal fun matchKey(n: FolderName): String = n.imdbId ?: "${n.kind}|${FolderName.key(n.title)}|${n.year ?: ""}"
 

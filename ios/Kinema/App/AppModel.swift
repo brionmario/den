@@ -3,6 +3,7 @@ import Foundation
 import KinemaCore
 import KinemaServices
 import Observation
+import UIKit
 
 /**
  * What the player needs. `url` is the debrid link: memory only, never logged,
@@ -64,11 +65,6 @@ enum AppTab: String, CaseIterable, Identifiable {
     }
 }
 
-/// What the last check of a saved key found.
-enum AccountCheck: Equatable {
-    case checking, ok, failed(String)
-}
-
 /// The app's single instances, and what screens hand each other. There is no DI framework.
 @MainActor
 @Observable
@@ -96,8 +92,6 @@ final class AppModel {
     /// Settings, shown as a sheet over every tab, and the pages open in it.
     var settingsOpen = false
     var settingsPath: [SettingsPage] = []
-    /// Each saved key's last check, so the Settings list and the key's own page agree. Nil: not checked yet.
-    var accountChecks: [Secret: AccountCheck] = [:]
     /// The video playing, shown full screen over everything.
     var playing: PlayRequest?
 
@@ -123,26 +117,27 @@ final class AppModel {
         let own = profiles.folder(profiles.state.currentId)
         Palette.current.colors = profiles.state.current.theme.colors
         library = Library(dir: own)
-        catalog = Catalog(settings: settings, secrets: secrets)
-        recentSearches = RecentSearches(dir: own)
-        folder = FolderLibrary(dir: support, secrets: secrets)
+        let folder = FolderLibrary(dir: support, secrets: secrets, device: UIDevice.current.name, app: "The Den")
         folder.setLocator { await FolderFinder.locate($0) }
-        playback = Playback(settings: settings, secrets: secrets)
+        self.folder = folder
+        catalog = Catalog(settings: settings, tmdb: { folder.via(FolderLibrary.tmdb) })
+        recentSearches = RecentSearches(dir: own)
+        playback = Playback(settings: settings, folder: folder)
         openSubtitles = OpenSubtitles(
-            apiKey: { secrets.get(.openSubtitlesKey) },
-            login: {
-                guard let user = secrets.get(.openSubtitlesUser), !user.isEmpty,
-                      let password = secrets.get(.openSubtitlesPassword), !password.isEmpty else { return nil }
-                return (user, password)
-            }
+            via: { folder.via(FolderLibrary.openSubtitles) }
         )
         do {
             engine = try AetherEngine()
         } catch {
             fatalError("The video engine could not start: \(error)")
         }
-        // The Keychain is slow to answer the first time; read the keys off the main thread.
-        Task.detached(priority: .utility) { secrets.warm() }
+        // The Keychain is slow to answer the first time; read it off the main thread.
+        Task.detached(priority: .utility) {
+            secrets.forgetServiceKeys()
+            secrets.warm()
+        }
+        hadTmdb = folder.state.settings.keys.tmdb
+        folder.setSettingsListener { [weak self] in await self?.follow($0) }
     }
 
     // MARK: Navigation
@@ -153,39 +148,26 @@ final class AppModel {
         settingsOpen = true
     }
 
-    /// Checks a saved key with its service and keeps what it found in `accountChecks`.
-    func checkAccount(_ secret: Secret) async {
-        guard let token = secrets.get(secret), secrets.has(secret) else {
-            accountChecks[secret] = nil
-            return
-        }
-        accountChecks[secret] = .checking
-        let found: AccountCheck?
-        do {
-            switch secret {
-            case .realDebrid: try await playback.check(.realDebrid)
-            case .allDebrid: try await playback.check(.allDebrid)
-            case .torBox: try await playback.check(.torBox)
-            case .tmdb: try await catalog.checkTmdb()
-            case .openSubtitlesKey: try await openSubtitles.checkKey()
-            case .openSubtitlesUser, .openSubtitlesPassword, .folderToken: break
-            }
-            found = .ok
-        } catch is CancellationError {
-            found = nil
-        } catch {
-            found = .failed(error.localizedDescription.isEmpty ? "The service didn't accept it." : error.localizedDescription)
-        }
-        // A key replaced while this one was checked gets its own check.
-        if secrets.get(secret) == token { accountChecks[secret] = found }
-    }
+    @ObservationIgnored private var hadTmdb = false
 
-    /// TMDB was added or removed. Added, it runs browse and search; Cinemeta fills in what it lacks.
-    func tmdbChanged() {
-        guard secrets.has(.tmdb) else { return }
-        settings.update { var p = $0; p.providers = [.tmdb] + p.providers.filter { $0 != .tmdb }; return p }
-        folder.retryMissed()
-        Task { await refreshFolder(now: true) }
+    /// Takes over what the computer decides for every device, and the keys it has.
+    private func follow(_ server: ServerSettings) {
+        let now = settings.state
+        let debrid = server.service ?? now.debrid
+        // TMDB was added: it runs browse and search, and Cinemeta fills in what it lacks.
+        let tmdbFirst = server.keys.tmdb && !hadTmdb
+        hadTmdb = server.keys.tmdb
+        if now.folderOnly != server.folderOnly || now.debrid != debrid || tmdbFirst {
+            settings.update {
+                var p = $0
+                p.folderOnly = server.folderOnly
+                p.debrid = debrid
+                if tmdbFirst { p.providers = [.tmdb] + p.providers.filter { $0 != .tmdb } }
+                return p
+            }
+        }
+        if now.debrid != debrid { playback.onCredentialChanged() }
+        catalog.retryTmdb()
     }
 
     /// The profile's colour theme, applied to the whole app at once.
@@ -228,13 +210,10 @@ final class AppModel {
     private(set) var folderStatus: FolderStatus = .idle
     @ObservationIgnored private var folderRead: Date?
 
-    /// Only the folder is shown: asked for in Settings, while one is connected.
+    /// Only the folder is shown: asked for on the computer, while one is connected.
     var folderOnly: Bool { settings.state.folderOnly && folder.connected }
 
-    var debridConnected: Bool {
-        _ = secrets.revision
-        return secrets.has(settings.state.debrid.secret)
-    }
+    var debridConnected: Bool { folder.debrid != nil }
 
     /// Reads the folder again, at most every half minute unless [now].
     func refreshFolder(now: Bool = false) async {

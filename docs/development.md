@@ -14,13 +14,13 @@ accepts.
 | `android/phone/.../ui` | The phone app: Material 3 touch screens, with its own `Palette` and `Spacing` in `Theme.kt`. `Palette` follows the profile's theme. |
 | `android/shared/.../data/Profiles.kt`, `AppTheme.kt` | Who is watching, and the themes. The phone app uses them, with the same names and colours as iOS; `PhoneApp.use` swaps the library. The TV app has neither yet. |
 | `android/shared/.../providers` | One class per service (catalogs, stream addons, debrid, IntroDB). |
-| `android/shared/.../data` | Catalog, playback resolver, library, settings, encrypted tokens, `Http`. |
+| `android/shared/.../data` | Catalog, playback resolver, library, settings, the pass to the computer, `Http`. |
 | `android/shared/.../model` | Plain rules in Kotlin, such as `SkipRule`. Unit tested. |
 | `android/shared/.../core` | Rules adapted from Kinema: file choice, ranking, episode order, track labels. No network. |
 | `ios/KinemaKit/.../AppTheme.swift` | The iPad and iPhone app's colour themes. Screens read them through `Palette` in `ios/Kinema/UI/Theme.swift`, never as fixed colours. |
-| `ios/KinemaKit/.../Profiles.swift` | Who is watching. Each profile has its own `Library`, `RecentSearches` and theme; `AppModel.use` swaps them. Keys, the folder and the other settings are shared by all. |
+| `ios/KinemaKit/.../Profiles.swift` | Who is watching. Each profile has its own `Library`, `RecentSearches` and theme; `AppModel.use` swaps them. The folder and the other settings are shared by all. |
 | `ios/Kinema/UI/Glass.swift` | `glass(_:)`: Liquid Glass on iOS 26, material before it. Use it for controls that float over pictures, not for rows of content. |
-| `server/` | The folder server: shares a folder of videos with the apps. One Python file, standard library only. |
+| `server/` | The folder server: shares folders of videos with the apps. Standard library only. `filora_server.py` has the library, pairing and files; `den_admin.py` the admin account, devices, service keys and `/admin/api`. |
 | `server/web/` | The Den in a browser, served at `/`. Plain files with no build step, written for iPadOS 15's Safari: no newer syntax. `names.js` has the rules of `FolderName.swift` and `FolderName.kt`; change the three together. |
 | `android/shared/.../data/Folder*.kt` | The folder on Android: finding the server, pairing, the library and what plays. Both apps use it. |
 | `site/` | The website (GitHub Pages): home, features, guide, roadmap. |
@@ -77,12 +77,21 @@ has no focus handling to keep.
 
 - The debrid stream link stays in memory: never logged, put in a route or
   written to disk.
-- Tokens are encrypted with an Android Keystore key and sent only to their
-  own service.
-- The folder server's token is in the Keychain (encrypted on Android) and goes
+- Service keys live only on the computer, in the server's settings file (mode
+  0600), and are added only on the admin page. No API returns one. An app calls
+  `/via/<service>/…` with its own pass; `Services.ask` swaps in the key, allows
+  only the calls listed in `den_admin.py`, and follows no redirect. A new call in
+  an app needs its line there. Never add a key field to an app.
+- `GET /api/settings` tells the apps which services have a key, never the key,
+  and whether only the folder is shown. The apps take both over as they are.
+- The admin page is closed until `admin`/`admin` is replaced: keys, folders and
+  devices answer 401 before that. Five wrong passwords close sign-in for a minute.
+- Each paired device has its own pass, kept by the server as a hash, so one can
+  be removed without the rest.
+- An app's pass to the computer is in the Keychain (encrypted on Android) and goes
   in a header, never in a link. A browser holds it in an `HttpOnly` cookie. The
   connection is plain HTTP: on Android `Http.folder` alone may use it, and only
-  for private addresses; every other client refuses anything but HTTPS. The server answers home-network addresses only, and only reads. A
+  for private addresses; every other client refuses anything but HTTPS. The server answers home-network addresses only, and never writes to a folder. A
   file's title is looked up in the viewer's catalog; nothing else about the
   folder leaves the network.
 - A new service gets only what it needs (IntroDB: IMDb ID, season, episode),

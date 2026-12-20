@@ -146,7 +146,7 @@ private fun Pages(app: PhoneApp) {
                         // The player takes the list's place; leaving it for other sources opens the list again.
                         nav.navigate(Routes.player(Handoff.play(request))) { popUpTo(Routes.SOURCES) { inclusive = true } }
                     },
-                    onSettings = { nav.navigate(Routes.settings("debrid")) },
+                    onSettings = { nav.navigate(Routes.settings("keys")) },
                     onBack = { nav.popBackStack() },
                     autoPlay = auto,
                     fromStart = fromStart,

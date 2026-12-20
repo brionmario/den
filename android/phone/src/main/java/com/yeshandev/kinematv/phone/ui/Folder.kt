@@ -129,7 +129,6 @@ internal fun FolderGroup(app: PhoneApp) {
 
 @Composable
 private fun FolderConnected(app: PhoneApp, address: FolderAddress, titles: List<FolderTitle>) {
-    val prefs by app.settings.state.collectAsState()
     val status by app.folder.status.collectAsState()
     var leaving by remember { mutableStateOf(false) }
     Section("Connected to ${address.name}") {
@@ -140,10 +139,12 @@ private fun FolderConnected(app: PhoneApp, address: FolderAddress, titles: List<
             OutlinedButton(onClick = { leaving = true }) { Text("Disconnect") }
         }
     }
-    SwitchRow("Show only my folder", "Home, Movies, Shows and Search show just what you have.", prefs.folderOnly) { on -> app.settings.update { it.copy(folderOnly = on) } }
     Section("Naming your videos") {
         Hint("Movies: Tears of Steel (2012).mp4\nShows: Show name/Season 1/Show name S01E02.mkv\nSubtitles: the video's name, then .en.srt")
         Hint("Your catalog gets the names, to find posters. The videos stay on your home network.")
+    }
+    Section("Managing it") {
+        Hint("Folders, keys, devices and showing only your folder are on ${address.name}'s admin page: http://${address.host}:${address.port}/admin")
     }
     if (leaving) {
         AlertDialog(

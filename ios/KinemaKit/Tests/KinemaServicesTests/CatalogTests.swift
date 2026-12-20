@@ -30,9 +30,7 @@ import Testing
             p.providers = [.tmdb]
             return p
         }
-        let secrets = SecretStore(backend: MemoryBackend())
-        secrets.set(.tmdb, "token")
-        return Catalog(settings: settings, secrets: secrets, tmdbBase: server.url())
+        return Catalog(settings: settings, tmdb: { [base = server.url()] in Via(base: base, token: "token") })
     }
 
     private func numbers(_ d: TitleDetail) -> [[Int]] { d.episodes.map { [$0.season, $0.episode] } }

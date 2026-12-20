@@ -26,11 +26,10 @@ public final class Catalog: Sendable {
     // session of browsing doesn't keep every title it passed over.
     private let details = BoundedCache<String, TitleDetail>(max: Catalog.TITLES_KEPT)
 
-    public init(settings: Settings, secrets: SecretStore, cinemeta: Cinemeta = Cinemeta(), tmdbBase: String? = nil) {
+    public init(settings: Settings, cinemeta: Cinemeta = Cinemeta(), tmdb via: @escaping @Sendable () -> Via?) {
         self.settings = settings
         self.cinemeta = cinemeta
-        let token: @Sendable () -> String? = { secrets.get(.tmdb) }
-        tmdb = tmdbBase.map { Tmdb(token: token, base: $0) } ?? Tmdb(token: token)
+        tmdb = Tmdb(via: via)
     }
 
     private func source(_ p: MetadataProvider) -> MetadataSource {
@@ -457,7 +456,8 @@ public final class Catalog: Sendable {
         return merged
     }
 
-    public func checkTmdb() async throws { try await tmdb.check() }
+    /** The computer was asked again: its TMDB key may be new, or replaced. */
+    public func retryTmdb() { tmdb.retry() }
 
     /** Whether cast and More like this can be shown: they come from TMDB. */
     public var extrasActive: Bool { tmdb.active }

@@ -39,6 +39,10 @@ public final class FolderLibrary: Observable, @unchecked Sendable {
         public var titles: [FolderTitle] = []
         /** The catalog's answer per name, so a title is looked up once. */
         var matches: [String: TitleRef] = [:]
+        /** What the computer said last; nil until it answers, and in a file from an earlier version. */
+        var server: ServerSettings?
+
+        public var settings: ServerSettings { server ?? ServerSettings() }
 
         public init() {}
     }
@@ -53,7 +57,15 @@ public final class FolderLibrary: Observable, @unchecked Sendable {
     /** Finds a paired server again when its address changed (Bonjour, in the app). */
     private let locate: Locked<(@Sendable (String) async -> (host: String, port: Int)?)?> = Locked(nil)
 
-    public init(dir: URL?, secrets: SecretStore) {
+    /** This device and app, as the admin page lists them. */
+    private let device: String
+    private let app: String
+    /** The computer's settings, each time they are read. */
+    private let onSettings: Locked<(@Sendable (ServerSettings) async -> Void)?> = Locked(nil)
+
+    public init(dir: URL?, secrets: SecretStore, device: String = "", app: String = "") {
+        self.device = device
+        self.app = app
         file = dir?.appendingPathComponent("folder.json")
         self.secrets = secrets
         storage = Locked(file.flatMap { try? Data(contentsOf: $0) }.flatMap { try? JSONDecoder().decode(State.self, from: $0) } ?? State())
@@ -70,6 +82,28 @@ public final class FolderLibrary: Observable, @unchecked Sendable {
         locate.withLock { $0 = find }
     }
 
+    public func setSettingsListener(_ told: @escaping @Sendable (ServerSettings) async -> Void) {
+        onSettings.withLock { $0 = told }
+    }
+
+    /** The way to [service] through the computer, or nil when it has no key for it. */
+    public func via(_ service: String) -> Via? {
+        let s = state
+        let has = switch service {
+        case Self.tmdb: s.settings.keys.tmdb
+        case Self.openSubtitles: s.settings.keys.opensubtitles
+        default: s.settings.keys.debrid == service
+        }
+        guard has, let at = s.address, let token = secrets.get(.folderToken) else { return nil }
+        return FolderServer.via(at, token: token, service)
+    }
+
+    public static let tmdb = "tmdb"
+    public static let openSubtitles = "opensubtitles"
+
+    /** The debrid account the computer holds, if any: what isn't in the folder plays through it. */
+    public var debrid: DebridService? { connected ? state.settings.service : nil }
+
     private func update(_ change: (inout State) -> Void) {
         let next = registrar.withMutation(of: self, keyPath: \.state) {
             storage.withLock { s -> State in change(&s); return s }
@@ -82,16 +116,13 @@ public final class FolderLibrary: Observable, @unchecked Sendable {
     // MARK: Connecting
 
     public func pair(host: String, port: Int, code: String) async throws {
-        let (address, token) = try await FolderServer.pair(host: host, port: port, code: code)
+        let (address, token) = try await FolderServer.pair(host: host, port: port, code: code, device: device, app: app)
         secrets.set(.folderToken, token)
         update { s in
             if s.address?.id != address.id { s.titles = [] }
             s.address = address
         }
     }
-
-    /** Asks again for names nobody knew, as after another catalog was added. */
-    public func retryMissed() { missed.withLock { $0 = [] } }
 
     public func disconnect() {
         secrets.set(.folderToken, nil)
@@ -124,8 +155,33 @@ public final class FolderLibrary: Observable, @unchecked Sendable {
             at.port = moved.port
             files = try await FolderServer.files(at, token: token)
         }
-        let parsed = files.map { ($0, FolderName.parse($0.path)) }
-        let known = storage.current.matches
+        // Before any name is looked up: a key on the computer makes better matches.
+        let settings = try await FolderServer.settings(at, token: token) ?? ServerSettings()
+        // Another catalog may know the names that the last one didn't.
+        if settings.keys.tmdb, !storage.current.settings.keys.tmdb { missed.withLock { $0 = [] } }
+        let moved = at
+        update { s in
+            guard s.address?.id == moved.id else { return }
+            s.address = moved
+            s.server = settings
+        }
+        if storage.current.address?.id == at.id { await onSettings.current?(settings) }
+        let parsed = files.map { f -> (FolderFile, FolderName) in
+            var name = FolderName.parse(f.path)
+            if let match = f.match {
+                name.imdbId = match
+                if let chosen = f.matchName {
+                    name.title = chosen
+                    name.year = f.matchYear
+                }
+            }
+            return (f, name)
+        }
+        var known = storage.current.matches
+        // A title chosen on the computer goes by its own name, whatever the file is called.
+        for (f, n) in parsed where f.matchName != nil {
+            if let id = n.imdbId { known[Self.matchKey(n)] = Self.byId(n, id) }
+        }
         var wanted: [String: FolderName] = [:]
         for (_, n) in parsed where known[Self.matchKey(n)] == nil && !missed.current.contains(Self.matchKey(n)) { wanted[Self.matchKey(n)] = n }
 
@@ -151,7 +207,7 @@ public final class FolderLibrary: Observable, @unchecked Sendable {
                 guard let (key, name) = queue.popLast() else { return }
                 group.addTask {
                     if let id = name.imdbId {
-                        return (key, TitleRef(id: id, kind: name.kind, name: name.title, poster: Artwork.poster(id), year: name.year.map(String.init)))
+                        return (key, Self.byId(name, id))
                     }
                     // Offline or an error: asked again next time.
                     let ref: TitleRef?
@@ -168,6 +224,10 @@ public final class FolderLibrary: Observable, @unchecked Sendable {
         }
         try Task.checkCancellation()
         show(found)
+    }
+
+    private static func byId(_ n: FolderName, _ id: String) -> TitleRef {
+        TitleRef(id: id, kind: n.kind, name: n.title, poster: Artwork.poster(id), year: n.year.map(String.init))
     }
 
     static func matchKey(_ n: FolderName) -> String {

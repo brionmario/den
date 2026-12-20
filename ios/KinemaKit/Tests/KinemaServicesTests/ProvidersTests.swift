@@ -252,7 +252,8 @@ private let H2 = String(repeating: "B", count: 40)
         #expect(link.query("torrent_id") == "9")
         #expect(link.query("file_id") == "1")
         // The key is sent as the service asks, encoded as a query value.
-        #expect(link.query("token") == "key+/1")
+        // The computer adds the key there; the app's own pass stays out of the address.
+        #expect(link.query("token") == nil)
     }
 
     @Test func aTorrentAlreadyInTheAccountIsReused() async throws {

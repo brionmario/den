@@ -76,7 +76,7 @@ import com.yeshandev.kinematv.data.Indexer
 import com.yeshandev.kinematv.data.MetadataProvider
 import com.yeshandev.kinematv.data.PlayMode
 import com.yeshandev.kinematv.data.ProviderException
-import com.yeshandev.kinematv.data.Secret
+import com.yeshandev.kinematv.data.FolderStatus
 import com.yeshandev.kinematv.data.SkipMode
 import com.yeshandev.kinematv.data.SubtitleSize
 import com.yeshandev.kinematv.data.SubtitleStyle
@@ -95,7 +95,7 @@ private const val SITE = "https://kinematv.yeshandev.com"
 /** The settings pages, each one job. */
 private enum class Group(val label: String, val icon: Int) {
     Folder("My folder", R.drawable.ic_folder),
-    Debrid("Debrid account", R.drawable.ic_key),
+    Keys("Accounts and keys", R.drawable.ic_key),
     Playback("Playback", R.drawable.ic_play),
     Subtitles("Subtitles and audio", R.drawable.ic_captions),
     Theme("Theme", R.drawable.ic_palette),
@@ -106,7 +106,7 @@ private enum class Group(val label: String, val icon: Int) {
 
 /**
  * Settings: a list of pages, as Android's own settings are; each opens on its own.
- * [startOn] opens one page at once by name, such as "debrid" when a title had no key
+ * [startOn] opens one page at once by name, such as "keys" when a title had no account
  * to play with; Back then leaves Settings.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -137,7 +137,7 @@ fun SettingsScreen(app: PhoneApp, onBack: () -> Unit, startOn: String? = null) {
                     Group.entries.forEach { g ->
                         val summary = when (g) {
                             Group.Folder -> folder.address?.name ?: "Play videos from your computer"
-                            Group.Debrid -> prefs.debrid.label + if (app.secrets.has(prefs.debrid.secret)) "" else " · no ${prefs.debrid.noun} yet"
+                            Group.Keys -> if (folder.address == null) "Kept on your computer" else "Kept on ${folder.address?.name}"
                             Group.Playback -> prefs.playMode.label
                             Group.Subtitles -> prefs.subtitleLanguages.joinToString(", ") { languageName(it) ?: it }
                             Group.Theme -> profiles.current.theme.label
@@ -149,7 +149,7 @@ fun SettingsScreen(app: PhoneApp, onBack: () -> Unit, startOn: String? = null) {
                     }
                 }
                 Group.Folder -> FolderGroup(app)
-                Group.Debrid -> DebridGroup(app)
+                Group.Keys -> KeysGroup(app)
                 Group.Playback -> PlaybackGroup(app)
                 Group.Subtitles -> SubtitlesGroup(app)
                 Group.Theme -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -255,64 +255,36 @@ internal fun SwitchRow(title: String, body: String, checked: Boolean, onChange: 
     }
 }
 
-/** The TV's key help ends with a pointer to its phone page; here the phone is the place. */
-private fun phoneHelp(help: String) = help.substringBefore(" Easiest from your phone")
+/** Every key is on the computer, added on its admin page: this only says what is there. */
+@Composable
+private fun KeysGroup(app: PhoneApp) {
+    val folder by app.folder.state.collectAsState()
+    val status by app.folder.status.collectAsState()
+    val keys = folder.settings.keys
+    val address = folder.address
+    if (address == null) {
+        Intro("Keys are kept on the computer that shares your folder, so you add each one once. Connect to it in My folder first.")
+        return
+    }
+    Intro("Keys are kept on ${address.name} and never on this phone. To add or change one, open http://${address.host}:${address.port}/admin in a browser.")
+    Column(Modifier.fillMaxWidth().background(Palette.surface, RoundedCornerShape(12.dp)).padding(vertical = 8.dp)) {
+        KeyRow(folder.settings.service?.label ?: "Debrid account", "Plays what isn't in your folder", folder.settings.service != null)
+        KeyRow("TMDB", "Cast, Trending, Top rated and better matches", keys.tmdb)
+        KeyRow("OpenSubtitles", "Subtitles for videos that have none beside them", keys.opensubtitles)
+    }
+    (status as? FolderStatus.Failed)?.let { Text(it.message, style = MaterialTheme.typography.bodyMedium, color = Palette.error) }
+    OutlinedButton(onClick = { app.refreshFolder(now = true) }, enabled = status != FolderStatus.Loading) { Text(if (status == FolderStatus.Loading) "Checking…" else "Check again") }
+    Hint("This product uses the TMDB API but is not endorsed or certified by TMDB.")
+}
 
 @Composable
-private fun DebridGroup(app: PhoneApp) {
-    val prefs by app.settings.state.collectAsState()
-    var pending by remember { mutableStateOf<DebridService?>(null) }
-    var revision by remember { mutableIntStateOf(0) }
-    val results = remember { mutableStateMapOf<Secret, Check?>() }
-    val hasKey = remember(revision) { DebridService.entries.associateWith { app.secrets.has(it.secret) } }
-    val shown = pending ?: prefs.debrid
-    val use = { s: DebridService -> app.settings.update { it.copy(debrid = s) } }
-    Intro("For online sources: what isn't in your folder. Sources play through the service you pick. Each keeps its own key.")
-    Section("Play through") {
-        Column(Modifier.fillMaxWidth().background(Palette.surface, RoundedCornerShape(12.dp))) {
-            DebridService.entries.forEach { s ->
-                val check = results[s.secret]
-                val status = when {
-                    !hasKey.getValue(s) -> "No ${s.noun} yet"
-                    check == Check.Ok -> "Connected"
-                    check == Check.Checking -> "Checking…"
-                    check is Check.Failed -> "Check failed"
-                    else -> "${s.noun.cap()} saved"
-                }
-                ChoiceRowCompact(s.label, if (s == prefs.debrid) "In use · $status" else status, s == prefs.debrid) {
-                    if (hasKey.getValue(s)) {
-                        pending = null
-                        use(s)
-                    } else {
-                        pending = s
-                    }
-                }
-            }
+private fun KeyRow(name: String, what: String, set: Boolean) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.weight(1f)) {
+            Text(name, style = MaterialTheme.typography.bodyLarge, color = Palette.text)
+            Text(what, style = MaterialTheme.typography.bodySmall, color = Palette.muted)
         }
-    }
-    Section(if (pending != null) "${shown.label} ${shown.noun} · not in use yet" else "${shown.label} ${shown.noun}") {
-        key(shown) {
-            AccountCard(
-                app,
-                shown.secret,
-                check = { app.playback.check(shown) },
-                help = phoneHelp(shown.help),
-                onChanged = {
-                    app.playback.onCredentialChanged()
-                    revision++
-                },
-                noun = shown.noun,
-                startEditing = pending == shown && !hasKey.getValue(shown),
-                onCancel = { if (pending == shown) pending = null },
-                onResult = { r ->
-                    results[shown.secret] = r
-                    if (r == Check.Ok && pending == shown) {
-                        use(shown)
-                        pending = null
-                    }
-                },
-            )
-        }
+        Text(if (set) "Added" else "Not added", style = MaterialTheme.typography.bodyMedium, color = if (set) Palette.ok else Palette.muted)
     }
 }
 
@@ -355,17 +327,6 @@ private fun CatalogGroup(app: PhoneApp) {
         Choice(MetadataProvider.entries, prefs.providers.first(), { "${it.label} first" }) { first ->
             app.settings.update { p -> p.copy(providers = listOf(first) + p.providers.filter { it != first }) }
         }
-    }
-    Section("TMDB account (optional)") {
-        AccountCard(
-            app,
-            Secret.Tmdb,
-            check = { app.catalog.checkTmdb() },
-            // Another catalog may know the folder's names that the last one didn't.
-            onChanged = { app.folder.retryMissed(); app.refreshFolder(now = true) },
-            help = "Copy the API Read Access Token from themoviedb.org/settings/api. " +
-                "This product uses the TMDB API but is not endorsed or certified by TMDB.",
-        )
     }
 }
 
@@ -433,20 +394,6 @@ private fun SubtitlesGroup(app: PhoneApp) {
         Choice(SubtitleStyle.entries, prefs.subtitleStyle, { it.label }) { style -> app.settings.update { it.copy(subtitleStyle = style) } }
         Choice(SubtitleSize.entries, prefs.subtitleSize, { it.label }) { size -> app.settings.update { it.copy(subtitleSize = size) } }
     }
-    Section("OpenSubtitles (optional)") {
-        var hasKey by remember { mutableStateOf(app.secrets.has(Secret.OpenSubtitlesKey)) }
-        AccountCard(
-            app,
-            Secret.OpenSubtitlesKey,
-            check = { app.openSubtitles.checkKey() },
-            onChanged = {
-                app.openSubtitles.reset()
-                hasKey = app.secrets.has(Secret.OpenSubtitlesKey)
-            },
-            help = "Finds subtitles from the player when a video has none in your language. Uses your own free API key, from API consumers in your opensubtitles.com profile.",
-        )
-        if (hasKey) LoginCard(app)
-    }
     picking?.let { p ->
         val exclude = if (p == Picking.Subtitle) codes else listOfNotNull(prefs.audioLanguage) + codes
         LanguageDialog(
@@ -487,94 +434,6 @@ private fun LanguageDialog(title: String, options: List<Pair<String, String>>, o
     )
 }
 
-private sealed interface Check {
-    data object Checking : Check
-    data object Ok : Check
-    data class Failed(val message: String) : Check
-}
-
-/**
- * One account key: connected, saved, failed or missing, with Add/Replace and Remove.
- * The key box appears only while adding one, and a saved key is never shown again.
- */
-@Composable
-private fun AccountCard(
-    app: PhoneApp,
-    secret: Secret,
-    check: suspend () -> Unit,
-    help: String,
-    onChanged: () -> Unit = {},
-    noun: String = "token",
-    startEditing: Boolean = false,
-    onCancel: () -> Unit = {},
-    onResult: (Check?) -> Unit = {},
-) {
-    var saved by remember(secret) { mutableStateOf(app.secrets.has(secret)) }
-    var result by remember(secret) { mutableStateOf<Check?>(null) }
-    var editing by remember(secret) { mutableStateOf(startEditing) }
-    var attempt by remember(secret) { mutableIntStateOf(0) }
-    LaunchedEffect(result) { onResult(result) }
-    LaunchedEffect(secret, saved, attempt) {
-        if (!saved) {
-            result = null
-            return@LaunchedEffect
-        }
-        result = Check.Checking
-        result = try {
-            check()
-            Check.Ok
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Check.Failed(e.message ?: "The service didn't accept it.")
-        }
-    }
-    val r = result
-    val (dot, title, detail) = when {
-        !saved -> Triple(Palette.muted, "Not connected", "No $noun on this phone yet.")
-        r == Check.Checking -> Triple(Palette.accent, "Checking…", "${noun.cap()} saved on this phone.")
-        r == Check.Ok -> Triple(Palette.ok, "Connected", "${noun.cap()} saved on this phone · checked just now")
-        r is Check.Failed -> Triple(Palette.error, "Check failed", r.message)
-        else -> Triple(Palette.accent, "${noun.cap()} saved", "Saved on this phone.")
-    }
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        StatusCard(dot, title, detail, if (editing) null else { {
-            run {
-                if (!saved) Button(onClick = { editing = true }) { Text("Add $noun") }
-                else OutlinedButton(onClick = { editing = true }) { Text("Replace $noun") }
-                if (r is Check.Failed) OutlinedButton(onClick = { attempt++ }) { Text("Check again") }
-                if (saved) {
-                    TextButton(
-                        onClick = {
-                            app.secrets.set(secret, null)
-                            onChanged()
-                            saved = false
-                        },
-                        colors = ButtonDefaults.textButtonColors(contentColor = Palette.error),
-                    ) { Text("Remove") }
-                }
-            }
-        } })
-        if (editing) {
-            TokenEntry(
-                label = secret.label,
-                noun = noun,
-                onSave = { token ->
-                    app.secrets.set(secret, token)
-                    onChanged()
-                    editing = false
-                    if (saved) attempt++ else saved = true
-                },
-                onCancel = {
-                    editing = false
-                    onCancel()
-                },
-            )
-        }
-        Hint(help)
-    }
-}
-
 /** A status dot, a title and a line, with the card's buttons below. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -591,124 +450,6 @@ private fun StatusCard(dot: Color, title: String, detail: String, buttons: (@Com
             }
         }
         if (buttons != null) FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.buttons), verticalArrangement = Arrangement.spacedBy(Spacing.buttons)) { buttons() }
-    }
-}
-
-/** A masked key box with Save and check, Show and Cancel. It takes focus when it opens. */
-@Composable
-private fun TokenEntry(label: String, noun: String, onSave: (String) -> Unit, onCancel: () -> Unit) {
-    var draft by remember { mutableStateOf("") }
-    var show by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
-    val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedTextField(
-            value = draft,
-            onValueChange = {
-                draft = it.trim().take(4096)
-                error = null
-            },
-            label = { Text(label) },
-            placeholder = { Text("Paste or type the $noun") },
-            singleLine = true,
-            isError = error != null,
-            supportingText = error?.let { e -> { Text(e) } },
-            visualTransformation = if (show) VisualTransformation.None else PasswordVisualTransformation(),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-            trailingIcon = { TextButton(onClick = { show = !show }) { Text(if (show) "Hide" else "Show") } },
-            modifier = Modifier.fillMaxWidth().focusRequester(focus),
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.buttons)) {
-            Button(onClick = { if (draft.isBlank()) error = "Type the $noun first." else onSave(draft) }) { Text("Save and check") }
-            TextButton(onClick = onCancel) { Text("Cancel") }
-        }
-    }
-}
-
-/** OpenSubtitles sign-in: optional, but downloads need it once the anonymous allowance runs out. */
-@Composable
-private fun LoginCard(app: PhoneApp) {
-    var saved by remember { mutableStateOf(app.secrets.has(Secret.OpenSubtitlesUser) && app.secrets.has(Secret.OpenSubtitlesPassword)) }
-    var result by remember { mutableStateOf<Check?>(null) }
-    var allowance by remember { mutableStateOf<String?>(null) }
-    var editing by remember { mutableStateOf(false) }
-    var attempt by remember { mutableIntStateOf(0) }
-    LaunchedEffect(saved, attempt) {
-        if (!saved) {
-            result = null
-            return@LaunchedEffect
-        }
-        result = Check.Checking
-        result = try {
-            val a = app.openSubtitles.checkLogin(fresh = attempt > 0)
-            allowance = when {
-                a.remaining != null && a.allowed != null -> "${a.remaining} of ${a.allowed} downloads left today."
-                a.remaining != null -> "${a.remaining} downloads left today."
-                else -> null
-            }
-            Check.Ok
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Check.Failed(e.message ?: "OpenSubtitles didn't accept it.")
-        }
-    }
-    val r = result
-    val (dot, title, detail) = when {
-        !saved -> Triple(Palette.muted, "Not signed in", "Optional. Signing in raises the daily download allowance.")
-        r == Check.Checking -> Triple(Palette.accent, "Signing in…", "Login saved on this phone.")
-        r == Check.Ok -> Triple(Palette.ok, "Signed in", allowance ?: "Login saved on this phone.")
-        r is Check.Failed -> Triple(Palette.error, "Sign-in failed", r.message)
-        else -> Triple(Palette.accent, "Login saved", "Saved on this phone.")
-    }
-    StatusCard(dot, title, detail, if (editing) null else { {
-        run {
-            OutlinedButton(onClick = { editing = true }) { Text(if (saved) "Change login" else "Sign in") }
-            if (r is Check.Failed) OutlinedButton(onClick = { attempt++ }) { Text("Try again") }
-            if (saved) {
-                TextButton(
-                    onClick = {
-                        app.secrets.set(Secret.OpenSubtitlesUser, null)
-                        app.secrets.set(Secret.OpenSubtitlesPassword, null)
-                        app.openSubtitles.reset()
-                        saved = false
-                    },
-                    colors = ButtonDefaults.textButtonColors(contentColor = Palette.error),
-                ) { Text("Sign out") }
-            }
-        }
-    } })
-    if (editing) {
-        var user by remember { mutableStateOf("") }
-        var password by remember { mutableStateOf("") }
-        var error by remember { mutableStateOf<String?>(null) }
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(user, { user = it.trim().take(256); error = null }, label = { Text("OpenSubtitles username") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(
-                password, { password = it.take(256); error = null },
-                label = { Text("OpenSubtitles password") },
-                singleLine = true,
-                visualTransformation = PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                modifier = Modifier.fillMaxWidth(),
-            )
-            error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Palette.error) }
-            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.buttons)) {
-                Button(onClick = {
-                    if (user.isBlank() || password.isBlank()) {
-                        error = "Type both the username and the password."
-                    } else {
-                        app.secrets.set(Secret.OpenSubtitlesUser, user)
-                        app.secrets.set(Secret.OpenSubtitlesPassword, password)
-                        app.openSubtitles.reset()
-                        editing = false
-                        if (saved) attempt++ else saved = true
-                    }
-                }) { Text("Sign in") }
-                TextButton(onClick = { editing = false }) { Text("Cancel") }
-            }
-        }
     }
 }
 
@@ -836,7 +577,7 @@ private fun UpdateSection(app: PhoneApp) {
                         Text("The Den ${c.release.version} is out", style = MaterialTheme.typography.titleSmall, color = Palette.text)
                         Hint(listOfNotNull("You have $current", c.release.size.takeIf { it > 0 }?.let { megabytes(it) }).joinToString(" · "))
                         c.release.notes.take(12).forEach { Text(it, style = MaterialTheme.typography.bodyMedium, color = Palette.text) }
-                        Hint("Your library, keys and settings stay.")
+                        Hint("Your library and settings stay.")
                         Spacer(Modifier.width(0.dp))
                         Button(onClick = { start(c.release) }) { Text("Install update") }
                     }
@@ -848,5 +589,3 @@ private fun UpdateSection(app: PhoneApp) {
 
 private fun megabytes(bytes: Long, unit: Boolean = true): String =
     String.format(Locale.US, "%.1f", bytes / 1_048_576.0) + if (unit) " MB" else ""
-
-private fun String.cap(): String = replaceFirstChar { it.uppercase() }

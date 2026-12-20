@@ -282,6 +282,10 @@ key, so About says so instead of offering release updates.
 
 ## Getting started
 
+> These steps are for Filora's own releases. In The Den, built from this
+> repository, keys are added once on the computer instead:
+> [The admin page](../README.md#the-admin-page).
+
 1. Open **Settings → From your phone** and scan the QR code. On the page it
    opens, paste your Real-Debrid, AllDebrid or TorBox key from
    [real-debrid.com/apitoken](https://real-debrid.com/apitoken),

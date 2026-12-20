@@ -167,7 +167,6 @@ private struct CodeEntry: View {
             do {
                 try await app.folder.pair(host: host, port: port, code: code)
                 // With no debrid account nothing else can play, so start with the folder alone.
-                if !app.debridConnected { app.settings.update { var p = $0; p.folderOnly = true; return p } }
                 dismiss()
                 await app.refreshFolder(now: true)
             } catch {
@@ -201,18 +200,19 @@ private struct FolderConnected: View {
                 if case .failed(let message) = app.folderStatus { Text(message).font(.footnote).foregroundStyle(Palette.muted) }
                 Button("Look for new videos") { Task { await app.refreshFolder(now: true) } }.disabled(app.folderStatus == .loading)
             } footer: {
-                Text("To share a different folder, run the server on your computer again with --choose.")
+                Text("To share a different folder, change it on the admin page.")
             }
             Section {
-                Toggle(isOn: settingsBinding(app, \.folderOnly)) {
-                    IconLabel("play.house") { TwoLines("Show only my folder", "Hides online titles from Home, Movies, Shows and Search.") }
-                }
-                .tint(Palette.mid)
+                if let admin = app.folder.state.address?.admin { Link(destination: admin) { Text("Open the admin page") } }
+            } header: {
+                SectionTitle("Managing it")
+            } footer: {
+                Text("Folders, keys, and whether only your folder is shown are set on your computer's admin page, for every device at once.")
             }
             Section {
                 Button("Disconnect", role: .destructive) { leaving = true }
             } footer: {
-                Text("Names like \"Film (2019).mkv\" and \"Show S01E02.mkv\" get their poster and details: the title is looked up in your catalog. A name that can't be matched for certain is shown as it is. To settle one, add its IMDb ID to the file name.")
+                Text("Names like \"Film (2019).mkv\" and \"Show S01E02.mkv\" get their poster and details: the title is looked up in your catalog. A name that can't be matched for certain is shown as it is. To settle one, choose its title on the admin page.")
             }
         }
         .settingsPage("My folder")

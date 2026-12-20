@@ -4,33 +4,34 @@ import KinemaCore
 import Observation
 
 /**
- * TMDB with the user's own API key or API Read Access Token. Without a token, or with one
+ * TMDB with the key on the paired computer. Without one, or with one
  * TMDB has turned down, it is inactive, so its rows, cast and filters are left
  * out rather than failing. "This product uses the TMDB API but is not endorsed or certified by TMDB."
  */
 public final class Tmdb: MetadataSource, Observable {
     public let name = "TMDB"
-    private let token: @Sendable () -> String?
-    private let base: String
-    /** The last token TMDB answered 401 or 403 to; a different token is tried again. */
-    private let refused = Locked<String?>(nil)
+    /** The way there through the paired computer, or nil when it has no key. */
+    private let via: @Sendable () -> Via?
+    /** TMDB answered 401 or 403 to the key; not asked again until [retry]. */
+    private let refused = Locked(false)
     private let registrar = ObservationRegistrar()
 
-    public init(token: @escaping @Sendable () -> String?, base: String = "https://api.themoviedb.org/3/") {
-        self.token = token
-        self.base = base.hasSuffix("/") ? base : base + "/"
+    public init(via: @escaping @Sendable () -> Via?) {
+        self.via = via
     }
 
     public var active: Bool {
         registrar.access(self, keyPath: \.active)
-        guard let t = token()?.trimmingCharacters(in: .whitespacesAndNewlines), !t.isEmpty else { return false }
-        return refused.current != t
+        return via() != nil && !refused.current
     }
 
-    private func refuse(_ t: String) {
-        guard refused.current != t else { return }
-        registrar.withMutation(of: self, keyPath: \.active) { refused.withLock { $0 = t } }
+    private func setRefused(_ value: Bool) {
+        guard refused.current != value else { return }
+        registrar.withMutation(of: self, keyPath: \.active) { refused.withLock { $0 = value } }
     }
+
+    /** The computer was asked again: a key TMDB had refused may have been replaced there. */
+    public func retry() { setRefused(false) }
 
     public var seasonsSeparately: Bool { true }
 
@@ -41,35 +42,16 @@ public final class Tmdb: MetadataSource, Observable {
     }
 
     private func call(_ path: String, _ query: [(String, String)]) async throws -> JSON {
-        guard let t = token()?.trimmingCharacters(in: .whitespacesAndNewlines), !t.isEmpty else {
-            throw ProviderException.credentialRejected(service: name)
-        }
-        guard isHeaderSafe(t) else {
-            refuse(t)
-            throw ProviderException.credentialRejected(service: name)
-        }
-        guard var c = URLComponents(string: base + path) else { throw ProviderException.malformed(service: name) }
+        guard let via = via(), isHeaderSafe(via.token) else { throw ProviderException.credentialRejected(service: name) }
+        guard var c = URLComponents(string: via.base + path) else { throw ProviderException.malformed(service: name) }
         c.queryItems = [URLQueryItem(name: "language", value: "en-US")] + query.map { URLQueryItem(name: $0.0, value: $0.1) }
-        // TMDB takes its short API key only in the address; the long token goes in a header.
-        let short = Self.isApiKey(t)
-        if short { c.queryItems?.append(URLQueryItem(name: "api_key", value: t)) }
         // URLComponents leaves `+` as is; a query value must not read as a space.
         c.percentEncodedQuery = c.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
-        let request = HttpRequest(url: c.url!, headers: short ? ["Accept": "application/json"] : ["Authorization": "Bearer \(t)", "Accept": "application/json"])
+        let request = HttpRequest(url: c.url!, headers: ["Authorization": "Bearer \(via.token)", "Accept": "application/json"])
         do {
             return try await Http.getJson(request, service: name, maxBytes: 2 * 1024 * 1024)
         } catch ProviderException.credentialRejected {
-            refuse(t)
-            throw ProviderException.credentialRejected(service: name)
-        }
-    }
-
-    /** TMDB's "API Key" is 32 hex digits; its "API Read Access Token" is far longer. */
-    static func isApiKey(_ s: String) -> Bool { s.utf8.count == 32 && s.allSatisfy(\.isHexDigit) }
-
-    /** Checks the token authenticates. */
-    public func check() async throws {
-        if try await call("authentication")["success"].bool() != true {
+            setRefused(true)
             throw ProviderException.credentialRejected(service: name)
         }
     }

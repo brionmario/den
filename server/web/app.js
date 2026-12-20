@@ -58,6 +58,10 @@
     var by = {}
     items.forEach(function (file) {
       var name = Names.parse(file.path)
+      if (file.match) { // Chosen on the admin page.
+        name.imdb = file.match
+        if (file.matchName) { name.title = file.matchName; name.year = file.matchYear || null }
+      }
       var id = name.imdb || [name.kind, Names.key(name.title), name.year || ''].join('|')
       var t = by[id] || (by[id] = { id: id, name: name, files: [], added: 0 })
       t.files.push({ file: file, season: name.season, episode: name.episode })
@@ -278,6 +282,13 @@
   }
 
   // ---- Pairing
+  /** What the admin page calls this browser. An iPad says it is a Mac, but has a touch screen. */
+  function device () {
+    var ua = navigator.userAgent
+    if (/iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)) return 'iPad'
+    var m = /iPhone|Android|Macintosh|Windows|CrOS|Linux/.exec(ua)
+    return m ? { Macintosh: 'Mac', CrOS: 'Chromebook', Android: 'Android device', Windows: 'Windows computer', Linux: 'Linux computer' }[m[0]] || m[0] : 'Browser'
+  }
   function pairing () {
     var problem = el('p', { class: 'error', role: 'alert' })
     var code = el('input', { inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: '7', 'aria-label': 'Six-digit code', placeholder: '000000' })
@@ -286,7 +297,7 @@
       e.preventDefault()
       button.disabled = true
       problem.textContent = ''
-      fetch('/api/pair', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: code.value, browser: true }) }).then(function (r) {
+      fetch('/api/pair', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: code.value, browser: true, name: device() }) }).then(function (r) {
         if (r.ok) return refresh()
         return r.json().then(function (b) { problem.textContent = b.error })
       }).catch(function () { problem.textContent = "The computer isn't answering." }).then(function () { button.disabled = false })

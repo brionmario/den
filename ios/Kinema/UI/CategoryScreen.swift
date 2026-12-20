@@ -65,7 +65,7 @@ private struct PersonPage: View {
                     .padding(.vertical, 12)
                 }
             } else {
-                Message("Nothing to show", body: "\(category.label) needs TMDB. Add a TMDB key in Settings.")
+                Message("Nothing to show", body: "\(category.label) needs TMDB. Add a TMDB key on your computer's admin page.")
             }
         }
         .navigationTitle(category.label)

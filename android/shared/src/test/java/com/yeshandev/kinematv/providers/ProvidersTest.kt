@@ -316,8 +316,8 @@ class TorBoxFlowTest {
         assertTrue(link.url.encodedPath.endsWith("/torrents/requestdl"))
         assertEquals("9", link.url.queryParameter("torrent_id"))
         assertEquals("1", link.url.queryParameter("file_id"))
-        // The key is sent as the service asks, encoded as a query value.
-        assertEquals("key+/1", link.url.queryParameter("token"))
+        // The computer adds the key there; the app's own pass stays out of the address.
+        assertNull(link.url.queryParameter("token"))
     }
 
     @Test

@@ -1,5 +1,6 @@
 package com.yeshandev.kinematv.providers
 
+import com.yeshandev.kinematv.data.Via
 import com.yeshandev.kinematv.model.Filters
 import com.yeshandev.kinematv.model.Genre
 import com.yeshandev.kinematv.model.Kind
@@ -32,7 +33,7 @@ class FindTest {
 
     @Test
     fun tmdbAsksDiscoverForEveryFilterAndGivesTheCountAndScores() = runBlocking {
-        val tmdb = Tmdb({ "token" }, server.url("/"))
+        val tmdb = Tmdb({ Via(server.url("/"), "token") })
         reply(
             """{"total_pages":3,"total_results":1240,"results":[
               {"id":1,"title":"One","release_date":"2014-05-01","vote_average":7.6,"vote_count":900},
@@ -59,7 +60,7 @@ class FindTest {
 
     @Test
     fun tmdbNewestNeverListsTitlesNotOutYetAndShowsUseFirstAirDates() = runBlocking {
-        val tmdb = Tmdb({ "token" }, server.url("/"))
+        val tmdb = Tmdb({ Via(server.url("/"), "token") })
         reply("""{"total_pages":1,"results":[]}""")
         tmdb.find(Kind.Series, Filters(years = Years.Before1980, origin = Origin.India), Sort.Newest, 1)
         val url = server.takeRequest().url
@@ -72,7 +73,7 @@ class FindTest {
 
     @Test
     fun aNarrowTopRatedListAsksForFewerVotesAndKeepsThatFloorForLaterPages() = runBlocking {
-        val tmdb = Tmdb({ "token" }, server.url("/"))
+        val tmdb = Tmdb({ Via(server.url("/"), "token") })
         val tamil = Filters(years = Years.Y2020s, origin = Origin.Tamil)
         reply("""{"total_pages":0,"total_results":0,"results":[]}""")
         reply("""{"total_pages":1,"total_results":4,"results":[]}""")
@@ -88,10 +89,10 @@ class FindTest {
 
     @Test
     fun tmdbCanFindOnlyWithAKeyAndAGenreItHas() {
-        val tmdb = Tmdb({ "token" }, server.url("/"))
+        val tmdb = Tmdb({ Via(server.url("/"), "token") })
         assertTrue(tmdb.canFind(Kind.Movie, Filters(genre = Genre.Thriller, rating = MinRating.Eight), Sort.Newest))
         assertFalse(tmdb.canFind(Kind.Series, Filters(genre = Genre.Thriller), Sort.Popular))
-        assertFalse(Tmdb({ null }, server.url("/")).canFind(Kind.Movie, Filters(), Sort.Popular))
+        assertFalse(Tmdb({ null }).canFind(Kind.Movie, Filters(), Sort.Popular))
     }
 
     @Test

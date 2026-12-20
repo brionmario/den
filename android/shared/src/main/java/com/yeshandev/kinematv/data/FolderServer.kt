@@ -68,9 +68,25 @@ data class FolderFile(
     /** Seconds since 1970. */
     val modified: Long,
     val subtitles: List<FolderSubtitle> = emptyList(),
+    /** The IMDb ID chosen for it on the admin page, over what its name says. */
+    val match: String? = null,
+    val matchName: String? = null,
+    val matchYear: Int? = null,
 ) {
     val name: String get() = path.substringAfterLast('/')
 }
+
+/** What the computer can do for the apps with the keys it holds, and what it decides for every device. */
+@Serializable
+data class ServerSettings(val keys: Keys = Keys(), val folderOnly: Boolean = true) {
+    @Serializable
+    data class Keys(val tmdb: Boolean = false, val debrid: String? = null, val opensubtitles: Boolean = false)
+
+    val service: DebridService? get() = DebridService.entries.firstOrNull { it.id == keys.debrid }
+}
+
+/** The way to a service through the paired computer, which adds the key. [token] is the app's pass to the computer. */
+class Via(val base: HttpUrl, val token: String)
 
 /** Talks to one folder server: its name, pairing, the list, and links to files. */
 object FolderServer {
@@ -84,10 +100,10 @@ object FolderServer {
     }
 
     /** Trades the code on the computer's screen for an access token. */
-    suspend fun pair(host: String, port: Int, code: String): Pair<FolderAddress, String> {
+    suspend fun pair(host: String, port: Int, code: String, device: String = "", app: String = ""): Pair<FolderAddress, String> {
         val base = FolderAddress.url(host, port) ?: throw ProviderException.Network()
         val request = Request.Builder().url(base.newBuilder().addPathSegments("api/pair").build())
-            .post(buildJsonObject { put("code", code) }.toString().toRequestBody(JSON_TYPE)).build()
+            .post(buildJsonObject { put("code", code); put("name", device); put("app", app) }.toString().toRequestBody(JSON_TYPE)).build()
         val reply = Http.execute(request, SERVICE, 64 * 1024, Http.folder)
         when (reply.code) {
             200 -> {}
@@ -118,6 +134,24 @@ object FolderServer {
 
     @Serializable
     private class Answer(val items: List<FolderFile>)
+
+    /** Null from a server that is too old to hold keys. */
+    suspend fun settings(at: FolderAddress, token: String): ServerSettings? {
+        val base = at.base ?: throw ProviderException.Network()
+        val request = Request.Builder().url(base.newBuilder().addPathSegments("api/settings").build())
+            .apply { headers(token).forEach { (k, v) -> header(k, v) } }.build()
+        val reply = Http.execute(request, SERVICE, 64 * 1024, Http.folder)
+        return when (reply.code) {
+            200 -> try { json.decodeFromString(ServerSettings.serializer(), reply.body) } catch (e: IllegalArgumentException) { throw ProviderException.Malformed(SERVICE) }
+            404 -> null
+            401 -> throw ProviderException.CredentialRejected(SERVICE)
+            else -> throw ProviderException.Service(SERVICE, "error ${reply.code}")
+        }
+    }
+
+    /** Where the computer passes calls to [service] on, with its key added. */
+    fun via(at: FolderAddress, token: String, service: String): Via? =
+        at.base?.newBuilder()?.addPathSegment("via")?.addPathSegment(service)?.addPathSegment("")?.build()?.let { Via(it, token) }
 
     suspend fun files(at: FolderAddress, token: String): List<FolderFile> {
         val base = at.base ?: throw ProviderException.Network()

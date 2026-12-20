@@ -746,8 +746,8 @@ final class PlayerModel {
         tasks["search"] = Task { [weak self] in
             guard let self else { return }
             let result: SubtitleSearchState
-            if !app.secrets.has(.openSubtitlesKey) {
-                result = .failed("Add your OpenSubtitles API key in Settings › Subtitles and audio to search for subtitles.", settings: true)
+            if !app.openSubtitles.ready {
+                result = .failed("Add an OpenSubtitles key on your computer's admin page to search for subtitles.", settings: true)
             } else {
                 do {
                     let languages = prefs.subtitleLanguages
