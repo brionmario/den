@@ -2,7 +2,6 @@ package com.yeshandev.kinematv.data
 
 import com.yeshandev.kinematv.core.languageName
 import com.yeshandev.kinematv.core.normalizeLanguages
-import com.yeshandev.kinematv.model.TitleRef
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.buildJsonObject
@@ -119,48 +118,6 @@ object FolderServer {
 
     @Serializable
     private class Answer(val items: List<FolderFile>)
-
-    @Serializable
-    data class RequestItem(
-        val id: String, val kind: String, val tmdb_id: Int, val title: String,
-        val year: Int? = null, val season: Int? = null, val episode: Int? = null,
-        val status: String, val created: Long, val updated: Long, val error: String? = null,
-    )
-    @Serializable
-    private class Requests(val items: List<RequestItem>)
-
-    /** Adds a TMDB title or episode to the paired server's shared request queue. */
-    suspend fun request(at: FolderAddress, token: String, ref: TitleRef, season: Int? = null, episode: Int? = null): RequestItem {
-        val tmdbId = Regex("^tmdb:(?:movie|tv):(\\d+)$").matchEntire(ref.id)?.groupValues?.get(1)?.toIntOrNull()
-            ?: throw PlaybackException("This title has no TMDB ID to send to the folder server.")
-        val year = ref.year?.take(4)?.toIntOrNull()
-        val payload = buildJsonObject {
-            put("kind", if (ref.kind == com.yeshandev.kinematv.model.Kind.Movie) "movie" else "series")
-            put("tmdb_id", tmdbId); put("title", ref.name)
-            year?.let { put("year", it) }
-            season?.let { put("season", it) }; episode?.let { put("episode", it) }
-        }
-        val base = at.base ?: throw ProviderException.Network()
-        val req = Request.Builder().url(base.newBuilder().addPathSegments("api/requests").build())
-            .apply { headers(token).forEach { (k, v) -> header(k, v) } }
-            .post(payload.toString().toRequestBody(JSON_TYPE)).build()
-        val reply = Http.execute(req, SERVICE, 64 * 1024, Http.folder)
-        if (reply.code == 401) throw ProviderException.CredentialRejected(SERVICE)
-        if (reply.code !in 200..201) throw ProviderException.Service(SERVICE, "request failed (${reply.code})")
-        return try { json.decodeFromString(RequestItem.serializer(), reply.body) }
-        catch (_: IllegalArgumentException) { throw ProviderException.Malformed(SERVICE) }
-    }
-
-    suspend fun requests(at: FolderAddress, token: String): List<RequestItem> {
-        val base = at.base ?: throw ProviderException.Network()
-        val req = Request.Builder().url(base.newBuilder().addPathSegments("api/requests").build())
-            .apply { headers(token).forEach { (k, v) -> header(k, v) } }.build()
-        val reply = Http.execute(req, SERVICE, 1024 * 1024, Http.folder)
-        if (reply.code == 401) throw ProviderException.CredentialRejected(SERVICE)
-        if (reply.code != 200) throw ProviderException.Service(SERVICE, "error ${reply.code}")
-        return try { json.decodeFromString(Requests.serializer(), reply.body).items }
-        catch (_: IllegalArgumentException) { throw ProviderException.Malformed(SERVICE) }
-    }
 
     suspend fun files(at: FolderAddress, token: String): List<FolderFile> {
         val base = at.base ?: throw ProviderException.Network()

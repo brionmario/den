@@ -184,20 +184,6 @@ class FolderLibrary(
 
     fun titles(kind: Kind? = null): List<TitleRef> = state.value.titles.map { it.ref }.filter { kind == null || it.kind == kind }
 
-    /** Submit a TMDB title/episode to the paired server's background request worker. */
-    suspend fun request(ref: TitleRef, season: Int? = null, episode: Int? = null): FolderServer.RequestItem {
-        val at = state.value.address ?: throw PlaybackException("Connect to a folder server first.")
-        val secret = token() ?: throw ProviderException.CredentialRejected(FolderServer.SERVICE)
-        return FolderServer.request(at, secret, ref, season, episode)
-    }
-
-    /** Current shared queue, including requests submitted by other devices. */
-    suspend fun requests(): List<FolderServer.RequestItem> {
-        val at = state.value.address ?: return emptyList()
-        val secret = token() ?: return emptyList()
-        return FolderServer.requests(at, secret)
-    }
-
     /** The file for a movie or episode: the largest, when there are several. */
     fun file(target: PlayTarget): FolderFile? =
         title(target.title.id)?.items?.firstOrNull { it.season == target.season && it.episode == target.episode }?.file
