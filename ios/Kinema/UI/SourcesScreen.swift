@@ -131,7 +131,7 @@ struct SourcesScreen: View {
         if !app.playback.debridReady() {
             Message(
                 "Add your \(prefs.debrid.label) token to play",
-                body: "Filora plays sources through your own debrid account. Add the token in Settings, then come back.",
+                body: "The Den plays sources through your own debrid account. Add the token in Settings, then come back.",
                 action: "Open Settings"
             ) { app.openSettings(.debrid) }
             .frame(maxHeight: .infinity)
@@ -190,7 +190,7 @@ struct SourcesScreen: View {
             }
             if let playError { Text(playError).foregroundStyle(Palette.error) }
             if let switched, switched.failedKeys.count > 1, preparing == nil, playError == nil {
-                Text("\(switched.failedKeys.count) sources wouldn't start on this iPad. They're marked below.").foregroundStyle(Palette.error)
+                Text("\(switched.failedKeys.count) sources wouldn't start on this device. They're marked below.").foregroundStyle(Palette.error)
             }
             // From the player: whichever source is picked starts where it left off.
             if switched != nil, preparing == nil,
@@ -215,7 +215,7 @@ struct SourcesScreen: View {
                 let inLibrary = app.library.state.titles.contains { $0.title.id == target.title.id }
                 Message(
                     "Only cinema copies so far",
-                    body: "Every source \(prefs.indexer.label) has for this \(kindWord) was recorded in a cinema, so Filora hides them. "
+                    body: "Every source \(prefs.indexer.label) has for this \(kindWord) was recorded in a cinema, so The Den hides them. "
                         + "A proper copy usually turns up once it is out to stream or on disc.",
                     action: inLibrary ? "In watchlist" : "Watchlist"
                 ) { app.library.toggle(target.title) }

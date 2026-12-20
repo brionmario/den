@@ -41,6 +41,19 @@ private struct Pair: Hashable {
         #expect(url.query("vote_count.gte") == "500")
     }
 
+    @Test func eitherKindOfTmdbKeyWorks() async throws {
+        let key = "0123456789abcdef0123456789abcdef"
+        server.reply(#"{"success":true}"#)
+        try await Tmdb(token: { key }, base: server.url()).check()
+        let short = server.takeRequest()
+        #expect(short.query("api_key") == key && short.headers["Authorization"] == nil)
+
+        server.reply(#"{"success":true}"#)
+        try await Tmdb(token: { "long.read.token" }, base: server.url()).check()
+        let long = server.takeRequest()
+        #expect(long.query("api_key") == nil && long.headers["Authorization"] == "Bearer long.read.token")
+    }
+
     @Test func tmdbNewestNeverListsTitlesNotOutYetAndShowsUseFirstAirDates() async throws {
         let tmdb = Tmdb(token: { "token" }, base: server.url())
         server.reply(#"{"total_pages":1,"results":[]}"#)

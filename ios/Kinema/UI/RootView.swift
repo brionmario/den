@@ -2,10 +2,11 @@ import KinemaCore
 import KinemaServices
 import SwiftUI
 
-/// Four tabs along the top and Search as the round button at their end, each with its own
-/// stack of pages; Settings as a sheet from the gear on each tab's first page; the player over everything.
+/// The tabs: along the bottom on iPhone; on iPad along the top, or as a sidebar from the button
+/// beside them. Each has its own stack of pages; Settings as a sheet from the gear on each tab's first page; the player over everything.
 struct RootView: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         @Bindable var app = app
@@ -15,6 +16,9 @@ struct RootView: View {
             }
             Tab(value: AppTab.search, role: .search) { stack(.search) }
         }
+        .tabViewStyle(.sidebarAdaptable)
+        .tint(.white)
+        .task(id: scenePhase) { if scenePhase == .active { await app.refreshFolder() } }
         .sheet(isPresented: $app.settingsOpen) {
             SettingsSheet()
                 .presentationSizing(.page)
@@ -34,9 +38,10 @@ struct RootView: View {
         }
     }
 
-    /// No debrid account, or its last check failed: Filora can't play yet, and the gear says so.
+    /// No folder and no debrid account, or its last check failed: Filora can't play yet, and the gear says so.
     private var needsSetup: Bool {
         let _ = app.secrets.revision
+        if app.folder.connected { return false }
         let secret = app.settings.state.debrid.secret
         if !app.secrets.has(secret) { return true }
         if case .failed = app.accountChecks[secret] { return true }
@@ -46,10 +51,10 @@ struct RootView: View {
     @ViewBuilder private func page(_ tab: AppTab) -> some View {
         switch tab {
         case .home: HomeScreen()
-        case .movies: BrowseScreen(kind: .movie)
-        case .shows: BrowseScreen(kind: .series)
+        case .movies: if app.folderOnly { FolderGrid(kind: .movie) } else { BrowseScreen(kind: .movie) }
+        case .shows: if app.folderOnly { FolderGrid(kind: .series) } else { BrowseScreen(kind: .series) }
         case .watchlist: LibraryScreen()
-        case .search: SearchScreen()
+        case .search: if app.folderOnly { FolderSearch() } else { SearchScreen() }
         }
     }
 
@@ -71,7 +76,7 @@ struct RootView: View {
 
 /// The gear on each tab's first page. The bar would put it in the screen's corner;
 /// it sits in from the edge instead, in line with the page's content. A violet dot on it
-/// says playing still needs a debrid account.
+/// says there is nothing to play from yet.
 private struct SettingsGear: ToolbarContent {
     let needsSetup: Bool
     let open: () -> Void
@@ -90,7 +95,7 @@ private struct SettingsGear: ToolbarContent {
 
     private var gear: some View {
         Button(action: open) { Image(systemName: "gearshape") }
-            .accessibilityLabel(needsSetup ? "Settings, debrid account not connected" : "Settings")
+            .accessibilityLabel(needsSetup ? "Settings, nothing to play from yet" : "Settings")
             .overlay(alignment: .topTrailing) {
                 if needsSetup {
                     Circle()

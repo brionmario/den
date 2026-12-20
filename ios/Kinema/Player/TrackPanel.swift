@@ -60,7 +60,7 @@ struct PlayerTrackPanel: View {
         VStack(alignment: .leading, spacing: 4) {
             header("Audio")
             if audio.isEmpty {
-                Text("No audio tracks this iPad can play.").font(.subheadline).foregroundStyle(Palette.muted).padding(.horizontal, 12)
+                Text("No audio tracks this device can play.").font(.subheadline).foregroundStyle(Palette.muted).padding(.horizontal, 12)
             }
             ForEach(audio, id: \.track.id) { row in
                 choice(row.label.primary, row.label.detail, selected: row.track.selected) { model.selectAudio(row.track.id) }

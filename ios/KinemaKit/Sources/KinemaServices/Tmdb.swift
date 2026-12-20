@@ -4,7 +4,7 @@ import KinemaCore
 import Observation
 
 /**
- * TMDB with the user's own API Read Access Token. Without a token, or with one
+ * TMDB with the user's own API key or API Read Access Token. Without a token, or with one
  * TMDB has turned down, it is inactive, so its rows, cast and filters are left
  * out rather than failing. "This product uses the TMDB API but is not endorsed or certified by TMDB."
  */
@@ -50,9 +50,12 @@ public final class Tmdb: MetadataSource, Observable {
         }
         guard var c = URLComponents(string: base + path) else { throw ProviderException.malformed(service: name) }
         c.queryItems = [URLQueryItem(name: "language", value: "en-US")] + query.map { URLQueryItem(name: $0.0, value: $0.1) }
+        // TMDB takes its short API key only in the address; the long token goes in a header.
+        let short = Self.isApiKey(t)
+        if short { c.queryItems?.append(URLQueryItem(name: "api_key", value: t)) }
         // URLComponents leaves `+` as is; a query value must not read as a space.
         c.percentEncodedQuery = c.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
-        let request = HttpRequest(url: c.url!, headers: ["Authorization": "Bearer \(t)", "Accept": "application/json"])
+        let request = HttpRequest(url: c.url!, headers: short ? ["Accept": "application/json"] : ["Authorization": "Bearer \(t)", "Accept": "application/json"])
         do {
             return try await Http.getJson(request, service: name, maxBytes: 2 * 1024 * 1024)
         } catch ProviderException.credentialRejected {
@@ -60,6 +63,9 @@ public final class Tmdb: MetadataSource, Observable {
             throw ProviderException.credentialRejected(service: name)
         }
     }
+
+    /** TMDB's "API Key" is 32 hex digits; its "API Read Access Token" is far longer. */
+    static func isApiKey(_ s: String) -> Bool { s.utf8.count == 32 && s.allSatisfy(\.isHexDigit) }
 
     /** Checks the token authenticates. */
     public func check() async throws {

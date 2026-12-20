@@ -69,6 +69,9 @@ final class PlayerModel {
     private(set) var stream: StreamCandidate
     /// The debrid link: memory only.
     @ObservationIgnored private var url: URL
+    /// The file in the viewer's folder, when it plays from there.
+    let folderFile: FolderFile?
+    @ObservationIgnored private let headers: [String: String]
     private(set) var fallbacks: [StreamCandidate]
     private(set) var failedKeys: Set<String>
     let fallbackTotal: Int
@@ -140,6 +143,8 @@ final class PlayerModel {
         target = request.target
         stream = request.stream
         url = request.url
+        folderFile = request.folder
+        headers = request.headers
         fallbacks = request.fallbacks
         failedKeys = request.failed
         fallbackTotal = request.triedBefore + request.fallbacks.count
@@ -204,6 +209,15 @@ final class PlayerModel {
         // PiP and AirPlay can't show Kinema's own subtitle overlay; the engine hands them WebVTT.
         options.prepareNativeSubtitles = true
         options.nativeSubtitlePreferredLanguages = prefs.subtitleLanguages
+        if let folderFile {
+            options.httpHeaders = headers
+            // Subtitle files beside the video; the engine sends them the same header.
+            options.externalSubtitles = folderFile.subtitles.filter { playerSubtitleExtensionOK($0.ext) }.compactMap { s in
+                app.folder.link(s.id, ext: s.ext).map {
+                    ExternalSubtitleTrack(url: $0.url, name: s.name, language: s.language, isForced: s.forced, isHearingImpaired: s.hearingImpaired, formatHint: s.ext)
+                }
+            }
+        }
         do {
             try await engine.load(url: link, startPosition: start > 0 ? start : nil, options: options)
             // A new source starts at 1× in the engine; the speed belongs to this session.
@@ -278,13 +292,20 @@ final class PlayerModel {
     }
 
     private func describe(_ kind: PlaybackErrorKind?, _ message: String) -> String {
+        if folderFile != nil {
+            switch kind {
+            case .sourceOpenFailed?, .sourceRefused?, .sourceFabricatesRanges?:
+                return "\(app.folder.state.address?.name ?? "Your computer") isn't answering. Check that the folder server is running and both are on the same network."
+            default: break
+            }
+        }
         switch kind {
         case .sourceOpenFailed?, .sourceRefused?, .sourceCertificateRejected?, .sourceFabricatesRanges?:
             return "The stream stopped responding. The link may have expired: go back and choose the source again."
         case .dolbyVisionRequiresHardware?, .hlsFormatUnsupported?:
-            return "This iPad can't play this file's video or audio. Try a different source."
+            return "This device can't play this file's video or audio." + (hasSources ? " Try a different source." : "")
         default:
-            return "Playback failed. Try a different source."
+            return "Playback failed." + (hasSources ? " Try a different source." : "")
         }
     }
 
@@ -361,6 +382,9 @@ final class PlayerModel {
         (stream.quality ?? app.playback.info(stream).resolution).map { $0 == "2160p" ? "4K" : $0 }
     }
 
+    /// Whether there is a list of other sources to go to: not for a folder file with no debrid account.
+    var hasSources: Bool { folderFile == nil || (app.debridConnected && !app.folderOnly && target.title.imdbId != nil) }
+
     /// A source in a few words for a note: quality, where it came from, audio.
     func sourceLabel(_ s: StreamCandidate) -> String {
         let info = app.playback.info(s)
@@ -407,6 +431,12 @@ final class PlayerModel {
         save()
         app.carriedTracks = (target.title.id, tracks)
         app.carriedSpeed = (target.title.id, speed)
+        if let request = app.folderRequest(n) {
+            leave { path in Self.dropPlayPages(&path) }
+            // Waits for this player to leave the screen.
+            app.play(request)
+            return
+        }
         leave { path in
             Self.dropPlayPages(&path)
             path.append(.sources(n, autoPlay: auto))
@@ -533,7 +563,10 @@ final class PlayerModel {
     // MARK: Title and next episode
 
     private func loadDetail() async {
-        guard let d = try? await app.catalog.around(target.title, season: target.season, episode: target.episode) else { return }
+        let known: TitleDetail? = FolderLibrary.isUnmatched(target.title)
+            ? app.folder.detail(target.title)
+            : try? await app.catalog.around(target.title, season: target.season, episode: target.episode)
+        guard let d = known.map(app.shaped) else { return }
         detail = d
         if let s = target.season, let e = target.episode, let after = d.episodeAfter(s, e) {
             next = PlayTarget(title: target.title, season: after.season, episode: after.episode)
@@ -659,7 +692,7 @@ final class PlayerModel {
     // MARK: Tracks
 
     private func tracksChanged() {
-        let list = playerTracks(engine, added: added)
+        let list = playerTracks(engine, added: added, elsewhere: folderFile == nil ? "OpenSubtitles" : "Your folder")
         tracks = list
         guard !list.isEmpty, let previous = restore else { return }
         restore = nil
@@ -720,7 +753,7 @@ final class PlayerModel {
                     let languages = prefs.subtitleLanguages
                     let at = target.title.imdbId.flatMap { id in try? subtitleTarget(Target(imdbId: id, season: target.season, episode: target.episode)) }
                     if !hashTried {
-                        hash = await playerStreamHash(url)
+                        hash = await playerStreamHash(url, headers: headers)
                         hashTried = true
                     }
                     let query = SubtitleQuery(

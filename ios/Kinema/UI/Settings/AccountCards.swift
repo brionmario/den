@@ -96,12 +96,12 @@ struct AccountCard: View {
 
     private var status: (Color, String, String) {
         let cap = noun.prefix(1).uppercased() + noun.dropFirst()
-        guard saved else { return (Palette.muted, "Not connected", "No \(noun) on this iPad yet.") }
+        guard saved else { return (Palette.muted, "Not connected", "No \(noun) on this device yet.") }
         switch app.accountChecks[secret] {
-        case .checking: return (Palette.accent, "Checking…", "\(cap) saved on this iPad.")
-        case .ok: return (Palette.ok, "Connected", "\(cap) saved on this iPad · checked just now")
+        case .checking: return (Palette.accent, "Checking…", "\(cap) saved on this device.")
+        case .ok: return (Palette.ok, "Connected", "\(cap) saved on this device · checked just now")
         case .failed(let message): return (Palette.error, "Check failed", message)
-        case nil: return (Palette.accent, "\(cap) saved", "Saved on this iPad.")
+        case nil: return (Palette.accent, "\(cap) saved", "Saved on this device.")
         }
     }
 
@@ -197,10 +197,10 @@ struct LoginCard: View {
     private var status: (Color, String, String) {
         guard saved else { return (Palette.muted, "Not signed in", "Optional. Signing in raises the daily download allowance.") }
         switch result {
-        case .checking: return (Palette.accent, "Signing in…", "Login saved on this iPad.")
-        case .ok: return (Palette.ok, "Signed in", allowance ?? "Login saved on this iPad.")
+        case .checking: return (Palette.accent, "Signing in…", "Login saved on this device.")
+        case .ok: return (Palette.ok, "Signed in", allowance ?? "Login saved on this device.")
         case .failed(let message): return (Palette.error, "Sign-in failed", message)
-        case nil: return (Palette.accent, "Login saved", "Saved on this iPad.")
+        case nil: return (Palette.accent, "Login saved", "Saved on this device.")
         }
     }
 

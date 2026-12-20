@@ -12,19 +12,22 @@ public enum Secret: String, CaseIterable, Sendable {
     case openSubtitlesKey = "opensubtitles_key"
     case openSubtitlesUser = "opensubtitles_user"
     case openSubtitlesPassword = "opensubtitles_password"
+    /** From pairing with the viewer's own folder server; never typed. */
+    case folderToken = "folder_token"
 
     /** The name the value is stored under. */
     public var key: String { rawValue }
 
     public var label: String {
         switch self {
-        case .tmdb: return "TMDB API Read Access Token"
+        case .tmdb: return "TMDB API key or Read Access Token"
         case .realDebrid: return "Real-Debrid API token"
         case .allDebrid: return "AllDebrid API key"
         case .torBox: return "TorBox API key"
         case .openSubtitlesKey: return "OpenSubtitles API key"
         case .openSubtitlesUser: return "OpenSubtitles username"
         case .openSubtitlesPassword: return "OpenSubtitles password"
+        case .folderToken: return "Folder access"
         }
     }
 }

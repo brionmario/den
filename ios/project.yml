@@ -23,6 +23,7 @@ targets:
     platform: iOS
     sources:
       - path: Kinema
+        excludes: [Info.plist]
     dependencies:
       - package: KinemaKit
         product: KinemaCore
@@ -34,11 +35,15 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.yeshandev.kinema
         PRODUCT_NAME: Kinema
-        TARGETED_DEVICE_FAMILY: "2"
+        TARGETED_DEVICE_FAMILY: "1,2"
         GENERATE_INFOPLIST_FILE: YES
-        INFOPLIST_KEY_CFBundleDisplayName: Filora
+        # Only the keys that have no INFOPLIST_KEY_ setting: finding and reaching a folder server.
+        INFOPLIST_FILE: Kinema/Info.plist
+        INFOPLIST_KEY_NSLocalNetworkUsageDescription: "The Den finds and plays the videos you share from your own computer."
+        INFOPLIST_KEY_CFBundleDisplayName: The Den
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
         INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents: YES
         INFOPLIST_KEY_UIBackgroundModes: audio
         INFOPLIST_KEY_UIUserInterfaceStyle: Dark

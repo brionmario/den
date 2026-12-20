@@ -94,7 +94,10 @@ final class MediaFixtureTest: XCTestCase {
     }
 
     func testSubtitleRejection() throws {
-        try Fixtures.check("subtitle_rejection") { j(subtitleRejection($0["extension"].strOrNull, $0["size"].ulong)) }
+        // The cases are shared with Android, where the app is called Filora. Only the name may differ.
+        try Fixtures.check("subtitle_rejection") {
+            j(subtitleRejection($0["extension"].strOrNull, $0["size"].ulong)?.replacingOccurrences(of: "The Den", with: "Filora"))
+        }
     }
 
     /// The recorder's xorshift64* bytes: the top byte of each step.

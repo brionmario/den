@@ -31,7 +31,9 @@ struct PlayerInfoPanel: View {
                         if let next = model.next {
                             action("forward.end.fill", "Next episode  ·  \(playerEpisodeLabel(next.season, next.episode) ?? next.title.name)") { model.goNext(next) }
                         }
-                        action("list.bullet.rectangle", "Other sources") { model.toSources() }
+                        if model.hasSources {
+                            action("list.bullet.rectangle", "Other sources") { model.toSources() }
+                        }
                         action("info.circle", target.title.kind == .series ? "Episodes and more" : "More about this film") { model.toTitle() }
                     }
                 }
@@ -180,6 +182,7 @@ struct PlayerSourceNote: View {
 /// After a movie, or the last episode there is, played to its end.
 struct PlayerFinishedScreen: View {
     let model: PlayerModel
+    @Environment(\.horizontalSizeClass) private var sizeClass
 
     var body: some View {
         let target = model.target
@@ -197,13 +200,14 @@ struct PlayerFinishedScreen: View {
                 }
                 .ignoresSafeArea()
             }
+            // On a narrow screen the poster goes, not the words.
             HStack(spacing: 32) {
-                ZStack {
+                if sizeClass != .compact { ZStack {
                     Palette.surfaceHigh
                     if let poster = target.title.poster, let url = URL(string: poster) { RemoteImage(url: url, points: 225) }
                 }
                 .frame(width: 150, height: 225)
-                .clipShape(RoundedRectangle(cornerRadius: 10))
+                .clipShape(RoundedRectangle(cornerRadius: 10)) }
                 VStack(alignment: .leading, spacing: 10) {
                     Text(episode.map { "Finished \($0)" } ?? "Finished").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ok)
                     Text(target.title.name).font(.largeTitle.weight(.bold)).foregroundStyle(Palette.text).lineLimit(2)
@@ -219,7 +223,7 @@ struct PlayerFinishedScreen: View {
                 }
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, 48)
+            .padding(.horizontal, sizeClass == .compact ? Spacing.page : 48)
         }
     }
 }
@@ -236,8 +240,10 @@ struct PlayerErrorScreen: View {
                 Text("Can't play this").font(.title2.weight(.semibold)).foregroundStyle(Palette.text)
                 Text(message).foregroundStyle(Palette.muted).multilineTextAlignment(.center).frame(maxWidth: 480)
                 HStack(spacing: Spacing.buttons) {
-                    Button("Other sources") { model.toSources(failedNow: !model.firstFrame) }
-                        .buttonStyle(.borderedProminent).tint(Palette.accent).foregroundStyle(Palette.onAccent)
+                    if model.hasSources {
+                        Button("Other sources") { model.toSources(failedNow: !model.firstFrame) }
+                            .buttonStyle(.borderedProminent).tint(Palette.accent).foregroundStyle(Palette.onAccent)
+                    }
                     Button("Back") { model.exit() }.buttonStyle(.bordered).tint(.white)
                 }
                 .padding(.top, 6)

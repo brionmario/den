@@ -56,7 +56,7 @@ struct PlayerScreen: View {
 
                 PlayerSubtitles(
                     model: model,
-                    lift: model.overlay == .controls && bottomBar > 0 ? max(0, geo.frame(in: .global).maxY - bottomBar + 12) : 0
+                    lift: model.overlay == .controls && bottomBar > 0 ? max(0, geo.frame(in: .global).maxY + geo.safeAreaInsets.bottom - bottomBar + 12) : 0
                 )
                 .ignoresSafeArea()
                 .opacity(model.overlay == .info || model.ended || model.error != nil ? 0 : 1)

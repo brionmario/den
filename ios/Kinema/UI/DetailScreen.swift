@@ -18,7 +18,7 @@ struct DetailScreen: View {
     var body: some View {
         Group {
             if let d = detail {
-                DetailBody(d: d, complete: complete)
+                DetailBody(d: app.shaped(d), complete: complete)
             } else if let error {
                 Message("Couldn't load \(ref.name)", body: error, action: "Try again") { attempt += 1 }
                     .frame(maxHeight: .infinity)
@@ -28,12 +28,17 @@ struct DetailScreen: View {
         }
         .navigationTitle(detail == nil ? ref.name : "")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(.hidden, for: .navigationBar)
+        .clearTopBar()
         .task(id: "\(ref.id)#\(attempt)") {
             if !started {
                 started = true
                 detail = app.catalog.knownDetail(ref)
                 complete = app.catalog.hasDetail(ref)
+            }
+            if FolderLibrary.isUnmatched(ref) {
+                detail = app.folder.detail(ref)
+                complete = true
+                if detail == nil { error = "It isn't in your folder any more." }
             }
             guard !complete else { return }
             error = nil
@@ -91,17 +96,16 @@ private struct DetailBody: View {
         let label = primaryLabel(primary, continueAt, resuming)
         let fraction: Double? = resuming ? progress?.durationMs.flatMap { $0 > 0 ? min(1, Double(progress!.positionMs) / Double($0)) : nil } : nil
         let left: String? = resuming ? progress?.durationMs.map { timeLeft(max(0, $0 - progress!.positionMs)) } : nil
-        let showEpisodes = title.kind == .series && !seasons.isEmpty && title.imdbId != nil
+        let inFolder = app.folder.title(title.id) != nil
+        let showEpisodes = title.kind == .series && !seasons.isEmpty && (title.imdbId != nil || inFolder)
         let shownSeason = season ?? defaultSeason(nil, continueAt, seasons.map { SeasonCount(season: $0, episodes: d.episodesIn($0).count) }) ?? seasons.first
 
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 Hero(d: d)
                 VStack(alignment: .leading, spacing: 12) {
-                    Text(title.name)
-                        .font(.system(size: sizeClass == .compact ? 30 : 40, weight: .bold))
-                        .foregroundStyle(Palette.text)
-                        .lineLimit(2)
+                    TitleLogo(title: title, size: sizeClass == .compact ? CGSize(width: 260, height: 96) : CGSize(width: 420, height: 140),
+                              font: .system(size: sizeClass == .compact ? 34 : 52, weight: .bold))
                     Text(facts(seasons).joined(separator: "  ·  ")).font(.subheadline).foregroundStyle(Palette.muted)
                     if let story = d.description {
                         Button { extra = .about } label: {
@@ -122,13 +126,13 @@ private struct DetailBody: View {
                     }
                     actions(primary: primary, label: label)
                         .padding(.top, 6)
-                    if title.imdbId == nil && !notOut {
+                    if title.imdbId == nil && !notOut && !inFolder {
                         Text("No IMDb ID is known for this title, so sources can't be looked up.")
                             .font(.footnote).foregroundStyle(Palette.muted)
                     }
                 }
                 .padding(.horizontal, Spacing.page)
-                .padding(.top, -60)
+                .padding(.top, sizeClass == .compact ? -170 : -260)
 
                 if title.kind == .series && !showEpisodes && !complete {
                     Text("Loading episodes…").foregroundStyle(Palette.muted).padding(.horizontal, Spacing.page).padding(.top, Spacing.section)
@@ -164,16 +168,11 @@ private struct DetailBody: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(alignment: .top, spacing: Spacing.buttons + 6) {
                 if let primary, let label {
-                    Button { app.open(.sources(primary)) } label: {
-                        Label(label, systemImage: "play.fill")
-                            .font(.headline)
-                            .padding(.horizontal, 22).padding(.vertical, 12)
-                            .foregroundStyle(Palette.onAccent)
-                            .background(Palette.accent, in: Capsule())
-                    }
-                    .buttonStyle(PressStyle())
+                    PlayPill(label: label) { app.start(primary) }
                     // Play starts a source by itself in these modes; this is the way to the list.
-                    if app.settings.state.playMode.startsAlone {
+                    // So is it for a title that Play takes from the folder.
+                    if !app.folderOnly, title.imdbId != nil,
+                       app.folder.file(primary) != nil ? app.debridConnected : app.settings.state.playMode.startsAlone {
                         Button { app.open(.sources(primary, choose: true)) } label: {
                             Label("Choose source", systemImage: "list.bullet.rectangle")
                                 .font(.headline)
@@ -218,8 +217,8 @@ private struct DetailBody: View {
 
     private func primaryTarget(_ continueAt: Episode?, _ notOut: Bool) -> PlayTarget? {
         let title = d.ref
-        if notOut || title.imdbId == nil { return nil }
-        if title.kind == .movie { return PlayTarget(title: title) }
+        if notOut && app.folder.title(title.id) == nil { return nil }
+        if title.kind == .movie { return app.canPlay(PlayTarget(title: title)) ? PlayTarget(title: title) : nil }
         if let c = continueAt { return PlayTarget(title: title, season: c.season, episode: c.episode) }
         return d.episodes.filter { $0.season > 0 }
             .min { ($0.season, $0.episode) < ($1.season, $1.episode) }
@@ -240,25 +239,7 @@ private struct Hero: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
 
     var body: some View {
-        let height: CGFloat = sizeClass == .compact ? 260 : 440
-        // The image fills a fixed frame; overlays keep the fade inside that frame.
-        Palette.background
-            .frame(maxWidth: .infinity)
-            .frame(height: height)
-            .overlay {
-                if let bg = d.background, let url = URL(string: bg) {
-                    RemoteImage(url: url, points: 1400)
-                }
-            }
-            .overlay {
-                LinearGradient(stops: [
-                    .init(color: .black.opacity(0.35), location: 0),
-                    .init(color: .clear, location: 0.3),
-                    .init(color: Palette.background.opacity(0.6), location: 0.7),
-                    .init(color: Palette.background, location: 1),
-                ], startPoint: .top, endPoint: .bottom)
-            }
-            .clipped()
+        Backdrop(url: d.background ?? Artwork.backdrop(d.ref)).frame(height: sizeClass == .compact ? 480 : 600)
     }
 }
 
@@ -326,7 +307,7 @@ private struct ComingLine: View {
     }
 }
 
-/// Season tabs and the season's episodes as a list: tap plays, the menu marks watched.
+/// Season tabs and the season's episodes as a row of cards: tap plays, the menu marks watched.
 private struct EpisodeSection: View {
     let d: TitleDetail
     let seasons: [Int]
@@ -349,7 +330,7 @@ private struct EpisodeSection: View {
                                     Text(s == 0 ? "Specials" : "Season \(s)")
                                         .font(.headline)
                                         .foregroundStyle(s == season ? Palette.text : Palette.muted)
-                                    Capsule().fill(s == season ? Palette.accent : .clear).frame(width: 28, height: 3)
+                                    Capsule().fill(s == season ? Color.white : .clear).frame(width: 28, height: 3)
                                 }
                                 .padding(.horizontal, 8).padding(.vertical, 4)
                             }
@@ -361,13 +342,23 @@ private struct EpisodeSection: View {
                 }
                 .onAppear { proxy.scrollTo(season, anchor: .center) }
             }
-            LazyVStack(spacing: 4) {
-                ForEach(episodes, id: \.episode) { e in
-                    EpisodeRow(title: d.ref, e: e, progress: library.entry(d.ref.id, season: e.season, episode: e.episode),
-                               isCurrent: current?.season == e.season && current?.episode == e.episode)
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    LazyHStack(alignment: .top, spacing: Spacing.cards) {
+                        ForEach(episodes, id: \.episode) { e in
+                            EpisodeCard(title: d.ref, e: e, progress: library.entry(d.ref.id, season: e.season, episode: e.episode),
+                                        isCurrent: current?.season == e.season && current?.episode == e.episode,
+                                        width: sizeClass == .compact ? 250 : 300)
+                                .id(e.episode)
+                        }
+                    }
+                    .padding(.horizontal, Spacing.page)
+                    .padding(.vertical, 2)
                 }
+                // Opens at the episode to play; another season starts from its first.
+                .onAppear { if let current, current.season == season, let at = current.episode { proxy.scrollTo(at, anchor: .center) } }
+                .id(season)
             }
-            .padding(.horizontal, Spacing.page - 10)
             Text("Touch and hold an episode to mark it watched or unwatched.")
                 .font(.caption).foregroundStyle(Palette.muted)
                 .padding(.horizontal, Spacing.page)
@@ -375,16 +366,17 @@ private struct EpisodeSection: View {
     }
 }
 
-private struct EpisodeRow: View {
+private struct EpisodeCard: View {
     let title: TitleRef
     let e: EpisodeInfo
     let progress: WatchProgress?
     let isCurrent: Bool
+    let width: CGFloat
 
     @Environment(AppModel.self) private var app
-    @Environment(\.horizontalSizeClass) private var sizeClass
 
     var body: some View {
+        let target = PlayTarget(title: title, season: e.season, episode: e.episode)
         let watched = progress?.watched == true
         let fraction: Double? = progress.flatMap { p in
             guard !p.watched, p.positionMs > 0, let d = p.durationMs, d > 0 else { return nil }
@@ -393,60 +385,45 @@ private struct EpisodeRow: View {
         let state: String? = {
             if watched { return "Watched" }
             if let p = progress, p.positionMs > 0, let d = p.durationMs { return timeLeft(max(0, d - p.positionMs)) }
-            return nil
+            return e.released.flatMap(Release.fullDay)
         }()
-        let thumbWidth: CGFloat = sizeClass == .compact ? 150 : 220
-        Button { app.open(.sources(PlayTarget(title: title, season: e.season, episode: e.episode))) } label: {
-            HStack(alignment: .top, spacing: 16) {
-                ZStack(alignment: .topLeading) {
-                    if let t = e.thumbnail, let url = URL(string: t) {
-                        RemoteImage(url: url, points: thumbWidth)
+        Button { app.start(target) } label: {
+            VStack(alignment: .leading, spacing: 6) {
+                ZStack(alignment: .topTrailing) {
+                    if let url = (e.thumbnail ?? Artwork.backdrop(title)).flatMap(URL.init(string:)) {
+                        RemoteImage(url: url, points: width, fallback: Artwork.backdrop(title).flatMap(URL.init(string:)))
                     } else {
                         Palette.surfaceHigh
                     }
-                    Text("E\(e.episode)")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(Palette.text)
-                        .padding(.horizontal, 6).padding(.vertical, 2)
-                        .background(Palette.background.opacity(0.75), in: RoundedRectangle(cornerRadius: 4))
-                        .padding(6)
                     if watched {
                         Image(systemName: "checkmark")
                             .font(.system(size: 11, weight: .bold))
-                            .foregroundStyle(Palette.background)
+                            .foregroundStyle(.black)
                             .frame(width: 22, height: 22)
-                            .background(Palette.ok, in: Circle())
-                            .padding(6)
-                            .frame(maxWidth: .infinity, alignment: .trailing)
+                            .background(.white, in: Circle())
+                            .padding(8)
                     }
                     if let fraction {
-                        VStack { Spacer(); ProgressLine(fraction: fraction, square: true) }
+                        VStack { Spacer(); ProgressLine(fraction: fraction).padding(10) }
                     }
                 }
-                .frame(width: thumbWidth, height: thumbWidth * 9 / 16)
-                .clipShape(RoundedRectangle(cornerRadius: 8))
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(e.title).font(.headline).foregroundStyle(Palette.text).lineLimit(2)
-                    let meta = [e.released.map { "Aired \($0.prefix(10))" }, state].compactMap { $0 }
-                    if !meta.isEmpty {
-                        Text(meta.joined(separator: "  ·  ")).font(.footnote).foregroundStyle(isCurrent ? Palette.accent : Palette.muted)
-                    }
-                    if let overview = e.overview {
-                        Text(overview).font(.subheadline).foregroundStyle(Palette.muted).lineLimit(sizeClass == .compact ? 2 : 3)
-                    }
+                .frame(width: width, height: width * 9 / 16)
+                .clipShape(RoundedRectangle(cornerRadius: 14))
+                .overlay(RoundedRectangle(cornerRadius: 14).stroke(.white, lineWidth: isCurrent ? 2 : 0))
+                Text("EPISODE \(e.episode)").font(.caption2.weight(.semibold)).foregroundStyle(Palette.muted).padding(.top, 2)
+                Text(e.title).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.text).lineLimit(1)
+                if let overview = e.overview {
+                    Text(overview).font(.footnote).foregroundStyle(Palette.muted).lineLimit(3)
                 }
-                .multilineTextAlignment(.leading)
-                Spacer(minLength: 0)
+                if let state { Text(state).font(.caption).foregroundStyle(Palette.muted) }
             }
-            .padding(10)
-            .background(isCurrent ? Palette.surface : .clear, in: RoundedRectangle(cornerRadius: 12))
+            .multilineTextAlignment(.leading)
+            .frame(width: width, alignment: .leading)
             .contentShape(Rectangle())
         }
         .buttonStyle(PressStyle())
         .contextMenu {
-            Button { app.open(.sources(PlayTarget(title: title, season: e.season, episode: e.episode))) } label: {
-                Label("Play", systemImage: "play.fill")
-            }
+            Button { app.start(target) } label: { Label("Play", systemImage: "play.fill") }
             Button {
                 app.library.setWatched(title.id, season: e.season, episode: e.episode, watched: !watched)
             } label: {

@@ -13,6 +13,18 @@ struct PosterInfo: Equatable {
 
 /// Poster widths: a regular iPad row fits about six, a compact one (Slide Over, split view) about three.
 enum PosterSize {
+    /// The columns of a page of posters, and each one's width: three across a phone held upright, else as many as fit.
+    static func grid(_ horizontal: UserInterfaceSizeClass?, page: CGFloat) -> (columns: [GridItem], poster: CGFloat) {
+        let inner = page - 2 * Spacing.page
+        guard horizontal == .compact, inner > 240 else {
+            let w = width(horizontal)
+            return ([GridItem(.adaptive(minimum: w, maximum: w + 24), spacing: Spacing.cards, alignment: .top)], w)
+        }
+        let count = max(3, Int((inner + Spacing.cards) / (140 + Spacing.cards)))
+        let w = ((inner - CGFloat(count - 1) * Spacing.cards) / CGFloat(count)).rounded(.down)
+        return (Array(repeating: GridItem(.fixed(w), spacing: Spacing.cards, alignment: .top), count: count), w)
+    }
+
     static func width(_ horizontal: UserInterfaceSizeClass?) -> CGFloat { horizontal == .compact ? 118 : 150 }
 }
 
@@ -178,16 +190,19 @@ struct PosterGrid<Footer: View>: View {
     @ViewBuilder var footer: () -> Footer
 
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @State private var page: CGFloat = 0
 
     var body: some View {
-        let width = PosterSize.width(sizeClass)
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: width, maximum: width + 24), spacing: Spacing.cards, alignment: .top)], alignment: .leading, spacing: 22) {
+        let (columns, width) = PosterSize.grid(sizeClass, page: page)
+        LazyVGrid(columns: columns, alignment: .leading, spacing: 22) {
             ForEach(items, id: \.id) { item in
                 PosterButton(title: item, info: info(item), width: width, open: open)
                     .onAppear { if item.id == items.last?.id { onAppearLast?() } }
             }
         }
         .padding(.horizontal, Spacing.page)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { page = $0 }
         footer()
     }
 }

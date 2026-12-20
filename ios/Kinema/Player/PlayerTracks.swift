@@ -34,7 +34,7 @@ func playerSubtitleExtensionOK(_ ext: String?) -> Bool {
 /// A track's ID is the engine's own (the stream index, or the synthetic ID of an added file),
 /// so a plan from `carryTracks` can be handed straight back to the engine.
 @MainActor
-func playerTracks(_ engine: AetherEngine, added: [Int: String]) -> [Track] {
+func playerTracks(_ engine: AetherEngine, added: [Int: String], elsewhere: String) -> [Track] {
     let audio = engine.audioTracks.map { info in
         Track(
             id: info.id,
@@ -62,7 +62,7 @@ func playerTracks(_ engine: AetherEngine, added: [Int: String]) -> [Track] {
             external: info.isExternal,
             forced: info.isForced,
             hearingImpaired: info.isHearingImpaired,
-            source: info.isExternal ? (added[info.id] ?? "OpenSubtitles") : nil
+            source: info.isExternal ? (added[info.id] ?? elsewhere) : nil
         )
     }
     return audio + subtitles
@@ -78,7 +78,7 @@ private func nonEmpty(_ s: String?) -> String? {
  * (two range requests to the same link the player uses). Nil when the host
  * doesn't serve ranges or anything fails: the search works without it.
  */
-func playerStreamHash(_ url: URL) async -> UInt64? {
+func playerStreamHash(_ url: URL, headers: [String: String] = [:]) async -> UInt64? {
     let chunk = movieHashChunk()
     let config = URLSessionConfiguration.ephemeral
     config.timeoutIntervalForRequest = 5
@@ -88,6 +88,7 @@ func playerStreamHash(_ url: URL) async -> UInt64? {
 
     func range(_ from: Int) async -> (Data, Int?)? {
         var request = URLRequest(url: url)
+        for (k, v) in headers { request.setValue(v, forHTTPHeaderField: k) }
         request.setValue("bytes=\(from)-\(from + chunk - 1)", forHTTPHeaderField: "Range")
         guard let (data, response) = try? await session.data(for: request),
               let http = response as? HTTPURLResponse, http.statusCode == 206 else { return nil }

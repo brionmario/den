@@ -18,7 +18,7 @@ public enum ProviderException: Error, Sendable, Equatable, LocalizedError {
         case .credentialRejected(let s): return "\(s) rejected the API token. Update it in Settings."
         case .rateLimited(let s): return "\(s) is busy. Try again in a minute."
         case .service(let s, let detail): return "\(s): \(detail)"
-        case .malformed(let s): return "\(s) sent a response Filora can't read."
+        case .malformed(let s): return "\(s) sent a response The Den can't read."
         case .tooLarge(let s): return "\(s) sent too much data."
         case .fileNotFound(let s): return "\(s) no longer has this file. Try again."
         }

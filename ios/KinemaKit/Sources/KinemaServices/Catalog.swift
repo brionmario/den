@@ -251,6 +251,30 @@ public final class Catalog: Sendable {
         return result
     }
 
+    /**
+     * The title a file in the viewer's folder is, or nil when that isn't certain. A provider
+     * that doesn't have it (Cinemeta lacks many short films) leaves it to the next one. The
+     * title goes by its IMDb ID when it has one, as everywhere else in the app.
+     */
+    public func match(_ name: FolderName) async throws -> TitleRef? {
+        var failure: Error?
+        for p in orderedOrCinemeta() {
+            do {
+                guard var hit = FolderName.pick(name, from: try await p.search(kind: name.kind, query: name.title)) else { continue }
+                if hit.imdbId == nil, let id = try await p.detail(hit, episodes: false)?.ref.imdbId { hit.id = id }
+                return hit
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                if Task.isCancelled { throw CancellationError() }
+                failure = failure ?? error
+            }
+        }
+        // Not "no such title": it is asked for again next time.
+        if let failure { throw failure }
+        return nil
+    }
+
     /** A title's page as far as it has loaded: the full detail, else the first provider's answer. */
     public func knownDetail(_ ref: TitleRef) -> TitleDetail? {
         details[ref.id] ?? loads.withLock { $0[ref.id] }?.partial.current

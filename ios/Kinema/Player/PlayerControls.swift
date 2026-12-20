@@ -34,6 +34,8 @@ struct PlayerControls: View {
     @Binding var bottomBar: CGFloat
 
     @State private var scrubbing: Double?
+    /// Where the Speed button is in its row: its panel points there.
+    @State private var speedFrame = CGRect.zero
     @State private var thumbnail: CGImage?
     @State private var thumbTask: Task<Void, Never>?
 
@@ -80,16 +82,12 @@ struct PlayerControls: View {
     }
 
     /// Speed and how fast it plays now; opens the list of speeds above it.
-    private var speedPill: some View {
-        PlayerActionPill(symbol: "gauge.with.dots.needle.67percent", label: "Speed", value: speedLabel(model.speed), active: model.showSpeed) {
+    private func speedPill(_ style: PlayerActionPill.Style) -> some View {
+        PlayerActionPill(symbol: "gauge.with.dots.needle.67percent", label: "Speed", value: speedLabel(model.speed), style: style, active: model.showSpeed) {
             model.showSpeed = true
             model.touch()
         }
-        .popover(isPresented: $model.showSpeed, arrowEdge: .bottom) {
-            PlayerSpeedPanel(model: model)
-                .presentationCompactAdaptation(.popover)
-                .presentationBackground(Palette.panel)
-        }
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("actions")) } action: { speedFrame = $0 }
     }
 
     private var center: some View {
@@ -127,35 +125,44 @@ struct PlayerControls: View {
             }
             .font(.caption.monospacedDigit())
             .foregroundStyle(.white.opacity(0.85))
-            HStack(spacing: 10) {
-                PlayerActionPill(symbol: "captions.bubble", label: "Subtitles", value: model.subtitleNow) {
-                    model.showTracks = true
-                    model.touch()
-                }
-                speedPill
-                PlayerActionPill(symbol: "list.bullet.rectangle", label: "Sources", value: model.qualityNow) { model.toSources() }
-                if model.target.title.kind == .series {
-                    PlayerActionPill(symbol: "list.bullet", label: "Episodes") { model.toTitle() }
-                }
-                Spacer(minLength: 0)
-                if let next = model.next {
-                    Button { model.goNext(next) } label: {
-                        Label("Next episode", systemImage: "forward.end.fill")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 16)
-                            .frame(height: 44)
-                            .overlay(Capsule().stroke(.white.opacity(0.4)))
-                            .contentShape(Capsule())
-                    }
-                    .buttonStyle(PressStyle())
-                }
+            // The fullest row that fits: with what is set now, then names alone, then icons.
+            ViewThatFits(in: .horizontal) {
+                actions(.full)
+                actions(.named)
+                actions(.icon)
+            }
+            // On the row, not the button: the row is drawn in three versions, and each would open its own.
+            .coordinateSpace(.named("actions"))
+            .popover(isPresented: $model.showSpeed, attachmentAnchor: .rect(.rect(speedFrame)), arrowEdge: .bottom) {
+                PlayerSpeedPanel(model: model)
+                    .presentationCompactAdaptation(.popover)
+                    .presentationBackground(Palette.panel)
             }
         }
         .background(GeometryReader { geo in
             Color.clear.onAppear { bottomBar = geo.frame(in: .global).minY }
                 .onChange(of: geo.frame(in: .global).minY) { _, y in bottomBar = y }
         })
+    }
+
+    private func actions(_ style: PlayerActionPill.Style) -> some View {
+        HStack(spacing: 10) {
+            PlayerActionPill(symbol: "captions.bubble", label: "Subtitles", value: model.subtitleNow, style: style) {
+                model.showTracks = true
+                model.touch()
+            }
+            speedPill(style)
+            if model.hasSources {
+                PlayerActionPill(symbol: "list.bullet.rectangle", label: "Sources", value: model.qualityNow, style: style) { model.toSources() }
+            }
+            if model.target.title.kind == .series {
+                PlayerActionPill(symbol: "list.bullet", label: "Episodes", style: style) { model.toTitle() }
+            }
+            Spacer(minLength: 0)
+            if let next = model.next {
+                PlayerActionPill(symbol: "forward.end.fill", label: "Next episode", style: style) { model.goNext(next) }
+            }
+        }
     }
 
     private var scrubber: some View {
@@ -226,9 +233,12 @@ struct PlayerControls: View {
 
 /// A labelled action under the scrubber, with what is set now beside its name. White while its menu is open.
 struct PlayerActionPill: View {
+    enum Style { case full, named, icon }
+
     let symbol: String
     let label: String
     var value: String? = nil
+    var style: Style = .full
     var active = false
     let action: () -> Void
 
@@ -236,16 +246,17 @@ struct PlayerActionPill: View {
         Button(action: action) {
             HStack(spacing: 8) {
                 Image(systemName: symbol).font(.system(size: 16, weight: .semibold))
-                Text(label).font(.subheadline.weight(.semibold))
-                if let value {
+                if style != .icon { Text(label).font(.subheadline.weight(.semibold)).lineLimit(1).fixedSize() }
+                if style == .full, let value {
                     Text(value).font(.subheadline.monospacedDigit())
                         .foregroundStyle(active ? Palette.accentOnLight : .white.opacity(0.7))
                         .lineLimit(1)
+                        .fixedSize()
                 }
             }
             .foregroundStyle(active ? Palette.background : .white)
-            .padding(.horizontal, 16)
-            .frame(height: 44)
+            .padding(.horizontal, style == .icon ? 0 : 16)
+            .frame(minWidth: style == .icon ? 48 : nil, minHeight: 44, maxHeight: 44)
             .background(active ? Color.white : Color.white.opacity(0.14), in: Capsule())
             .contentShape(Capsule())
         }
@@ -286,7 +297,7 @@ struct PlayerSpeedPanel: View {
             .padding(.horizontal, 4)
         }
         .padding(EdgeInsets(top: 16, leading: 16, bottom: 12, trailing: 16))
-        .frame(width: 380)
+        .frame(minWidth: 280, idealWidth: 380, maxWidth: 380)
     }
 
     private func fraction(_ speed: Float) -> CGFloat { CGFloat((speed - low) / (high - low)) }

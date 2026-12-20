@@ -9,7 +9,7 @@ private let INTRODB_NOTE =
 
 /// The pages one tap into Settings.
 enum SettingsPage: Hashable {
-    case debrid, tmdb, openSubtitles, subtitles, catalog, about
+    case folder, debrid, tmdb, openSubtitles, subtitles, catalog, about
 }
 
 /// Settings as a sheet over every tab, with its own stack of pages.
@@ -26,6 +26,7 @@ struct SettingsSheet: View {
                 }
                 .navigationDestination(for: SettingsPage.self) { page in
                     switch page {
+                    case .folder: FolderPage()
                     case .debrid: DebridPage()
                     case .tmdb: TmdbPage()
                     case .openSubtitles: OpenSubtitlesPage()
@@ -52,8 +53,26 @@ private struct SettingsHome: View {
             }
 
             Section {
+                NavigationLink(value: SettingsPage.folder) {
+                    LabeledContent {
+                        if !app.folder.connected {
+                            Text("Set up").foregroundStyle(Palette.accentHigh)
+                        } else if case .failed = app.folderStatus {
+                            Text("Not reachable").foregroundStyle(Palette.error)
+                        } else {
+                            Text("Connected").foregroundStyle(Palette.ok)
+                        }
+                    } label: {
+                        IconLabel("folder") { TwoLines("My folder", app.folder.state.address?.name ?? "Play videos from your own computer") }
+                    }
+                }
+            } header: {
+                SectionTitle("Your videos")
+            }
+
+            Section {
                 NavigationLink(value: SettingsPage.debrid) {
-                    AccountRow(name: "Debrid", detail: "\(prefs.debrid.label) · needed to play", symbol: "key", secret: debrid, needed: true)
+                    AccountRow(name: "Debrid", detail: "\(prefs.debrid.label) · for online sources", symbol: "key", secret: debrid, needed: !app.folder.connected)
                 }
                 NavigationLink(value: SettingsPage.tmdb) {
                     AccountRow(name: "TMDB", detail: "Optional · richer details", symbol: "film", secret: .tmdb)
@@ -64,7 +83,7 @@ private struct SettingsHome: View {
             } header: {
                 SectionTitle("Accounts")
             } footer: {
-                Text("Keys stay in this iPad's Keychain. Tap one to add, replace, check or remove it.")
+                Text("Keys stay in this device's Keychain. Tap one to add, replace, check or remove it.")
             }
 
             Section {
@@ -174,7 +193,7 @@ private struct SettingsHeader: View {
                 .frame(width: 56, height: 56)
                 .background(Palette.accentWash, in: RoundedRectangle(cornerRadius: 14))
             VStack(alignment: .leading, spacing: 2) {
-                Text("Filora").font(.title2.bold())
+                Text("The Den").font(.title2.bold())
                 Text("Version \(appVersion)").font(.subheadline).foregroundStyle(Palette.muted)
             }
             Spacer(minLength: 12)
@@ -184,8 +203,10 @@ private struct SettingsHeader: View {
     }
 
     @ViewBuilder private var readiness: some View {
-        if !app.secrets.has(debrid) {
-            Pill(text: "Add a debrid account to play", color: Palette.accentHigh, wash: Palette.accentWash)
+        if app.folder.connected && !app.secrets.has(debrid) {
+            Pill(text: "Ready to play", color: Palette.ok, wash: Palette.ok.opacity(0.14), dot: true)
+        } else if !app.secrets.has(debrid) {
+            Pill(text: "Not set up yet", color: Palette.accentHigh, wash: Palette.accentWash)
         } else {
             switch app.accountChecks[debrid] {
             case .ok: Pill(text: "Ready to play", color: Palette.ok, wash: Palette.ok.opacity(0.14), dot: true)
@@ -215,7 +236,7 @@ private struct Pill: View {
 }
 
 /// A row's label with a small violet tile for its icon, like the system's own Settings.
-private struct IconLabel<Title: View>: View {
+struct IconLabel<Title: View>: View {
     let symbol: String
     @ViewBuilder let title: () -> Title
 
@@ -238,7 +259,7 @@ private struct IconLabel<Title: View>: View {
 }
 
 /// A section's quiet capitals heading.
-private struct SectionTitle: View {
+struct SectionTitle: View {
     let text: String
 
     init(_ text: String) { self.text = text }
@@ -249,7 +270,7 @@ private struct SectionTitle: View {
 }
 
 /// A title with a quieter line under it.
-private struct TwoLines: View {
+struct TwoLines: View {
     let title: String
     let detail: String
 
@@ -418,15 +439,19 @@ private extension DebridService {
 }
 
 private struct TmdbPage: View {
+    @Environment(AppModel.self) private var app
+
     var body: some View {
         SettingsForm {
             Section {
                 AccountCard(
                     secret: .tmdb,
-                    help: "Copy the long API Read Access Token from themoviedb.org/settings/api, not the shorter API Key."
+                    help: "Paste your API Key or API Read Access Token from themoviedb.org/settings/api. Either works.",
+                    onChanged: { [app] in app.tmdbChanged() },
+                    noun: "key"
                 )
             } footer: {
-                Text("Adds Trending, Top rated, cast, More like this and more filters. This product uses the TMDB API but is not endorsed or certified by TMDB.")
+                Text("Once added, TMDB runs Home, Movies, Shows and Search, and matches the videos in your folder. It adds Trending, Top rated, cast, More like this and more filters. To browse with Cinemeta first instead, change it in Catalog and sources. This product uses the TMDB API but is not endorsed or certified by TMDB.")
             }
         }
         .settingsPage("TMDB")
@@ -499,12 +524,12 @@ private struct CatalogPage: View {
 
 private struct AboutPage: View {
     var body: some View {
-        SettingsForm { Section { AboutCard() } }.settingsPage("About Filora")
+        SettingsForm { Section { AboutCard() } }.settingsPage("About The Den")
     }
 }
 
 /// A Settings page's form: rows on Filora's own surface colour.
-private struct SettingsForm<Content: View>: View {
+struct SettingsForm<Content: View>: View {
     @ViewBuilder let content: () -> Content
 
     var body: some View {
@@ -512,7 +537,7 @@ private struct SettingsForm<Content: View>: View {
     }
 }
 
-private extension View {
+extension View {
     /// The look every Settings page shares.
     func settingsPage(_ title: String) -> some View {
         formStyle(.grouped)
@@ -523,7 +548,7 @@ private extension View {
     }
 }
 
-@MainActor private func settingsBinding<T>(_ app: AppModel, _ key: WritableKeyPath<Prefs, T>) -> Binding<T> {
+@MainActor func settingsBinding<T>(_ app: AppModel, _ key: WritableKeyPath<Prefs, T>) -> Binding<T> {
     Binding(
         get: { app.settings.state[keyPath: key] },
         set: { value in app.settings.update { var p = $0; p[keyPath: key] = value; return p } }

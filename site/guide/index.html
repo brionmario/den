@@ -63,7 +63,7 @@
         <header>
           <span class="eyebrow">Guide 1 · About five minutes</span>
           <h2 id="start-title">Get started</h2>
-          <p>All Filora needs is your Real-Debrid, AllDebrid or TorBox account. There is no Filora account, and nothing to sign up for.</p>
+          <p>All Filora needs is your Real-Debrid, AllDebrid or TorBox account, or, on iPad and iPhone, a folder of your own videos. There is no Filora account, and nothing to sign up for.</p>
         </header>
         <ol class="do">
           <li>
@@ -76,7 +76,12 @@
           </li>
           <li id="ipad">
             <h3>On an iPad</h3>
-            <p>Download <code>filora-ipad-1.1.0.ipa</code> from the <a href="https://github.com/PasinduYeshan/filora/releases/tag/ipad-v1.1.0">iPad release</a> and install it with <a href="https://altstore.io">AltStore</a> or <a href="https://sideloadly.io">Sideloadly</a> on a Mac or PC. They sign the app with your own Apple ID, so nobody else holds it. With a free Apple ID the app has to be signed again every 7 days (AltStore can do it by itself); a paid developer account lasts a year. With a Mac and Xcode, <code>scripts/ipad-install.sh</code> from the source builds, signs and installs it in one step; the <a href="https://github.com/PasinduYeshan/filora#on-ipad">README</a> says how. The iPad needs iPadOS 18 or later. There is no QR code there: paste your keys straight into <b>Settings</b>, behind the gear in the top corner, which shows a dot until a debrid account is added.</p>
+            <p>Download <code>filora-ipad-1.1.0.ipa</code> from the <a href="https://github.com/PasinduYeshan/filora/releases/tag/ipad-v1.1.0">iPad release</a> and install it with <a href="https://altstore.io">AltStore</a> or <a href="https://sideloadly.io">Sideloadly</a> on a Mac or PC. They sign the app with your own Apple ID, so nobody else holds it. With a free Apple ID the app has to be signed again every 7 days (AltStore can do it by itself); a paid developer account lasts a year. With a Mac and Xcode, <code>scripts/ipad-install.sh</code> from the source builds, signs and installs it in one step; the <a href="https://github.com/PasinduYeshan/filora#on-ipad">README</a> says how. The iPad needs iPadOS 18 or later. There is no QR code there: paste your keys straight into <b>Settings</b>, behind the gear in the top corner, which shows a dot until a debrid account or <a href="#my-folder">your own folder</a> is added.</p>
+          </li>
+          <li id="my-folder">
+            <h3>On iPad and iPhone: play your own videos</h3>
+            <p>On the computer with your videos, get The Den's <a href="https://github.com/brionmario/the-den/tree/main/server">server folder</a> and double-click <b>Start The Den Server</b>; on Windows or Linux, run <code>python3 filora_server.py</code>. Choose your videos folder, and a six-digit code appears. In The Den, open <b>Settings › My folder</b>, tap your computer and type the code. No debrid account is needed.</p>
+            <p class="tip"><b>Home network only.</b> Only devices you pair with the code can see the folder. Keep the window open on the computer while you watch.</p>
           </li>
           <li>
             <h3>Add your debrid key from your phone</h3>
@@ -86,7 +91,7 @@
           </li>
           <li>
             <h3>Optional: add TMDB</h3>
-            <p>A free <i>API Read Access Token</i> from <i>themoviedb.org/settings/api</i>, pasted the same way, adds people, cast, More like this, Trending and Top rated rows, Anime, Korean and Indian, and more ways to order a category. Switch <b>Settings › Catalog</b> to TMDB to browse with it first.</p>
+            <p>A free <i>API Read Access Token</i> from <i>themoviedb.org/settings/api</i>, pasted the same way, adds people, cast, More like this, Trending and Top rated rows, Anime, Korean and Indian, and more ways to order a category. Switch <b>Settings › Catalog</b> to TMDB to browse with it first. In The Den, the shorter <i>API Key</i> works too, and adding either one puts TMDB first by itself.</p>
           </li>
           <li>
             <h3>Optional: your languages</h3>
@@ -248,6 +253,7 @@
         <div class="tv" style="max-width:760px;margin-bottom:30px"><div class="screen"><img src="/img/playback.webp" width="1600" height="900" loading="lazy" alt="Settings, Playback: When you press Play set to Best 1080p, Play the next episode on, Skip intros and recaps set to Show a button, and External player off"></div></div>
         <dl class="defs">
           <dt id="phone">From your phone</dt><dd>Which keys are set, and a QR code to type them on your phone instead of the remote.</dd>
+          <dt id="folder">My folder (iPad and iPhone)</dt><dd>Plays videos from a folder on your computer. Names like <i>Film (2019).mkv</i> and <i>Show S01E02.mkv</i> get their poster and details from your catalog, which is sent the title only. <i>Show only my folder</i> hides online titles.</dd>
           <dt id="debrid">Debrid account</dt><dd>Real-Debrid, AllDebrid or TorBox, and its key. Every stream plays through the one in use; <i>Connected</i> means its key works.</dd>
           <dt id="sources">Sources</dt><dd>Which stream addon finds sources. No account details are sent to it. Try the other one if a title has few sources.</dd>
           <dt id="catalog">Catalog</dt><dd>Browse with Cinemeta (no key) or TMDB first; the other fills in missing details. Your TMDB token goes here too.</dd>
@@ -268,6 +274,8 @@
           <dt>A source won't play</dt><dd>Choose <i>Pick another source</i>. The one that failed stays marked in the list, so you can tell them apart.</dd>
           <dt>No sound, or no picture</dt><dd>The release may use audio or video your TV can't decode, such as DTS, TrueHD or Dolby Vision. Pick another, or turn on External player and use VLC or Kodi.</dd>
           <dt>Nothing "In your account"</dt><dd>From your account only plays what's already in your debrid account; with none, the list opens. Pick one there.</dd>
+          <dt>Your computer isn't listed in My folder</dt><dd>Check that the server window is open and both are on the same network, and allow <i>Local Network</i> for Filora in the Settings app. Or type the address shown beside the code.</dd>
+          <dt>A video in your folder has no poster</dt><dd>Its name couldn't be matched for certain. Add the year, or its IMDb ID: <i>Film {imdb-tt0111161}.mkv</i>.</dd>
           <dt>No people, cast or Trending</dt><dd>These need a TMDB token. Add it from your phone.</dd>
           <dt>Few or no sources</dt><dd>Switch Settings › Sources to the other provider. A title that isn't out yet has none.</dd>
         </dl>

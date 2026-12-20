@@ -3,6 +3,10 @@ Copyright 2026 Pasindu Yeshan
 
 Licensed under the Apache License, Version 2.0. See LICENSE.
 
+The Den (https://github.com/brionmario/the-den) is based on Filora
+(https://github.com/PasinduYeshan/filora). It renames and changes the iPhone
+and iPad app in ios/ and adds the folder server in server/.
+
 This project is based on Kinema (https://github.com/ThilinaTLM/kinema):
 
   Kinema

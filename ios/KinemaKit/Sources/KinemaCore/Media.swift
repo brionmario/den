@@ -58,7 +58,7 @@ public func movieHashChunk() -> Int { MOVIE_HASH_CHUNK }
 public func subtitleRejection(_ ext: String?, _ size: UInt64) -> String? {
     switch admitSubtitle(ext, isFile: true, size: size) {
     case nil: nil
-    case .notSubtitle, .notFile: "That file isn't a subtitle format Filora can load."
+    case .notSubtitle, .notFile: "That file isn't a subtitle format The Den can load."
     case .empty: "The subtitle file is empty."
     case .tooLarge: "The subtitle file is too large."
     }

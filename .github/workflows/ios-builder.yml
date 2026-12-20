@@ -6,7 +6,7 @@ name: iPad builder
 on:
   pull_request:
     types: [opened, synchronize, reopened, labeled]
-    paths: ["ios/**", ".github/workflows/ios-builder.yml"]
+    paths: ["ios/**", "server/**", ".github/workflows/ios-builder.yml"]
   workflow_dispatch:
 permissions: { contents: read }
 concurrency:
@@ -25,6 +25,10 @@ jobs:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
     steps:
       - uses: actions/checkout@v4
+      - name: Folder server tests
+        if: hashFiles('server/test_filora_server.py') != ''
+        working-directory: server
+        run: python3 -m unittest
       - name: Core and services tests
         if: hashFiles('ios/project.yml') != ''
         working-directory: ios/KinemaKit

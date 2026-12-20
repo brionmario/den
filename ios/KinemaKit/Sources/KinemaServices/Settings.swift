@@ -58,7 +58,7 @@ public enum SkipMode: String, CaseIterable, Codable, Sendable {
         switch self {
         case .button: return "A Skip button appears in intros and recaps."
         case .auto: return "Intros and recaps are skipped without asking."
-        case .off: return "Filora doesn't ask IntroDB."
+        case .off: return "The Den doesn't ask IntroDB."
         }
     }
 }
@@ -148,6 +148,8 @@ public struct Prefs: Sendable, Equatable {
     public var audioLanguage: String?
     public var subtitleStyle: SubtitleStyle = .shadow
     public var subtitleSize: SubtitleSize = .medium
+    /** Show only what is in the viewer's own folder, while one is connected. */
+    public var folderOnly = false
 
     public init() {}
 }
@@ -196,6 +198,7 @@ public final class Settings: Observable, @unchecked Sendable {
         p.audioLanguage = string("audio_language")
         p.subtitleStyle = string("subtitle_style").flatMap(SubtitleStyle.init(rawValue:)) ?? defaults.subtitleStyle
         p.subtitleSize = string("subtitle_size").flatMap(SubtitleSize.init(rawValue:)) ?? defaults.subtitleSize
+        p.folderOnly = bool("folder_only", defaults.folderOnly)
         return p
     }
 
@@ -212,6 +215,7 @@ public final class Settings: Observable, @unchecked Sendable {
             "subtitles_on": p.autoSubtitles,
             "subtitle_style": p.subtitleStyle.rawValue,
             "subtitle_size": p.subtitleSize.rawValue,
+            "folder_only": p.folderOnly,
         ]
         if let a = p.audioLanguage { raw["audio_language"] = a }
         return try? JSONSerialization.data(withJSONObject: raw, options: [.sortedKeys, .prettyPrinted])

@@ -116,12 +116,15 @@ struct ResumeScreen: View {
             }
         }
         .task(id: ref.id) {
-            detail = try? await app.catalog.around(ref, season: target.season, episode: target.episode)
+            let known: TitleDetail? = FolderLibrary.isUnmatched(ref)
+                ? app.folder.detail(ref)
+                : try? await app.catalog.around(ref, season: target.season, episode: target.episode)
+            detail = known.map(app.shaped)
         }
     }
 
     private func play(_ target: PlayTarget, fromStart: Bool) {
-        app.open(.sources(target, fromStart: fromStart))
+        app.start(target, fromStart: fromStart)
     }
 
     /// The title page in place of this one.
@@ -155,8 +158,8 @@ private struct ResumeAction: View {
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 18).padding(.vertical, 14)
-            .foregroundStyle(prominent ? Palette.onAccent : Palette.text)
-            .background(prominent ? Palette.accent : Color.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
+            .foregroundStyle(prominent ? .black : Palette.text)
+            .background(prominent ? Color.white : Color.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
         }
         .buttonStyle(PressStyle())
     }

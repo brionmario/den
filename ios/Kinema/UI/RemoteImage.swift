@@ -68,6 +68,8 @@ struct RemoteImage: View {
     /// The longest side it is drawn at, in points.
     var points: CGFloat = 300
     var contentMode: ContentMode = .fill
+    /// Shown when the first picture can't be had.
+    var fallback: URL? = nil
 
     @Environment(\.displayScale) private var scale
     @State private var image: UIImage?
@@ -90,7 +92,8 @@ struct RemoteImage: View {
                 image = hit
                 return
             }
-            let loaded = await ImagePipeline.shared.image(url, pixels: pixels)
+            var loaded = await ImagePipeline.shared.image(url, pixels: pixels)
+            if loaded == nil, let fallback, !Task.isCancelled { loaded = await ImagePipeline.shared.image(fallback, pixels: pixels) }
             guard !Task.isCancelled else { return }
             withAnimation(.easeOut(duration: 0.15)) { image = loaded }
         }

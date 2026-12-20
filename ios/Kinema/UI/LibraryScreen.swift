@@ -66,7 +66,7 @@ struct LibraryScreen: View {
         .navigationTitle("Watchlist")
         .onAppear { now = Int(Date().timeIntervalSince1970 * 1000) }
         .task(id: saved.filter { $0.kind == .series }.map(\.id)) {
-            for t in saved where t.kind == .series && details[t.id] == nil {
+            for t in saved where t.kind == .series && !FolderLibrary.isUnmatched(t) && details[t.id] == nil {
                 if let d = try? await app.catalog.detail(t) { details[t.id] = d }
             }
         }
@@ -85,10 +85,11 @@ private struct WatchlistGrid: View {
     let info: (TitleRef) -> PosterInfo
     @Environment(AppModel.self) private var app
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @State private var page: CGFloat = 0
 
     var body: some View {
-        let width = PosterSize.width(sizeClass)
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: width, maximum: width + 24), spacing: Spacing.cards, alignment: .top)], alignment: .leading, spacing: 22) {
+        let (columns, width) = PosterSize.grid(sizeClass, page: page)
+        LazyVGrid(columns: columns, alignment: .leading, spacing: 22) {
             ForEach(items, id: \.id) { t in
                 PosterButton(title: t, info: info(t), width: width, open: app.openTitle) {
                     Button(role: .destructive) { app.library.toggle(t) } label: {
@@ -98,6 +99,8 @@ private struct WatchlistGrid: View {
             }
         }
         .padding(.horizontal, Spacing.page)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { page = $0 }
     }
 }
 

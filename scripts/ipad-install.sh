@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build Filora for iPad, sign it with your own Apple ID and install it on your iPad,
+# Build Filora, sign it with your own Apple ID and install it on your iPad or iPhone,
 # keeping the app's data.
 #
 #   scripts/ipad-install.sh [--team TEAM_ID] [--device NAME_OR_UDID] [--bundle-id ID] [--no-launch]
@@ -9,7 +9,7 @@
 # also installs over Wi-Fi, with the iPad unlocked on the same network as this Mac.
 #   --team       your team ID. Without it, the script reads it from the Apple
 #                Development certificate Xcode made for your Apple ID.
-#   --device     the iPad's name or UDID. Without it, the one connected iPad.
+#   --device     the iPad's or iPhone's name or UDID. Without it, the one connected.
 #   --bundle-id  the app ID to sign as. Another Apple ID can't use
 #                com.yeshandev.kinema, so pass your own, e.g. com.yourname.filora.
 #   --no-launch  install without opening the app
@@ -64,21 +64,21 @@ devices = json.load(open(sys.argv[1]))["result"]["devices"]
 want = sys.argv[2]
 ipads = [d for d in devices
          if d["hardwareProperties"].get("reality") == "physical"
-         and d["hardwareProperties"].get("deviceType") == "iPad"]
+         and d["hardwareProperties"].get("deviceType") in ("iPad", "iPhone")]
 if want:
     ipads = [d for d in ipads if want in (d["hardwareProperties"].get("udid"), d["deviceProperties"].get("name"))]
 else:
     ipads = [d for d in ipads if d["connectionProperties"].get("tunnelState") == "connected"] or ipads
 if len(ipads) != 1:
     names = ", ".join(d["deviceProperties"]["name"] for d in ipads) or "none"
-    print("-", f"{len(ipads)} iPads found ({names})")
+    print("-", f"{len(ipads)} iPads and iPhones found ({names})")
 else:
     d = ipads[0]
     print(d["hardwareProperties"]["udid"], d["deviceProperties"]["name"])
 PY
 )
-[[ "$udid" != "-" ]] || fail "$name. Unlock the iPad and keep it on the same Wi-Fi as this Mac (or connect it by cable), or pass --device."
-echo "iPad: $name ($udid), team $team${bundle_id:+, app ID $bundle_id}"
+[[ "$udid" != "-" ]] || fail "$name. Unlock the device and keep it on the same Wi-Fi as this Mac (or connect it by cable), or pass --device."
+echo "Device: $name ($udid), team $team${bundle_id:+, app ID $bundle_id}"
 
 cd "$root/ios"
 xcodegen generate -q
@@ -103,20 +103,20 @@ app="$root/ios/build/dd-device/Build/Products/Release-iphoneos/Kinema.app"
 
 echo "Installing…"
 xcrun devicectl device install app --device "$udid" "$app" >/dev/null 2>>"$log" ||
-  fail "install failed. Is the iPad unlocked, with Developer Mode on? Details in $log"
+  fail "install failed. Is the device unlocked, with Developer Mode on? Details in $log"
 
 version="$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Info.plist")"
 app_id="$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$app/Info.plist")"
 expires="$(security cms -D -i "$app/embedded.mobileprovision" 2>/dev/null | plutil -extract ExpirationDate raw - 2>/dev/null || true)"
-echo "Installed Filora $version on $name."
+echo "Installed The Den $version on $name."
 [[ -n "$expires" ]] && echo "Signed until $(date -j -f '%Y-%m-%dT%H:%M:%SZ' "$expires" '+%e %B %Y' 2>/dev/null | sed 's/^ //' || echo "$expires"); run this script again before then."
 
 if $launch; then
   if ! out="$(xcrun devicectl device process launch --device "$udid" "$app_id" 2>&1)"; then
     if [[ "$out" == *"invalid code signature"* || "$out" == *"untrusted"* || "$out" == *"profile has not been explicitly trusted"* ]]; then
-      echo "To open it the first time, trust yourself on the iPad: Settings › General › VPN & Device Management › your Apple ID › Trust."
+      echo "To open it the first time, trust yourself on the device: Settings › General › VPN & Device Management › your Apple ID › Trust."
     else
-      echo "Installed, but couldn't open it (is the iPad locked?). Open Filora on the iPad."
+      echo "Installed, but couldn't open it (is the device locked?). Open The Den there."
     fi
   fi
 fi

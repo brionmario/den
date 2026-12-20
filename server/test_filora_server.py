@@ -1,0 +1,118 @@
+import http.client
+import json
+import os
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+
+import filora_server as fs
+
+
+class ServerTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        base = Path(self.tmp.name)
+        self.media = base / "media"
+        (self.media / "Show" / "Season 1").mkdir(parents=True)
+        (self.media / "Film (2010).mp4").write_bytes(bytes(range(100)))
+        (self.media / "Film (2010).en.srt").write_text("1")
+        (self.media / "Film (2010) 2.srt").write_text("not this film's")
+        (self.media / "Show" / "Season 1" / "S01E01.mkv").write_bytes(b"x")
+        (self.media / "notes.txt").write_text("no")
+        (self.media / ".hidden.mp4").write_bytes(b"no")
+        (self.media / "film-sample.mkv").write_bytes(b"no")
+        (base / "secret.mp4").write_bytes(b"outside")
+        os.symlink(base / "secret.mp4", self.media / "link.mp4")
+        args = fs.parse_args(["--folder", str(self.media), "--config", str(base / "c" / "config.json"), "--name", "Test"])
+        self.config = fs.configure(args, {})
+        self.config.port = 0
+        self.server = fs.Server(self.config, fs.Pairing("123456"), "127.0.0.1")
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.addCleanup(self.server.server_close)
+        self.addCleanup(self.server.shutdown)
+
+    def ask(self, method, path, headers=None, body=None, token=True):
+        c = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=5)
+        h = {"Authorization": f"Bearer {self.config.token}"} if token else {}
+        c.request(method, path, body=body, headers={**h, **(headers or {})})
+        r = c.getresponse()
+        data = r.read()
+        c.close()
+        return r, data
+
+    def items(self):
+        return json.loads(self.ask("GET", "/api/library")[1])["items"]
+
+    def film(self):
+        return next(i for i in self.items() if i["path"].startswith("Film"))
+
+    def test_lists_only_videos_inside_the_folder(self):
+        self.assertEqual({i["path"] for i in self.items()}, {"Film (2010).mp4", "Show/Season 1/S01E01.mkv"})
+        self.assertEqual([(s["name"], s["tag"]) for s in self.film()["subtitles"]], [("Film (2010).en.srt", "en")])
+
+    def test_needs_the_token(self):
+        film = self.film()["id"]
+        for path in ("/api/library", f"/file/{film}"):
+            self.assertEqual(self.ask("GET", path, token=False)[0].status, 401)
+        r, data = self.ask("GET", "/api/info", token=False)
+        self.assertEqual(r.status, 200)
+        self.assertNotIn(self.config.token.encode(), data)
+        self.assertTrue(json.loads(data)["address"])
+
+    def test_serves_ranges(self):
+        path = f"/file/{self.film()['id']}/film.mp4"
+        r, data = self.ask("GET", path)
+        self.assertEqual((r.status, len(data)), (200, 100))
+        r, data = self.ask("GET", path, {"Range": "bytes=10-19"})
+        self.assertEqual((r.status, data, r.getheader("Content-Range")), (206, bytes(range(10, 20)), "bytes 10-19/100"))
+        self.assertEqual(self.ask("GET", path, {"Range": "bytes=-5"})[1], bytes(range(95, 100)))
+        self.assertEqual(self.ask("GET", path, {"Range": "bytes=90-"})[1], bytes(range(90, 100)))
+        self.assertEqual(self.ask("GET", path, {"Range": "bytes=100-"})[0].status, 416)
+        r, data = self.ask("HEAD", path)
+        self.assertEqual((r.status, r.getheader("Content-Length"), data), (200, "100", b""))
+
+    def test_paths_are_never_followed(self):
+        for path in ("/file/../secret.mp4", "/file/%2e%2e%2fsecret.mp4", "/secret.mp4", "/file/" + "0" * 24):
+            self.assertEqual(self.ask("GET", path)[0].status, 404)
+
+    def test_a_file_swapped_for_an_outside_link_is_refused(self):
+        film = self.film()["id"]
+        (self.media / "Film (2010).mp4").unlink()
+        os.symlink(Path(self.tmp.name) / "secret.mp4", self.media / "Film (2010).mp4")
+        self.assertEqual(self.ask("GET", f"/file/{film}")[0].status, 404)
+
+    def pair(self, code):
+        return self.ask("POST", "/api/pair", {"Content-Type": "application/json"}, json.dumps({"code": code}), token=False)
+
+    def test_pairs_with_the_code(self):
+        r, data = self.pair("123 456")
+        self.assertEqual((r.status, json.loads(data)["token"]), (200, self.config.token))
+
+    def test_wrong_codes_close_pairing(self):
+        for _ in range(5):
+            self.assertEqual(self.pair("000000")[0].status, 403)
+        self.assertEqual(self.pair("123456")[0].status, 429)
+
+    def test_settings_are_kept_and_private(self):
+        again = fs.configure(fs.parse_args(["--config", str(self.config.path)]), {}, ask=lambda: self.fail("asked again"))
+        self.assertEqual((again.token, again.folders, again.name), (self.config.token, self.config.folders, "Test"))
+        self.assertEqual(self.config.path.stat().st_mode & 0o777, 0o600)
+        reset = fs.configure(fs.parse_args(["--config", str(self.config.path), "--reset"]), {})
+        self.assertNotEqual(reset.token, again.token)
+
+    def test_environment_variables(self):
+        with tempfile.TemporaryDirectory() as d:
+            c = fs.configure(fs.parse_args(["--config", d + "/c.json"]), {"FILORA_MEDIA_DIR": d, "FILORA_PORT": "9000", "FILORA_NAME": "Den"})
+            self.assertEqual((c.port, c.name, c.folders), (9000, "Den", [str(Path(d).resolve())]))
+
+    def test_only_the_home_network(self):
+        for ok in ("192.168.1.4", "10.0.0.2", "127.0.0.1", "::ffff:192.168.1.4", "fe80::1%en0"):
+            self.assertTrue(fs.on_home_network(ok), ok)
+        for no in ("8.8.8.8", "::ffff:8.8.8.8", "2606:4700::1", "nonsense"):
+            self.assertFalse(fs.on_home_network(no), no)
+
+
+if __name__ == "__main__":
+    unittest.main()

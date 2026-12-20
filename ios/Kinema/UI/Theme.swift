@@ -3,7 +3,7 @@ import SwiftUI
 /// Filora's Midnight Violet, shared with the TV app (android/.../ui/Theme.kt).
 /// Surfaces stay dark and neutral; violet marks choices, progress and primary actions.
 enum Palette {
-    static let background = Color(hex: 0x101116)
+    static let background = Color(hex: 0x08080B)
     static let surface = Color(hex: 0x1C1D27)
     static let surfaceHigh = Color(hex: 0x252633)
     static let text = Color(hex: 0xF2F0F8)

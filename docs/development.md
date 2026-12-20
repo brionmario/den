@@ -16,6 +16,7 @@ accepts.
 | `android/shared/.../data` | Catalog, playback resolver, library, settings, encrypted tokens, `Http`. |
 | `android/shared/.../model` | Plain rules in Kotlin, such as `SkipRule`. Unit tested. |
 | `android/shared/.../core` | Rules adapted from Kinema: file choice, ranking, episode order, track labels. No network. |
+| `server/` | The folder server: shares a folder of videos with the iPad and iPhone app. One Python file, standard library only. |
 | `site/` | The website (GitHub Pages): home, features, guide, roadmap. |
 | `scripts/` | `upstream-check.sh`, `tv-install.sh`, `ipad-install.sh`, `release.sh`, `make-gif.swift`. |
 
@@ -72,6 +73,10 @@ has no focus handling to keep.
   written to disk.
 - Tokens are encrypted with an Android Keystore key and sent only to their
   own service.
+- The folder server's token is in the Keychain and goes in a header, never in
+  a link. The server answers home-network addresses only, and only reads. A
+  file's title is looked up in the viewer's catalog; nothing else about the
+  folder leaves the network.
 - A new service gets only what it needs (IntroDB: IMDb ID, season, episode),
   and Settings says what is sent and can turn it off.
 - Continue watching is shared with a home screen on the same TV (Foyer)
@@ -84,7 +89,7 @@ has no focus handling to keep.
 
 - Features go through a pull request; the builders run once the
   `trigger-pr-builder` label is on. Each builds only its own app: the Android
-  builder runs when `android/` changes, the iPad builder when `ios/` changes, so
+  builder runs when `android/` changes, the iPad builder when `ios/` or `server/` changes, so
   a pull request runs one, the other or both. Small fixes can go straight to
   `main`.
 - Show UI changes with a short GIF, not a set of screenshots: record on the TV

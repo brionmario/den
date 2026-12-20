@@ -1,8 +1,8 @@
 // Settings › About, from android/.../ui/AboutGroup.kt at 5570daf. Links in place of the TV's QR code.
 import SwiftUI
 
-private let SITE = URL(string: "https://kinematv.yeshandev.com")!
-private let SOURCE = URL(string: "https://github.com/PasinduYeshan/kinema-tv")!
+private let SITE = URL(string: "https://filora.yeshandev.com")!
+private let SOURCE = URL(string: "https://github.com/brionmario/the-den")!
 
 /// The app and its version, who made it, credits, and where to find help.
 struct AboutCard: View {
@@ -16,7 +16,7 @@ struct AboutCard: View {
                     .background(Palette.surfaceHigh, in: RoundedRectangle(cornerRadius: 14))
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Filora for iPad").font(.title3.weight(.semibold)).foregroundStyle(Palette.text)
+                    Text("The Den").font(.title3.weight(.semibold)).foregroundStyle(Palette.text)
                     Text("Your stories. Your screens.").font(.footnote).foregroundStyle(Palette.muted)
                     HStack(spacing: 8) {
                         Text("Version \(version)")
@@ -27,9 +27,9 @@ struct AboutCard: View {
                     }
                 }
             }
-            LabeledContent("Made by", value: "Pasindu Yeshan")
-            Link(destination: SOURCE) { LabeledContent("Source code", value: "PasinduYeshan/kinema-tv") }
-            Link(destination: SITE) { LabeledContent("Help and updates", value: "kinematv.yeshandev.com") }
+            LabeledContent("Based on", value: "Filora by Pasindu Yeshan")
+            Link(destination: SOURCE) { LabeledContent("Source code", value: "brionmario/the-den") }
+            Link(destination: SITE) { LabeledContent("Filora's website", value: "filora.yeshandev.com") }
             VStack(alignment: .leading, spacing: 4) {
                 Text("CREDITS").font(.caption2.weight(.semibold)).foregroundStyle(Palette.muted)
                 Text("Inspired by Kinema by ThilinaTLM · Catalog from Cinemeta and TMDB · Subtitles from OpenSubtitles.com · Skip times from IntroDB · Player by AetherEngine")
