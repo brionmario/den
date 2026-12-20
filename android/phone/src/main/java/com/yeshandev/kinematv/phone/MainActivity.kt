@@ -21,4 +21,9 @@ class MainActivity : ComponentActivity() {
             PhoneTheme { PhoneRoot(app) }
         }
     }
+
+    override fun onStart() {
+        super.onStart()
+        (application as PhoneApp).refreshFolder()
+    }
 }

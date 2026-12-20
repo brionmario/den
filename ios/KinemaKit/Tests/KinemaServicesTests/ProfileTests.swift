@@ -83,6 +83,6 @@ import Testing
         let json = #"{"profiles":[{"id":"main","name":"Me","avatar":"dragon","theme":"gone"}],"currentId":"main"}"#
         let state = try JSONDecoder().decode(ProfileStore.State.self, from: Data(json.utf8))
         #expect(state.current.avatar == .bear)
-        #expect(state.current.theme == .dusk)
+        #expect(state.current.theme == .ink)
     }
 }

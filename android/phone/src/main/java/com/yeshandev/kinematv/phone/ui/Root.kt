@@ -70,6 +70,11 @@ private fun Pages(app: PhoneApp) {
     fun openTitle(ref: TitleRef) = nav.navigate(Routes.detail(Handoff.title(ref)))
     fun openCategory(c: Category, kind: Kind?) = nav.navigate(Routes.category(Handoff.category(c), kind))
     fun openSources(target: PlayTarget, fromStart: Boolean, from: String? = null, auto: Boolean = false, choose: Boolean = false) {
+        // What is in the viewer's own folder plays from there, unless they ask for the list.
+        app.folder.play(target)?.takeIf { !choose }?.let { play ->
+            nav.navigate(Routes.player(Handoff.play(folderRequest(target, play, fromStart)))) { from?.let { popUpTo(it) { inclusive = true } } }
+            return
+        }
         val key = Handoff.target(target)
         if (auto) Handoff.autoPlay = key
         if (choose) Handoff.choose = key
@@ -80,7 +85,7 @@ private fun Pages(app: PhoneApp) {
     fun playTitle(ref: TitleRef) {
         val library = app.library.state.value
         val at = library.resumePoint(ref.id)
-        if (playable(ref, library)) openSources(PlayTarget(ref, at?.season, at?.episode), fromStart = false) else openTitle(ref)
+        if (playable(app, ref, library)) openSources(PlayTarget(ref, at?.season, at?.episode), fromStart = false) else openTitle(ref)
     }
 
     CompositionLocalProvider(LocalOpenSettings provides { page -> nav.navigate(Routes.settings(page)) }) {

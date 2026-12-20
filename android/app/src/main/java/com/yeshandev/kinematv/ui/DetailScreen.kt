@@ -159,6 +159,9 @@ private fun DetailBody(
     // Cast and More like this come from TMDB; a token it turns down hides them.
     val extras = remember(tmdbRefused) { app.catalog.extrasActive }
     val title = d.ref
+    val folder by app.folder.state.collectAsState()
+    val inFolder = remember(folder, title.id) { folder.titles.any { it.ref.id == title.id } }
+    val online = title.imdbId != null && app.secrets.has(prefs.debrid.secret)
     val playFocus = remember { FocusRequester() }
     var playFocusedOnce by remember { mutableStateOf(false) }
     // The round buttons, so Back from a panel returns to the one that opened it.
@@ -193,7 +196,7 @@ private fun DetailBody(
     val notOut = remember(title.released, title.year) { Release.notOutYet(title, Release.today()) }
     val primaryTarget: PlayTarget? = when {
         notOut -> null
-        title.imdbId == null -> null
+        title.imdbId == null && !inFolder -> null
         title.kind == Kind.Movie -> PlayTarget(title)
         continueAt != null -> PlayTarget(title, continueAt.season.toInt(), continueAt.episode.toInt())
         else -> d.episodes.filter { it.season > 0 }.minWithOrNull(compareBy({ it.season }, { it.episode }))
@@ -232,7 +235,7 @@ private fun DetailBody(
     var focusedEpisode by remember(episodes) {
         mutableStateOf(episodes.firstOrNull { it.season == primaryTarget?.season && it.episode == primaryTarget?.episode } ?: episodes.firstOrNull())
     }
-    val showEpisodes = title.kind == Kind.Series && seasons.isNotEmpty() && title.imdbId != null
+    val showEpisodes = title.kind == Kind.Series && seasons.isNotEmpty() && (title.imdbId != null || inFolder)
     // Up from the episodes and Down from the buttons land on the season shown, not on
     // whichever tab is nearest: tabs switch season on focus, so passing one would switch it.
     val tabFocus = remember(seasons) { seasons.associateWith { FocusRequester() } }
@@ -336,7 +339,7 @@ private fun DetailBody(
                             }
                             Spacer(Modifier.width(8.dp))
                             // Play starts a source by itself in these modes; this is the way to the list.
-                            if (prefs.playMode.startsAlone) RoundAction(R.drawable.ic_sources, "Choose source") { onChoose(primaryTarget) }
+                            if (if (inFolder) online else prefs.playMode.startsAlone) RoundAction(R.drawable.ic_sources, "Choose source") { onChoose(primaryTarget) }
                         }
                         val firstRound = if (primaryTarget == null) Modifier.focusRequester(playFocus) else Modifier
                         if (trailer != null) {
@@ -361,7 +364,7 @@ private fun DetailBody(
                             RoundAction(R.drawable.ic_info, "About", Modifier.focusRequester(panelFocus.getValue(Extra.About))) { panel = Extra.About }
                         }
                     }
-                    if (title.imdbId == null && !notOut) {
+                    if (title.imdbId == null && !inFolder && !notOut) {
                         // Room above for the name a focused round button shows below itself.
                         Text(
                             "No IMDb ID is known for this title, so sources can't be looked up.",

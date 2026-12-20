@@ -140,6 +140,9 @@ private fun TitleBody(
     val tmdbRefused by app.catalog.tmdbRefused.collectAsState()
     val extras = remember(tmdbRefused) { app.catalog.extrasActive }
     val title = d.ref
+    val folder by app.folder.state.collectAsState()
+    val inFolder = remember(folder, title.id) { folder.titles.any { it.ref.id == title.id } }
+    val online = title.imdbId != null && app.secrets.has(prefs.debrid.secret)
     val context = LocalContext.current
     val inLibrary = library.titles.any { it.title.id == title.id }
     val seasons = d.seasons
@@ -155,7 +158,7 @@ private fun TitleBody(
     val notOut = remember(title.released, title.year) { Release.notOutYet(title, Release.today()) }
     val primary: PlayTarget? = when {
         notOut -> null
-        title.imdbId == null -> null
+        title.imdbId == null && !inFolder -> null
         title.kind == Kind.Movie -> PlayTarget(title)
         continueAt != null -> PlayTarget(title, continueAt.season.toInt(), continueAt.episode.toInt())
         else -> d.episodes.filter { it.season > 0 }.minWithOrNull(compareBy({ it.season }, { it.episode }))?.let { PlayTarget(title, it.season, it.episode) }
@@ -173,7 +176,7 @@ private fun TitleBody(
     val left = progress?.takeIf { resuming }?.durationMs?.let { timeLeft((it - progress.positionMs).coerceAtLeast(0)) }
     LaunchedEffect(d.ref.id) { app.library.touch(title) }
     val episodes = remember(d, season) { season?.let { d.episodesIn(it) }.orEmpty() }
-    val showEpisodes = title.kind == Kind.Series && seasons.isNotEmpty() && title.imdbId != null
+    val showEpisodes = title.kind == Kind.Series && seasons.isNotEmpty() && (title.imdbId != null || inFolder)
 
     LazyColumn(Modifier.fillMaxSize().navigationBarsPadding(), contentPadding = PaddingValues(bottom = 32.dp)) {
         item(key = "hero") {
@@ -227,7 +230,7 @@ private fun TitleBody(
                         }
                     }
                     // Play starts a source by itself in these modes; this is the way to the list.
-                    if (prefs.playMode.startsAlone) {
+                    if (if (inFolder) online else prefs.playMode.startsAlone) {
                         OutlinedButton(onClick = { onChoose(primary) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                             AppIcon(R.drawable.ic_sources, contentDescription = null, size = 18.dp)
                             Spacer(Modifier.width(8.dp))
@@ -250,7 +253,7 @@ private fun TitleBody(
                         modifier = Modifier.clickable { storyOpen = !storyOpen },
                     )
                 }
-                if (title.imdbId == null && !notOut) {
+                if (title.imdbId == null && !inFolder && !notOut) {
                     Text("No IMDb ID is known for this title, so sources can't be looked up.", color = Palette.muted, style = MaterialTheme.typography.bodySmall)
                 }
             }

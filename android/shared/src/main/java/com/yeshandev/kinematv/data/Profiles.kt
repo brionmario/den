@@ -18,12 +18,12 @@ data class Profile(
     val name: String,
     /** Kept by name: one this version doesn't know falls back, rather than losing the profile. */
     @SerialName("avatar") private val avatarName: String = Avatar.Bear.name,
-    @SerialName("theme") private val themeName: String = AppTheme.Dusk.name,
+    @SerialName("theme") private val themeName: String = AppTheme.Ink.name,
 ) {
     constructor(id: String, name: String, avatar: Avatar, theme: AppTheme) : this(id, name, avatar.name, theme.name)
 
     val avatar: Avatar get() = Avatar.entries.find { it.name == avatarName } ?: Avatar.Bear
-    val theme: AppTheme get() = AppTheme.entries.find { it.name == themeName } ?: AppTheme.Dusk
+    val theme: AppTheme get() = AppTheme.entries.find { it.name == themeName } ?: AppTheme.Ink
 
     fun with(name: String = this.name, avatar: Avatar = this.avatar, theme: AppTheme = this.theme) = Profile(id, name, avatar, theme)
 }
@@ -45,7 +45,7 @@ class ProfileStore(private val dir: File) {
 
     private fun load(): ProfilesData =
         runCatching { json.decodeFromString(ProfilesData.serializer(), file.readText()) }.getOrNull()?.takeIf { it.profiles.isNotEmpty() }
-            ?: ProfilesData(listOf(Profile(FIRST_ID, "Me", Avatar.Bear, AppTheme.Dusk)), FIRST_ID)
+            ?: ProfilesData(listOf(Profile(FIRST_ID, "Me", Avatar.Bear, AppTheme.Ink)), FIRST_ID)
 
     /** Where a profile's library is kept. */
     fun folder(id: String): File = if (id == FIRST_ID) dir else File(File(dir, "profiles"), id)
@@ -76,7 +76,7 @@ class ProfileStore(private val dir: File) {
         return Profile(
             UUID.randomUUID().toString(), "",
             Avatar.entries.firstOrNull { a -> used.none { it.avatar == a } } ?: Avatar.Bear,
-            AppTheme.entries.firstOrNull { t -> used.none { it.theme == t } } ?: AppTheme.Dusk,
+            AppTheme.entries.firstOrNull { t -> used.none { it.theme == t } } ?: AppTheme.Ink,
         )
     }
 

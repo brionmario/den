@@ -94,6 +94,7 @@ private const val SITE = "https://kinematv.yeshandev.com"
 
 /** The settings pages, each one job. */
 private enum class Group(val label: String, val icon: Int) {
+    Folder("My folder", R.drawable.ic_folder),
     Debrid("Debrid account", R.drawable.ic_key),
     Playback("Playback", R.drawable.ic_play),
     Subtitles("Subtitles and audio", R.drawable.ic_captions),
@@ -116,6 +117,7 @@ fun SettingsScreen(app: PhoneApp, onBack: () -> Unit, startOn: String? = null) {
     BackHandler(enabled = group != null && fixed == null) { group = null }
     val prefs by app.settings.state.collectAsState()
     val profiles by app.profiles.state.collectAsState()
+    val folder by app.folder.state.collectAsState()
     Column(Modifier.fillMaxSize().background(Palette.background)) {
         TopAppBar(
             title = { Text(group?.label ?: "Settings") },
@@ -134,6 +136,7 @@ fun SettingsScreen(app: PhoneApp, onBack: () -> Unit, startOn: String? = null) {
                 null -> Column {
                     Group.entries.forEach { g ->
                         val summary = when (g) {
+                            Group.Folder -> folder.address?.name ?: "Play videos from your computer"
                             Group.Debrid -> prefs.debrid.label + if (app.secrets.has(prefs.debrid.secret)) "" else " · no ${prefs.debrid.noun} yet"
                             Group.Playback -> prefs.playMode.label
                             Group.Subtitles -> prefs.subtitleLanguages.joinToString(", ") { languageName(it) ?: it }
@@ -145,6 +148,7 @@ fun SettingsScreen(app: PhoneApp, onBack: () -> Unit, startOn: String? = null) {
                         GroupRow(g.label, summary, g.icon) { group = g }
                     }
                 }
+                Group.Folder -> FolderGroup(app)
                 Group.Debrid -> DebridGroup(app)
                 Group.Playback -> PlaybackGroup(app)
                 Group.Subtitles -> SubtitlesGroup(app)
@@ -177,7 +181,7 @@ private fun GroupRow(title: String, summary: String, icon: Int, onClick: () -> U
 }
 
 @Composable
-private fun Intro(text: String) {
+internal fun Intro(text: String) {
     Text(text, style = MaterialTheme.typography.bodyMedium, color = Palette.muted)
 }
 
@@ -187,12 +191,12 @@ private fun Label(text: String) {
 }
 
 @Composable
-private fun Hint(text: String) {
+internal fun Hint(text: String) {
     Text(text, style = MaterialTheme.typography.bodySmall, color = Palette.muted)
 }
 
 @Composable
-private fun Section(label: String, content: @Composable () -> Unit) {
+internal fun Section(label: String, content: @Composable () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Label(label)
         content()
@@ -237,7 +241,7 @@ private fun ChoiceRowCompact(label: String, detail: String?, selected: Boolean, 
 }
 
 @Composable
-private fun SwitchRow(title: String, body: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+internal fun SwitchRow(title: String, body: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable { onChange(!checked) }.padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -263,7 +267,7 @@ private fun DebridGroup(app: PhoneApp) {
     val hasKey = remember(revision) { DebridService.entries.associateWith { app.secrets.has(it.secret) } }
     val shown = pending ?: prefs.debrid
     val use = { s: DebridService -> app.settings.update { it.copy(debrid = s) } }
-    Intro("Sources play through the service you pick. Each keeps its own key.")
+    Intro("For online sources: what isn't in your folder. Sources play through the service you pick. Each keeps its own key.")
     Section("Play through") {
         Column(Modifier.fillMaxWidth().background(Palette.surface, RoundedCornerShape(12.dp))) {
             DebridService.entries.forEach { s ->
@@ -357,6 +361,8 @@ private fun CatalogGroup(app: PhoneApp) {
             app,
             Secret.Tmdb,
             check = { app.catalog.checkTmdb() },
+            // Another catalog may know the folder's names that the last one didn't.
+            onChanged = { app.folder.retryMissed(); app.refreshFolder(now = true) },
             help = "Copy the API Read Access Token from themoviedb.org/settings/api. " +
                 "This product uses the TMDB API but is not endorsed or certified by TMDB.",
         )

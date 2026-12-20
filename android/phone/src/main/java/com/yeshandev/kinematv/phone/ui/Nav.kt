@@ -1,6 +1,7 @@
 package com.yeshandev.kinematv.phone.ui
 
 import android.net.Uri
+import com.yeshandev.kinematv.data.FolderPlay
 import com.yeshandev.kinematv.model.Category
 import com.yeshandev.kinematv.model.Kind
 import com.yeshandev.kinematv.model.PlayTarget
@@ -72,7 +73,13 @@ class PlayRequest(
     val fallbacks: List<StreamCandidate> = emptyList(),
     val triedBefore: Int = 0,
     val failed: Set<String> = emptySet(),
+    /** Set when it plays from the viewer's own folder. */
+    val folder: FolderPlay? = null,
 )
+
+/** A file in the viewer's own folder, ready to play. */
+fun folderRequest(target: PlayTarget, play: FolderPlay, fromStart: Boolean) =
+    PlayRequest(target, play.url, play.source, play.file.name, fromStart, folder = play)
 
 /** One source of one torrent: its info hash and file index. */
 fun streamKey(s: StreamCandidate) = "${s.infoHash}:${s.fileIndex}"

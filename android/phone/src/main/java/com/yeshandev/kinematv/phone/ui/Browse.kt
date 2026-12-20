@@ -105,6 +105,11 @@ internal fun CatalogCredit(app: PhoneApp) {
 @Composable
 fun BrowseScreen(app: PhoneApp, kind: Kind, open: (TitleRef) -> Unit, listState: LazyListState) {
     val noun = if (kind == Kind.Movie) "movies" else "shows"
+    val folder by app.folder.state.collectAsState()
+    if (app.settings.state.collectAsState().value.folderOnly && folder.address != null) {
+        FolderGrid(app, kind, open)
+        return
+    }
     val genres = remember(kind) { Genre.rows(kind) }
     val prefs by app.settings.state.collectAsState()
     val tmdbRefused by app.catalog.tmdbRefused.collectAsState()

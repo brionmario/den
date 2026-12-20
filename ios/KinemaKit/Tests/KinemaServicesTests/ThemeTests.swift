@@ -29,21 +29,21 @@ import Testing
         #expect(contrast(c.mid, c.surface) >= 2)
     }
 
-    @Test func themeIsDuskUntilOneIsChosenAndThenKept() throws {
+    @Test func themeIsInkUntilOneIsChosenAndThenKept() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: dir) }
-        #expect(Settings(dir: dir).state.theme == .dusk)
+        #expect(Settings(dir: dir).state.theme == .ink)
         Settings(dir: dir).update { var p = $0; p.theme = .aurora; return p }
         #expect(Settings(dir: dir).state.theme == .aurora)
     }
 
-    @Test func anUnknownSavedThemeFallsBackToDusk() throws {
+    @Test func anUnknownSavedThemeFallsBackToInk() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
         try Data(#"{"theme":"gone","autoplay_next":false}"#.utf8).write(to: dir.appendingPathComponent("settings.json"))
         let state = Settings(dir: dir).state
-        #expect(state.theme == .dusk)
+        #expect(state.theme == .ink)
         #expect(!state.autoplayNext)
     }
 }

@@ -15,7 +15,7 @@ import com.yeshandev.kinematv.data.AppTheme
  * theme changes. The values are in shared/.../AppTheme.kt.
  */
 object Palette {
-    var theme by mutableStateOf(AppTheme.Dusk)
+    var theme by mutableStateOf(AppTheme.Ink)
     private val c get() = theme.colors
 
     val background get() = solid(c.background)

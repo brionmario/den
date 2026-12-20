@@ -112,6 +112,7 @@ import com.yeshandev.kinematv.data.SubtitleSize
 import com.yeshandev.kinematv.data.SubtitleStyle
 import com.yeshandev.kinematv.data.playerTracks
 import com.yeshandev.kinematv.data.streamHash
+import com.yeshandev.kinematv.data.subtitleConfigurations
 import com.yeshandev.kinematv.data.subtitleMime
 import com.yeshandev.kinematv.providers.SubtitleQuery
 import com.yeshandev.kinematv.model.PlayTarget
@@ -210,6 +211,7 @@ fun PlayerScreen(
     var interaction by remember { mutableIntStateOf(0) }
     var subtitles by remember { mutableStateOf<SubtitleView?>(null) }
     val prefs by app.settings.state.collectAsState()
+    val hasSources = remember { request.folder == null || (target.title.imdbId != null && app.secrets.has(app.settings.state.value.debrid.secret)) }
     val scope = rememberCoroutineScope()
     // Audio and subtitle tracks the player can play, refreshed whenever they change.
     var tracks by remember { mutableStateOf<List<PlayerTrack>>(emptyList()) }
@@ -281,13 +283,14 @@ fun PlayerScreen(
     fun mediaItem(link: String) = MediaItem.Builder()
         .setUri(link)
         .setMediaMetadata(MediaMetadata.Builder().setTitle("${target.title.name} ${target.label}").build())
+        .setSubtitleConfigurations(request.folder?.subtitleConfigurations().orEmpty())
         .build()
 
     // Kept, so the speed can switch its audio output between passthrough and decoding.
     val renderers = remember { KinemaRenderersFactory(context) }
     val player = remember {
         // Network through OkHttp; added subtitle files are read from app storage.
-        val dataSource = DefaultDataSource.Factory(context, OkHttpDataSource.Factory(Http.media))
+        val dataSource = DefaultDataSource.Factory(context, if (request.folder == null) OkHttpDataSource.Factory(Http.media) else OkHttpDataSource.Factory(Http.folderMedia).setDefaultRequestProperties(request.folder.headers))
         // Prefer the TV's hardware decoders, then other decoders on the TV. Video starts on
         // the player's own surface (see KinemaRenderersFactory).
         renderers.setEnableDecoderFallback(true)
@@ -479,7 +482,7 @@ fun PlayerScreen(
                         runCatching { subtitleTarget(Target(it, target.season?.toUInt(), target.episode?.toUInt())) }.getOrNull()
                     }
                     if (!hashTried) {
-                        hash = streamHash(url)
+                        hash = streamHash(url, request.folder)
                         hashTried = true
                     }
                     val query = SubtitleQuery(
@@ -680,7 +683,18 @@ fun PlayerScreen(
                 }
                 reconnecting = false
                 overlay = Overlay.None
-                error = when (e.errorCode) {
+                error = if (request.folder != null) when (e.errorCode) {
+                    PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
+                    PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
+                    PlaybackException.ERROR_CODE_DECODING_FAILED,
+                    -> "This TV can't decode this file's video or audio."
+                    PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS -> "This video isn't in your folder any more, or this TV needs pairing again in Settings."
+                    PlaybackException.ERROR_CODE_IO_UNSPECIFIED,
+                    PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
+                    PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,
+                    -> "${app.folder.state.value.address?.name ?: "Your computer"} isn't answering. Check that the folder server is running and both are on the same network."
+                    else -> "Playback failed (${e.errorCodeName})."
+                } else when (e.errorCode) {
                     PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
                     PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
                     PlaybackException.ERROR_CODE_DECODING_FAILED,
@@ -1042,7 +1056,7 @@ fun PlayerScreen(
                 onSpeed = { overlay = Overlay.Speed },
                 onEpisodes = if (target.title.kind == Kind.Series) onTitle else null,
                 qualityNow = qualityOf(app, stream),
-                onSources = { toSources() },
+                onSources = if (hasSources) ({ toSources() }) else null,
                 onNext = ::goNext,
                 skip = active?.takeIf { it.kind != SegmentKind.Credits },
                 onSkip = ::skip,
@@ -1109,7 +1123,7 @@ fun PlayerScreen(
                     player.play()
                 },
                 onNext = ::goNext,
-                onSources = { toSources() },
+                onSources = if (hasSources) ({ toSources() }) else null,
                 onTitle = onTitle,
             )
             Overlay.UpNext -> next?.let { n ->
@@ -1189,8 +1203,8 @@ fun PlayerScreen(
             ) {
                 Text(message, style = MaterialTheme.typography.titleMedium, color = Palette.error)
                 Row(horizontalArrangement = Arrangement.spacedBy(Spacing.buttons)) {
-                    Button(onClick = { toSources(failedNow = true) }, modifier = Modifier.focusRequester(actionFocus)) { Text("Pick another source") }
-                    OutlinedButton(onClick = onExit) { Text("Back") }
+                    if (hasSources) Button(onClick = { toSources(failedNow = true) }, modifier = Modifier.focusRequester(actionFocus)) { Text("Pick another source") }
+                    OutlinedButton(onClick = onExit, modifier = if (hasSources) Modifier else Modifier.focusRequester(actionFocus)) { Text("Back") }
                 }
             }
         } else if (ended) {
@@ -1542,7 +1556,8 @@ private fun Controls(
     onEpisodes: (() -> Unit)?,
     /** The playing source's quality, for the Sources button. */
     qualityNow: String?,
-    onSources: () -> Unit,
+    /** Null when there are none to change to: a file from the folder and no debrid account. */
+    onSources: (() -> Unit)?,
     onNext: (PlayTarget) -> Unit,
     skip: Segment?,
     onSkip: (Segment) -> Unit,
@@ -1574,7 +1589,7 @@ private fun Controls(
                 Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(Spacing.buttons)) {
                     ActionPill(R.drawable.ic_captions, "Subtitles and audio", subtitleNow, onTracks, Modifier.weight(1f, fill = false))
                     ActionPill(R.drawable.ic_speed, "Speed", speedLabel(speed), onSpeed)
-                    ActionPill(R.drawable.ic_sources, "Sources", qualityNow, onSources)
+                    if (onSources != null) ActionPill(R.drawable.ic_sources, "Sources", qualityNow, onSources)
                     if (onEpisodes != null) ActionPill(R.drawable.ic_episodes, "Episodes", null, onEpisodes)
                     if (skip != null) {
                         OutlinedButton(onClick = { onSkip(skip) }) {
@@ -1684,7 +1699,8 @@ private fun InfoPanel(
     onResume: () -> Unit,
     onRestart: () -> Unit,
     onNext: (PlayTarget) -> Unit,
-    onSources: () -> Unit,
+    /** Null when there are none to change to: a file from the folder and no debrid account. */
+    onSources: (() -> Unit)?,
     onTitle: () -> Unit,
 ) {
     val episode = detail?.episodes?.firstOrNull { it.season == target.season && it.episode == target.episode }
@@ -1728,7 +1744,7 @@ private fun InfoPanel(
             PanelAction(R.drawable.ic_play, "Resume playing", onResume, Modifier.focusRequester(firstFocus))
             PanelAction(R.drawable.ic_restart, "Play from beginning", onRestart)
             if (next != null) PanelAction(R.drawable.ic_skip_next, "Next episode  ·  ${episodeLabel(next.season, next.episode) ?: next.title.name}", { onNext(next) })
-            PanelAction(R.drawable.ic_sources, "Other sources", onSources)
+            if (onSources != null) PanelAction(R.drawable.ic_sources, "Other sources", onSources)
             // Back already leaves the player; this leaves it for the title's page, the way
             // the Resume screen does.
             PanelAction(R.drawable.ic_info, if (target.title.kind == Kind.Series) "Episodes and more" else "More about this film", onTitle)

@@ -19,6 +19,8 @@ enum class Secret(val key: String, val label: String) {
     OpenSubtitlesKey("opensubtitles_key", "OpenSubtitles API key"),
     OpenSubtitlesUser("opensubtitles_user", "OpenSubtitles username"),
     OpenSubtitlesPassword("opensubtitles_password", "OpenSubtitles password"),
+    /** From pairing with the viewer's own folder server; never typed. */
+    FolderToken("folder_token", "Folder access"),
 }
 
 /**

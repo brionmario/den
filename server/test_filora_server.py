@@ -90,6 +90,25 @@ class ServerTest(unittest.TestCase):
         r, data = self.pair("123 456")
         self.assertEqual((r.status, json.loads(data)["token"]), (200, self.config.token))
 
+    def test_a_browser_pairs_with_a_cookie(self):
+        r, data = self.ask("POST", "/api/pair", {"Content-Type": "application/json"}, json.dumps({"code": "123456", "browser": True}), token=False)
+        self.assertNotIn(self.config.token.encode(), data)
+        cookie = r.getheader("Set-Cookie")
+        self.assertTrue("HttpOnly" in cookie and "SameSite=Strict" in cookie)
+        self.assertEqual(self.ask("GET", "/api/library", {"Cookie": "a=b; " + cookie.split(";")[0]}, token=False)[0].status, 200)
+        for wrong in ("den=", "den=nope", "den", "xden=" + self.config.token):
+            self.assertEqual(self.ask("GET", "/api/library", {"Cookie": wrong}, token=False)[0].status, 401)
+
+    def test_serves_the_browser_pages_and_nothing_beside_them(self):
+        r, data = self.ask("GET", "/", token=False)
+        self.assertEqual(r.status, 200)
+        self.assertIn(b"The Den", data)
+        self.assertIn("script-src 'self'", r.getheader("Content-Security-Policy"))
+        for path in fs.PAGES:
+            self.assertEqual(self.ask("GET", path, token=False)[0].status, 200, path)
+        for path in ("/web/../filora_server.py", "/web/names.test.js", "/web/"):
+            self.assertEqual(self.ask("GET", path)[0].status, 404, path)
+
     def test_wrong_codes_close_pairing(self):
         for _ in range(5):
             self.assertEqual(self.pair("000000")[0].status, 403)

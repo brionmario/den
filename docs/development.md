@@ -20,7 +20,9 @@ accepts.
 | `ios/KinemaKit/.../AppTheme.swift` | The iPad and iPhone app's colour themes. Screens read them through `Palette` in `ios/Kinema/UI/Theme.swift`, never as fixed colours. |
 | `ios/KinemaKit/.../Profiles.swift` | Who is watching. Each profile has its own `Library`, `RecentSearches` and theme; `AppModel.use` swaps them. Keys, the folder and the other settings are shared by all. |
 | `ios/Kinema/UI/Glass.swift` | `glass(_:)`: Liquid Glass on iOS 26, material before it. Use it for controls that float over pictures, not for rows of content. |
-| `server/` | The folder server: shares a folder of videos with the iPad and iPhone app. One Python file, standard library only. |
+| `server/` | The folder server: shares a folder of videos with the apps. One Python file, standard library only. |
+| `server/web/` | The Den in a browser, served at `/`. Plain files with no build step, written for iPadOS 15's Safari: no newer syntax. `names.js` has the rules of `FolderName.swift` and `FolderName.kt`; change the three together. |
+| `android/shared/.../data/Folder*.kt` | The folder on Android: finding the server, pairing, the library and what plays. Both apps use it. |
 | `site/` | The website (GitHub Pages): home, features, guide, roadmap. |
 | `scripts/` | `upstream-check.sh`, `tv-install.sh`, `ipad-install.sh`, `release.sh`, `make-gif.swift`. |
 
@@ -77,8 +79,10 @@ has no focus handling to keep.
   written to disk.
 - Tokens are encrypted with an Android Keystore key and sent only to their
   own service.
-- The folder server's token is in the Keychain and goes in a header, never in
-  a link. The server answers home-network addresses only, and only reads. A
+- The folder server's token is in the Keychain (encrypted on Android) and goes
+  in a header, never in a link. A browser holds it in an `HttpOnly` cookie. The
+  connection is plain HTTP: on Android `Http.folder` alone may use it, and only
+  for private addresses; every other client refuses anything but HTTPS. The server answers home-network addresses only, and only reads. A
   file's title is looked up in the viewer's catalog; nothing else about the
   folder leaves the network.
 - A new service gets only what it needs (IntroDB: IMDb ID, season, episode),

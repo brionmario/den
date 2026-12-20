@@ -38,6 +38,20 @@ SUBTITLE = {".srt", ".vtt", ".ass", ".ssa"}
 SAMPLE = re.compile(r"(^|[ ._-])sample([ ._-]|$)", re.I)
 RESCAN_SECONDS = 15
 CHUNK = 256 * 1024
+COOKIE = "den"
+WEB = Path(__file__).resolve().parent / "web"
+PAGES = {
+    "/": ("index.html", "text/html; charset=utf-8"),
+    "/web/app.js": ("app.js", "text/javascript; charset=utf-8"),
+    "/web/names.js": ("names.js", "text/javascript; charset=utf-8"),
+    "/web/style.css": ("style.css", "text/css; charset=utf-8"),
+    "/web/icon.png": ("icon.png", "image/png"),
+    "/web/favicon.svg": ("favicon.svg", "image/svg+xml"),
+}
+# Scripts from here only; posters from anywhere over HTTPS; names to Cinemeta.
+PAGE_POLICY = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https:; "
+               "media-src 'self' blob:; connect-src 'self' https://v3-cinemeta.strem.io; base-uri 'none'; "
+               "form-action 'self'; frame-ancestors 'none'")
 
 
 def default_config_path():
@@ -225,7 +239,8 @@ class Handler(BaseHTTPRequestHandler):
             self.close_connection = True
             return self.error(413, "Too long.")
         try:
-            code = json.loads(self.rfile.read(length))["code"]
+            data = json.loads(self.rfile.read(length))
+            code = data["code"]
         except (ValueError, KeyError, TypeError):
             return self.error(400, "Send the code.")
         result = self.server.pairing.check(code)
@@ -234,6 +249,9 @@ class Handler(BaseHTTPRequestHandler):
         if not result:
             return self.error(403, "That isn't the code shown on the computer.")
         print(f"Paired with {self.client_address[0]}", flush=True)
+        if data.get("browser"):
+            # A browser's token goes in a cookie its scripts can't read, not in the answer.
+            return self.json(self.info(), headers={"Set-Cookie": f"{COOKIE}={self.server.config.token}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Strict"})
         self.json({**self.info(), "token": self.server.config.token})
 
     def route(self, body):
@@ -242,6 +260,8 @@ class Handler(BaseHTTPRequestHandler):
         path = urlsplit(self.path).path
         if path == "/api/info":
             return self.json(self.info(), body=body)
+        if path in PAGES:
+            return self.page(*PAGES[path], body)
         if not self.authorised():
             return self.error(401, "Pair this device again.", body=body)
         if path == "/api/library":
@@ -260,20 +280,43 @@ class Handler(BaseHTTPRequestHandler):
         return False
 
     def authorised(self):
+        token = self.server.config.token.encode()
         given = self.headers.get("Authorization", "")
-        return hmac.compare_digest(given.encode(), f"Bearer {self.server.config.token}".encode())
+        if given:
+            return hmac.compare_digest(given.encode(), b"Bearer " + token)
+        cookie = re.search(rf"(?:^|;\s*){COOKIE}=([^;]*)", self.headers.get("Cookie", ""))
+        return bool(cookie) and hmac.compare_digest(cookie[1].encode(), token)
+
+    def page(self, name, kind, body):
+        """One file of The Den in a browser, from web/ beside this file."""
+        try:
+            data = (WEB / name).read_bytes()
+        except OSError:
+            return self.error(404, "The browser pages aren't here. Keep the web folder beside the server.", body=body)
+        self.send_response(200)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-cache")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Content-Security-Policy", PAGE_POLICY)
+        self.end_headers()
+        if body:
+            self.wfile.write(data)
 
     def info(self):
         c = self.server.config
         return {"app": "filora-server", "version": VERSION, "id": c.id, "name": c.name,
                 "address": local_address()}
 
-    def json(self, value, code=200, body=True):
+    def json(self, value, code=200, body=True, headers=None):
         data = json.dumps(value).encode()
         self.send_response(code)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-store")
+        for name, value in (headers or {}).items():
+            self.send_header(name, value)
         self.end_headers()
         if body:
             self.wfile.write(data)
@@ -436,6 +479,8 @@ def main(argv=None):
 
     Code      {code}
     Address   {local_address()}:{config.port}   (only if it isn't listed)
+
+  On a device without the app, open http://{local_address()}:{config.port} in its browser.
 
   Keep this window open while you watch. Press Control-C to stop.
 """, flush=True)

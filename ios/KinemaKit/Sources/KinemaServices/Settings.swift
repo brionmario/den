@@ -150,7 +150,7 @@ public struct Prefs: Sendable, Equatable {
     public var subtitleSize: SubtitleSize = .medium
     /** Show only what is in the viewer's own folder, while one is connected. */
     public var folderOnly = false
-    public var theme: AppTheme = .dusk
+    public var theme: AppTheme = .ink
 
     public init() {}
 }

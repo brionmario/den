@@ -96,7 +96,7 @@ fun KinemaRoot(
     val settled = { nav.currentBackStackEntry?.lifecycle?.currentState == Lifecycle.State.RESUMED }
     val openTitle: (TitleRef) -> Unit = { if (settled()) nav.navigate(Routes.detail(Handoff.title(it))) }
     val openResume: (TitleRef) -> Unit = { if (settled()) nav.navigate(Routes.resume(Handoff.title(it))) }
-    val openSources: (PlayTarget) -> Unit = { if (settled()) nav.navigate(Routes.sources(Handoff.target(it))) }
+    val openSources: (PlayTarget) -> Unit = { if (settled()) nav.navigate(folderRoute(app, it) ?: Routes.sources(Handoff.target(it))) }
     val chooseSource: (PlayTarget) -> Unit = {
         if (settled()) {
             val key = Handoff.target(it)
@@ -250,9 +250,10 @@ fun KinemaRoot(
                 ref,
                 onPlay = { target, fromStart ->
                     if (nav.shows(entry)) {
-                        val key = Handoff.target(target)
-                        if (fromStart) Handoff.fromStart = key
-                        nav.navigate(Routes.sources(key))
+                        nav.navigate(folderRoute(app, target, fromStart) ?: Handoff.target(target).let { key ->
+                            if (fromStart) Handoff.fromStart = key
+                            Routes.sources(key)
+                        })
                     }
                 },
                 // In place of the Resume screen, so Back never comes round to it again.
@@ -363,9 +364,10 @@ fun KinemaRoot(
                 },
                 onNext = { next, auto ->
                     if (nav.shows(entry)) {
-                        val target = Handoff.target(next)
-                        if (auto) Handoff.autoPlay = target
-                        leaveFor(next.title, Routes.sources(target))
+                        leaveFor(next.title, folderRoute(app, next) ?: Handoff.target(next).let { key ->
+                            if (auto) Handoff.autoPlay = key
+                            Routes.sources(key)
+                        })
                     }
                 },
                 onTitle = { toTitle(request.target.title) },
@@ -383,9 +385,11 @@ fun KinemaRoot(
         val title = app.library.state.value.knownTitle(open.id) ?: return@LaunchedEffect
         nav.popBackStack(Routes.HOME, inclusive = false)
         nav.navigate(Routes.resume(Handoff.title(title)))
-        val target = Handoff.target(PlayTarget(title, open.season, open.episode))
-        Handoff.autoPlay = target
-        nav.navigate(Routes.sources(target))
+        val target = PlayTarget(title, open.season, open.episode)
+        nav.navigate(folderRoute(app, target) ?: Handoff.target(target).let { key ->
+            Handoff.autoPlay = key
+            Routes.sources(key)
+        })
     }
     }
 }

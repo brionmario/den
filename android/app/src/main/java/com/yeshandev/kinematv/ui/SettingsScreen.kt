@@ -87,6 +87,7 @@ import com.yeshandev.kinematv.core.commonLanguages
 import com.yeshandev.kinematv.core.languageName
 
 private enum class Group(val label: String, val icon: Int) {
+    Folder("My folder", R.drawable.ic_folder),
     Phone("From your phone", R.drawable.ic_phone),
     Debrid("Debrid account", R.drawable.ic_key),
     Sources("Sources", R.drawable.ic_sources),
@@ -190,6 +191,7 @@ fun SettingsScreen(app: KinemaApp, listState: LazyListState) {
                     .focusGroup(),
             ) {
                 when (group) {
+                    Group.Folder -> item { FolderGroup(app) }
                     Group.Phone -> item { PhoneSetupGroup(app) }
                     Group.Debrid -> item { DebridGroup(app) }
                     Group.Sources -> item { SourcesGroup(app) }
@@ -250,7 +252,7 @@ private fun DebridGroup(app: KinemaApp) {
     val shown = pending ?: prefs.debrid
     val use = { s: DebridService -> app.settings.update { it.copy(debrid = s) } }
     Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
-        Header("Debrid account", "Sources play through the one you pick. Each keeps its own key.")
+        Header("Debrid account", "For online sources: what isn't in your folder. They play through the one you pick; each keeps its own key.")
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Label("Play through")
             DebridService.entries.forEach { s ->
@@ -383,6 +385,8 @@ private fun CatalogGroup(app: KinemaApp) {
                 app,
                 Secret.Tmdb,
                 check = { app.catalog.checkTmdb() },
+                // Another catalog may know the folder's names that the last one didn't.
+                onChanged = { app.folder.retryMissed(); app.refreshFolder(now = true) },
                 help = "Copy the API Read Access Token from themoviedb.org/settings/api. " +
                     "This product uses the TMDB API but is not endorsed or certified by TMDB.",
             )

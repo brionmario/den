@@ -1,5 +1,7 @@
 package com.yeshandev.kinematv.ui
 
+import com.yeshandev.kinematv.KinemaApp
+import com.yeshandev.kinematv.data.FolderPlay
 import com.yeshandev.kinematv.model.Category
 import com.yeshandev.kinematv.model.Kind
 import com.yeshandev.kinematv.model.PlayTarget
@@ -76,7 +78,14 @@ class PlayRequest(
     val fallbacks: List<StreamCandidate> = emptyList(),
     val triedBefore: Int = 0,
     val failed: Set<String> = emptySet(),
+    /** Set when it plays from the viewer's own folder. */
+    val folder: FolderPlay? = null,
 )
+
+/** The route that plays [target] from the viewer's own folder, or null when it isn't there. */
+fun folderRoute(app: KinemaApp, target: PlayTarget, fromStart: Boolean = false): String? = app.folder.play(target)?.let { play ->
+    Routes.player(Handoff.play(PlayRequest(target, play.url, play.source, play.file.name, fromStart, folder = play)))
+}
 
 /** One source of one torrent: its info hash and file index. */
 internal fun streamKey(s: StreamCandidate) = "${s.infoHash}:${s.fileIndex}"

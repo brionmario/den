@@ -55,7 +55,36 @@ object Http {
         .readTimeout(20, TimeUnit.SECONDS)
         .followRedirects(false)
         .followSslRedirects(false)
+        // Android is told to allow plain HTTP for the viewer's own folder, so the rule that
+        // everything else goes over HTTPS is kept here.
+        .addNetworkInterceptor { chain ->
+            if (!chain.request().isHttps && chain.connection()?.route()?.socketAddress?.address?.isLoopbackAddress != true) throw IOException("HTTPS only")
+            chain.proceed(chain.request())
+        }
         .build()
+
+    /**
+     * The viewer's own folder server, over plain HTTP: only to an address inside the home
+     * network, whatever a name leads to, and never redirected.
+     */
+    val folder: OkHttpClient by lazy {
+        client.newBuilder()
+            .connectTimeout(5, TimeUnit.SECONDS)
+            .apply { networkInterceptors().clear() }
+            .addNetworkInterceptor { chain ->
+                if (chain.connection()?.route()?.socketAddress?.address?.let(::onHomeNetwork) != true) throw IOException("Outside the home network")
+                chain.proceed(chain.request())
+            }
+            .build()
+    }
+
+    /** [folder] for a video, which takes as long as it takes. */
+    val folderMedia: OkHttpClient by lazy { folder.newBuilder().callTimeout(0, TimeUnit.SECONDS).build() }
+
+    /** Private, link-local and loopback addresses. */
+    internal fun onHomeNetwork(a: java.net.InetAddress): Boolean =
+        a.isLoopbackAddress || a.isLinkLocalAddress || a.isSiteLocalAddress ||
+            (a is java.net.Inet6Address && a.address[0].toInt() and 0xFE == 0xFC)
 
     /** Cinemeta redirects catalogs to a sibling host; only its own HTTPS hosts are allowed. */
     private val cinemetaHosts = setOf("v3-cinemeta.strem.io", "cinemeta-catalogs.strem.io")

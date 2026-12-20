@@ -44,7 +44,7 @@ public struct Profile: Codable, Sendable, Equatable, Identifiable {
         id = try c.decode(String.self, forKey: .id)
         name = try c.decode(String.self, forKey: .name)
         avatar = (try? c.decode(Avatar.self, forKey: .avatar)) ?? .bear
-        theme = (try? c.decode(AppTheme.self, forKey: .theme)) ?? .dusk
+        theme = (try? c.decode(AppTheme.self, forKey: .theme)) ?? .ink
     }
 }
 
@@ -69,7 +69,7 @@ public final class ProfileStore: Observable, @unchecked Sendable {
     private let registrar = ObservationRegistrar()
 
     /** [dir] nil keeps the profiles in memory only. [theme] is the first profile's, when none are saved yet. */
-    public init(dir: URL?, theme: AppTheme = .dusk) {
+    public init(dir: URL?, theme: AppTheme = .ink) {
         self.dir = dir
         let first = State(profiles: [Profile(id: Self.firstId, name: "Me", avatar: .bear, theme: theme)], currentId: Self.firstId)
         let saved = dir.flatMap { try? Data(contentsOf: $0.appendingPathComponent("profiles.json")) }
@@ -114,7 +114,7 @@ public final class ProfileStore: Observable, @unchecked Sendable {
         return Profile(
             id: UUID().uuidString, name: "",
             avatar: Avatar.allCases.first { a in !used.contains { $0.avatar == a } } ?? .paw,
-            theme: AppTheme.allCases.first { t in !used.contains { $0.theme == t } } ?? .dusk
+            theme: AppTheme.allCases.first { t in !used.contains { $0.theme == t } } ?? .ink
         )
     }
 

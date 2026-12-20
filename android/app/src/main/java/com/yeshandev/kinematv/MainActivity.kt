@@ -37,6 +37,11 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        (application as KinemaApp).refreshFolder()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         ResumeLink.parse(intent.dataString)?.let { link.value = it }

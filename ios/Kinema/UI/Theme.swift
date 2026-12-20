@@ -8,7 +8,7 @@ import SwiftUI
 enum Palette {
     @Observable
     final class Current {
-        var colors = AppTheme.dusk.colors
+        var colors = AppTheme.ink.colors
     }
 
     static let current = Current()

@@ -69,8 +69,8 @@ internal fun Backdrop(app: PhoneApp, title: TitleRef, modifier: Modifier = Modif
 }
 
 /** Whether Play can start [title] at once: a film that is out, or a show left partway. Otherwise its page has the episodes. */
-internal fun playable(title: TitleRef, library: LibraryData): Boolean =
-    title.imdbId != null && !Release.notOutYet(title, Release.today()) && (title.kind == Kind.Movie || library.resumePoint(title.id) != null)
+internal fun playable(app: PhoneApp, title: TitleRef, library: LibraryData): Boolean =
+    (title.imdbId != null || app.folder.title(title.id) != null) && !Release.notOutYet(title, Release.today()) && (title.kind == Kind.Movie || library.resumePoint(title.id) != null)
 
 /** What was left partway: one tap on a card carries on. Nothing when there is none. */
 @Composable
@@ -165,7 +165,7 @@ internal fun TitleRow(app: PhoneApp, title: TitleRef, library: LibraryData, open
             Text(title.name, style = MaterialTheme.typography.titleSmall, color = Palette.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(listOfNotNull(title.year, if (title.kind == Kind.Movie) "Movie" else "Show").joinToString(" \u00b7 "), style = MaterialTheme.typography.bodySmall, color = Palette.muted, maxLines = 1)
         }
-        if (playable(title, library)) {
+        if (playable(app, title, library)) {
             FilledTonalIconButton(onClick = play) { AppIcon(R.drawable.ic_play, contentDescription = "Play ${title.name}") }
         } else {
             val saved = library.titles.any { it.title.id == title.id }

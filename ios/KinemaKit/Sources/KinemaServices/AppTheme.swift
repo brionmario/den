@@ -2,7 +2,7 @@ import Foundation
 
 /** The app's colour themes. The raw value is what Settings saves. */
 public enum AppTheme: String, CaseIterable, Codable, Sendable {
-    case dusk, seventies, velvet, midnight, aurora, ember, pine, citrus, violet, popcorn, ink
+    case ink, dusk, seventies, velvet, midnight, aurora, ember, pine, citrus, violet, popcorn
 
     public var label: String { rawValue.capitalized }
 

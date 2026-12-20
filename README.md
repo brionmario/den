@@ -21,7 +21,7 @@
 
 <p align="center">
   <img src="docs/screenshots/the-den-devices.jpg" width="100%" alt="The Den drawn on a TV, an iPad, a browser window and an iPhone, with the line: Your films, in every room of the house"><br>
-  <sub>The design on every screen. The iPhone and iPad app is here today; the TV and browser versions are designs so far.</sub>
+  <sub>The design on every screen. The iPhone, iPad, Android phone and browser versions are here today; the TV pictures are designs so far.</sub>
 </p>
 
 <p align="center">
@@ -40,6 +40,7 @@
 - [Set it up](#set-it-up)
 - [Add TMDB](#add-tmdb)
 - [Name your files](#name-your-files)
+- [In a browser](#in-a-browser)
 - [Themes](#themes)
 - [Server options](#server-options)
 - [Online sources](#online-sources)
@@ -122,6 +123,20 @@ and is sent only to TMDB.
 | Subtitles | `Film (2019).en.srt`, beside the video |
 | To settle a match | `Film {imdb-tt0111161}.mkv` |
 
+## In a browser
+
+The folder server has The Den in it too, for a device the apps don't run on,
+such as an iPad Air 2 (the app needs iPadOS 18). It needs Safari 15 or a newer
+browser.
+
+1. Start the server, and open the `http://` address it shows on the other device.
+2. Type the six-digit code.
+3. On an iPad or iPhone, tap **Share**, then **Add to Home Screen**. It opens
+   full screen from its own icon, and may ask for the code once more.
+
+It plays what the browser can: MP4 with H.264 video is safe, and Safari doesn't
+play MKV. Your place in each video is kept in that browser.
+
 ## Themes
 
 Tap your picture at the top right, then **Theme**, and choose one. The whole
@@ -129,7 +144,8 @@ app changes at once, and each profile keeps its own.
 
 | Theme | Colours |
 | --- | --- |
-| **Dusk**, the one it starts with | Purple sky, last light |
+| **Ink**, the one it starts with | Black and white |
+| **Dusk** | Purple sky, last light |
 | **Seventies** | Burnt orange and brown |
 | **Velvet** | Cinema seats and curtains |
 | **Midnight** | Navy with a warm window |
@@ -139,7 +155,6 @@ app changes at once, and each profile keeps its own.
 | **Citrus** | Bright, hard to miss |
 | **Violet** | Lavender on near black |
 | **Popcorn** | Deep red and cream |
-| **Ink** | Black and white |
 
 To add your own, add a case to
 [`AppTheme.swift`](ios/KinemaKit/Sources/KinemaServices/AppTheme.swift): six
@@ -168,19 +183,21 @@ or TorBox account. It is optional: without one, The Den plays your folder.
 
 ## Android apps
 
+Both play from your folder: open **Settings › My folder**, pick your computer and
+type the code.
+
 **Phone.** The Den for Android follows Material 3, with the same profiles, My Den
-and themes as the iPhone app. It doesn't play from a folder yet. There is no
-download of it so far: build it, with Java 17 and the Android SDK, and install it
+and themes as the iPhone app. There is no download of it so far: build it, with Java 17 and the Android SDK, and install it
 on a phone that has USB debugging on.
 
 ```sh
 cd android && ./gradlew :phone:installDebug
 ```
 
-**TV.** The Android TV app is still Filora's, under its own name. See
-[docs/filora.md](docs/filora.md), and get it from
-[Filora](https://github.com/PasinduYeshan/filora/releases/latest). The phone app
-there is Filora's too, with its older look.
+**TV.** The Android TV app still has Filora's name and look. To play from a
+folder, build it from here with `./gradlew :app:installDebug`.
+[Filora's own releases](https://github.com/PasinduYeshan/filora/releases/latest)
+don't have that; [docs/filora.md](docs/filora.md) covers the rest of the app.
 
 ## Work on it
 
@@ -189,7 +206,7 @@ there is Filora's too, with its older look.
 | [`ios/`](ios) | The iPhone and iPad app: Swift and SwiftUI |
 | [`ios/KinemaKit`](ios/KinemaKit) | Its rules and services, apart from the screens |
 | [`docs/brand`](docs/brand) | The logo, app icon and favicon |
-| [`server/`](server) | The folder server: one Python file, standard library only |
+| [`server/`](server) | The folder server, standard library only, and The Den in a browser (`web/`) |
 | [`android/`](android), [`site/`](site) | The Android phone app, and Filora's TV app and website |
 
 ```sh
@@ -198,6 +215,7 @@ cd ios && xcodegen generate && open Kinema.xcodeproj   # the app
 
 (cd ios/KinemaKit && swift test)     # rules and services
 (cd server && python3 -m unittest)   # the folder server
+node --test server/web/names.test.js # file names, in the browser version
 ```
 
 Conventions are in [docs/development.md](docs/development.md). Some names in

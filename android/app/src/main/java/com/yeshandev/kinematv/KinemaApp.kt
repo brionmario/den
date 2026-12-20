@@ -9,6 +9,8 @@ import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.crossfade
 import com.yeshandev.kinematv.data.Catalog
 import com.yeshandev.kinematv.data.ContinueProvider
+import com.yeshandev.kinematv.data.FolderFinder
+import com.yeshandev.kinematv.data.FolderLibrary
 import com.yeshandev.kinematv.data.Http
 import com.yeshandev.kinematv.data.Library
 import com.yeshandev.kinematv.data.Playback
@@ -36,6 +38,8 @@ class KinemaApp : Application(), SingletonImageLoader.Factory, UpdaterHost {
     lateinit var secrets: SecretStore
     lateinit var settings: Settings
     lateinit var library: Library
+    lateinit var finder: FolderFinder
+    lateinit var folder: FolderLibrary
     lateinit var catalog: Catalog
     lateinit var recentSearches: RecentSearches
     lateinit var playback: Playback
@@ -59,7 +63,9 @@ class KinemaApp : Application(), SingletonImageLoader.Factory, UpdaterHost {
         }
         settings = Settings(this)
         library = Library(filesDir)
-        catalog = Catalog(settings, secrets)
+        finder = FolderFinder(this)
+        folder = FolderLibrary(filesDir, { secrets.get(Secret.FolderToken) }, { secrets.set(Secret.FolderToken, it) }, finder::locate)
+        catalog = Catalog(settings, secrets, folder)
         recentSearches = RecentSearches(this)
         updater = Updater(this, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE.toLong(), Releases.APK_NAME, device = "TV")
         playback = Playback(settings, secrets)
@@ -82,6 +88,22 @@ class KinemaApp : Application(), SingletonImageLoader.Factory, UpdaterHost {
                 delay(2_000)
             }
         }
+    }
+
+    /** Settings went from the code box to the connected page: focus moves with it. Read once. */
+    var folderJustConnected = false
+
+    /** Reads the folder again in the background; at most every half minute unless [now]. */
+    fun refreshFolder(now: Boolean = false) {
+        appScope.launch { folder.refresh(now, catalog::match) }
+    }
+
+    suspend fun connectFolder(host: String, port: Int, code: String) {
+        folder.pair(host, port, code)
+        folderJustConnected = true
+        // With no other way to play, the folder is all there is to show.
+        if (!secrets.has(settings.state.value.debrid.secret)) settings.update { it.copy(folderOnly = true) }
+        refreshFolder(now = true)
     }
 
     /**

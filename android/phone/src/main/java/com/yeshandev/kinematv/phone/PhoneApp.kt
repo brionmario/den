@@ -10,6 +10,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import coil3.request.crossfade
 import com.yeshandev.kinematv.data.Catalog
+import com.yeshandev.kinematv.data.FolderFinder
+import com.yeshandev.kinematv.data.FolderLibrary
 import com.yeshandev.kinematv.data.Http
 import com.yeshandev.kinematv.data.Library
 import com.yeshandev.kinematv.data.Playback
@@ -36,6 +38,8 @@ class PhoneApp : Application(), SingletonImageLoader.Factory, UpdaterHost {
     lateinit var secrets: SecretStore
     lateinit var settings: Settings
     lateinit var profiles: ProfileStore
+    lateinit var finder: FolderFinder
+    lateinit var folder: FolderLibrary
     lateinit var catalog: Catalog
     lateinit var playback: Playback
     lateinit var openSubtitles: OpenSubtitles
@@ -69,7 +73,9 @@ class PhoneApp : Application(), SingletonImageLoader.Factory, UpdaterHost {
         profiles = ProfileStore(filesDir)
         choosingProfile = profiles.state.value.profiles.size > 1
         Palette.theme = profiles.state.value.current.theme
-        catalog = Catalog(settings, secrets)
+        finder = FolderFinder(this)
+        folder = FolderLibrary(filesDir, { secrets.get(Secret.FolderToken) }, { secrets.set(Secret.FolderToken, it) }, finder::locate)
+        catalog = Catalog(settings, secrets, folder)
         updater = Updater(this, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE.toLong(), Releases.PHONE_APK_NAME, device = "phone", latestUrl = LATEST_URL)
         playback = Playback(settings, secrets)
         openSubtitles = OpenSubtitles(
@@ -81,6 +87,18 @@ class PhoneApp : Application(), SingletonImageLoader.Factory, UpdaterHost {
             },
             userAgent = "KinemaTV v${BuildConfig.VERSION_NAME}",
         )
+    }
+
+    /** Reads the folder again in the background; at most every half minute unless [now]. */
+    fun refreshFolder(now: Boolean = false) {
+        appScope.launch { folder.refresh(now, catalog::match) }
+    }
+
+    suspend fun connectFolder(host: String, port: Int, code: String) {
+        folder.pair(host, port, code)
+        // With no other way to play, the folder is all there is to show.
+        if (!secrets.has(settings.state.value.debrid.secret)) settings.update { it.copy(folderOnly = true) }
+        refreshFolder(now = true)
     }
 
     /** Changes to a profile with its own watchlist, history, searches and theme. */

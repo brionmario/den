@@ -29,6 +29,9 @@ jobs:
         if: hashFiles('server/test_filora_server.py') != ''
         working-directory: server
         run: python3 -m unittest
+      - name: Browser version's file name tests
+        if: hashFiles('server/web/names.test.js') != ''
+        run: node --test server/web/names.test.js
       - name: Core and services tests
         if: hashFiles('ios/project.yml') != ''
         working-directory: ios/KinemaKit

@@ -1,8 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- HTTPS only, on every Android version (cleartext is already off by default from Android 9).
+<!-- Plain HTTP is allowed here only because the viewer's own folder server speaks it and this
+     file can't name "the home network". Http.kt holds the real rule: the folder's client
+     reaches private addresses only, and every other client refuses anything but HTTPS.
      Only the system's certificate authorities are trusted, never ones a user installs. -->
-<network-security-config>
-    <base-config cleartextTrafficPermitted="false">
+<network-security-config xmlns:tools="http://schemas.android.com/tools">
+    <base-config cleartextTrafficPermitted="true" tools:ignore="InsecureBaseConfiguration">
         <trust-anchors>
             <certificates src="system" />
         </trust-anchors>

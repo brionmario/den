@@ -145,6 +145,9 @@ fun HomeScreen(
         }
     }
     val nextRow = remember { FocusRequester() }
+    val folder by app.folder.state.collectAsState()
+    val own = remember(folder) { folder.titles.map { it.ref } }
+    val only = prefs.folderOnly && folder.address != null
     LaunchedEffect(focusNextRow) {
         if (!focusNextRow) return@LaunchedEffect
         withFrameNanos { }
@@ -173,9 +176,20 @@ fun HomeScreen(
                 }
             }
         }
-        if (saved.isNotEmpty()) item(key = "library", contentType = SHELF) { Shelf("Watchlist", saved, open, info = { resumeInfo(library, it) }, firstFocus = nextRow) }
+        if (own.isNotEmpty()) {
+            item(key = "folder", contentType = SHELF) { Shelf("Recently added to your folder", own.take(20), open, info = { resumeInfo(library, it) }, firstFocus = nextRow) }
+        }
+        if (saved.isNotEmpty()) item(key = "library", contentType = SHELF) { Shelf("Watchlist", saved, open, info = { resumeInfo(library, it) }, firstFocus = nextRow.takeIf { own.isEmpty() }) }
+        if (only) {
+            if (own.isEmpty()) item(key = "folder-empty") { FolderEmpty(app, "Nothing in your folder yet") }
+            for ((kind, title) in listOf(Kind.Movie to "Movies in your folder", Kind.Series to "Shows in your folder")) {
+                val titles = own.filter { it.kind == kind }
+                if (titles.isNotEmpty()) item(key = "folder-$kind", contentType = SHELF) { Shelf(title, titles, open, info = { resumeInfo(library, it) }) }
+            }
+            return@LazyColumn
+        }
         // The row after Continue watching takes focus when that row goes.
-        val tilesFocus = if (saved.isEmpty()) nextRow else null
+        val tilesFocus = if (saved.isEmpty() && own.isEmpty()) nextRow else null
         val catalogFocus = tilesFocus.takeIf { categories.isEmpty() }
         if (categories.isNotEmpty()) {
             item(key = "categories") { CategoryRow(categories, openCategory, tilesFocus) }
@@ -271,6 +285,11 @@ private fun SimilarShelf(app: KinemaApp, title: TitleRef, open: (TitleRef) -> Un
 @Composable
 fun BrowseScreen(app: KinemaApp, kind: Kind, open: (TitleRef) -> Unit, listState: LazyListState) {
     val noun = if (kind == Kind.Movie) "movies" else "shows"
+    val folder by app.folder.state.collectAsState()
+    if (app.settings.state.collectAsState().value.folderOnly && folder.address != null) {
+        FolderGrid(app, kind, open)
+        return
+    }
     val genres = remember(kind) { Genre.rows(kind) }
     val prefs by app.settings.state.collectAsState()
     val tmdbRefused by app.catalog.tmdbRefused.collectAsState()

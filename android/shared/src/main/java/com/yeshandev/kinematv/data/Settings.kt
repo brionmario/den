@@ -58,6 +58,8 @@ data class Prefs(
     val audioLanguage: String? = null,
     val subtitleStyle: SubtitleStyle = SubtitleStyle.Shadow,
     val subtitleSize: SubtitleSize = SubtitleSize.Medium,
+    /** Show only what is in the viewer's own folder, while one is connected. */
+    val folderOnly: Boolean = false,
 )
 
 class Settings(context: Context) {
@@ -86,6 +88,7 @@ class Settings(context: Context) {
             audioLanguage = prefs.getString("audio_language", null),
             subtitleStyle = SubtitleStyle.entries.find { it.name == prefs.getString("subtitle_style", null) } ?: defaults.subtitleStyle,
             subtitleSize = SubtitleSize.entries.find { it.name == prefs.getString("subtitle_size", null) } ?: defaults.subtitleSize,
+            folderOnly = prefs.getBoolean("folder_only", defaults.folderOnly),
         )
     }
 
@@ -106,6 +109,7 @@ class Settings(context: Context) {
             .putString("audio_language", next.audioLanguage)
             .putString("subtitle_style", next.subtitleStyle.name)
             .putString("subtitle_size", next.subtitleSize.name)
+            .putBoolean("folder_only", next.folderOnly)
             .apply()
         _state.value = next
     }

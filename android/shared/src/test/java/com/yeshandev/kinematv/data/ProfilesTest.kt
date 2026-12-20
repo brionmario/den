@@ -65,7 +65,7 @@ class ProfilesTest {
         val p = ProfileStore(tmp.root).state.value.current
         assertEquals("Ann", p.name)
         assertEquals(Avatar.Bear, p.avatar)
-        assertEquals(AppTheme.Dusk, p.theme)
+        assertEquals(AppTheme.Ink, p.theme)
         file.writeText("not json")
         assertEquals("Me", ProfileStore(tmp.root).state.value.current.name)
     }

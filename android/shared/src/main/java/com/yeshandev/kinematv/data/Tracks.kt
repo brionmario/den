@@ -3,6 +3,8 @@ package com.yeshandev.kinematv.data
 import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.Format
+import androidx.core.net.toUri
+import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
@@ -19,6 +21,19 @@ import java.util.concurrent.TimeUnit
 
 /** Format IDs of subtitle files Kinema adds start with this. */
 const val ADDED_SUBTITLE = "kinema-added:"
+
+/** And those that lie beside the video in the viewer's folder start with this. */
+private const val FOLDER_SUBTITLE = ADDED_SUBTITLE + "folder:"
+
+/** The subtitle files beside a video in the folder, for the player to load with it. */
+fun FolderPlay.subtitleConfigurations(): List<MediaItem.SubtitleConfiguration> = subtitles.mapNotNull { (s, link) ->
+    val mime = subtitleMime(s.ext) ?: return@mapNotNull null
+    MediaItem.SubtitleConfiguration.Builder(link.toUri())
+        .setMimeType(mime).setLanguage(s.language).setLabel(s.name).setId(FOLDER_SUBTITLE + s.id)
+        .setSelectionFlags(if (s.forced) C.SELECTION_FLAG_FORCED else 0)
+        .setRoleFlags(if (s.hearingImpaired) C.ROLE_FLAG_DESCRIBES_MUSIC_AND_SOUND else 0)
+        .build()
+}
 
 /** One selectable audio or subtitle track: kinema-core's view plus where it is in the player. */
 class PlayerTrack(val track: Track, val group: Tracks.Group, val index: Int)
@@ -50,7 +65,11 @@ fun playerTracks(tracks: Tracks): List<PlayerTrack> {
                     external = added,
                     forced = f.selectionFlags and C.SELECTION_FLAG_FORCED != 0,
                     hearingImpaired = f.roleFlags and C.ROLE_FLAG_DESCRIBES_MUSIC_AND_SOUND != 0,
-                    source = if (added) "OpenSubtitles" else null,
+                    source = when {
+                        !added -> null
+                        f.id?.contains(FOLDER_SUBTITLE) == true -> "Your folder"
+                        else -> "OpenSubtitles"
+                    },
                 ),
                 group,
                 i,
@@ -99,13 +118,13 @@ fun subtitleMime(extension: String?): String? = when (extension?.lowercase()) {
  * (two range requests to the same link the player uses). Null when the host
  * doesn't serve ranges or anything fails: the search works without it.
  */
-suspend fun streamHash(url: String): ULong? = withTimeoutOrNull(10_000) {
+suspend fun streamHash(url: String, folder: FolderPlay? = null): ULong? = withTimeoutOrNull(10_000) {
     // The blocking calls ignore coroutine cancellation, so each has its own limit too.
-    val client = Http.media.newBuilder().callTimeout(5, TimeUnit.SECONDS).build()
+    val client = (if (folder != null) Http.folder else Http.media).newBuilder().callTimeout(5, TimeUnit.SECONDS).build()
     withContext(Dispatchers.IO) {
         val chunk = movieHashChunk().toLong()
         fun range(from: Long): Pair<ByteArray, Long?>? = try {
-            client.newCall(Request.Builder().url(url).header("Range", "bytes=$from-${from + chunk - 1}").build()).execute().use { r ->
+            client.newCall(Request.Builder().url(url).apply { folder?.headers?.forEach { (k, v) -> header(k, v) } }.header("Range", "bytes=$from-${from + chunk - 1}").build()).execute().use { r ->
                 if (r.code != 206) return null
                 val total = r.header("Content-Range")?.substringAfterLast('/')?.toLongOrNull()
                 val source = r.body.source()

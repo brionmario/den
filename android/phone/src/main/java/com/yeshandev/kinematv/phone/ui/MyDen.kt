@@ -57,6 +57,7 @@ fun MyDenScreen(app: PhoneApp, open: (TitleRef) -> Unit, play: (TitleRef) -> Uni
                 }
             }
         }
+        item(key = "folder") { FolderCard(app) }
         if (continuing) item(key = "continue") { ContinueShelf(app, open, play) }
         if (saved.isNotEmpty()) item(key = "saved") { Shelf("Watchlist", saved, open, info = { watchlistInfo(library, it, details[it.id], now) }, onMore = { openLibrary(false) }) }
         if (watched.isNotEmpty()) item(key = "watched") { Shelf("Recently watched", watched, open, info = { resumeInfo(library, it) }, onMore = { openLibrary(true) }) }

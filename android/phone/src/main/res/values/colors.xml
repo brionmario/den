@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Dusk, for the window before Compose draws and the launcher icon. Compose uses ui/Theme.kt. -->
+<!-- Ink, the default theme, for the window before Compose draws; the launcher icon stays Dusk. Compose uses ui/Theme.kt. -->
 <resources>
-    <color name="background">#FF0E091F</color>
+    <color name="background">#FF08080A</color>
     <color name="icon_background">#FF1B1238</color>
 </resources>

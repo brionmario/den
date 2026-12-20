@@ -2,6 +2,7 @@ package com.yeshandev.kinematv.data
 
 /** The colour themes, the same as on iPhone and iPad (ios/.../AppTheme.swift). */
 enum class AppTheme(val label: String, val help: String, val colors: ThemeColors) {
+    Ink("Ink", "Black and white", ThemeColors(0x08080A, 0x4A4A52, 0x8C8C95, 0xFFFFFF, 0xF7F7F8)),
     Dusk("Dusk", "Purple sky, last light", ThemeColors(0x0E091F, 0x4A2C7A, 0xC2578F, 0xFFC27A, 0xFBF0FF)),
     Seventies("Seventies", "Burnt orange and brown", ThemeColors(0x140A06, 0x8A3B1C, 0xE0812B, 0xFFC56B, 0xFFF3DC)),
     Velvet("Velvet", "Cinema seats and curtains", ThemeColors(0x10040A, 0x5E1230, 0xB8224F, 0xFFB3B4, 0xFFF0EF)),
@@ -12,7 +13,6 @@ enum class AppTheme(val label: String, val help: String, val colors: ThemeColors
     Citrus("Citrus", "Bright, hard to miss", ThemeColors(0x0C0E05, 0x4A5412, 0x9DB01E, 0xE6F75C, 0xFAFDE8)),
     Violet("Violet", "Lavender on near black", ThemeColors(0x08080B, 0x3B3480, 0x8175E8, 0xC5BDFB, 0xF2F0F8)),
     Popcorn("Popcorn", "Deep red and cream", ThemeColors(0x170507, 0x7A1A22, 0xDE4A44, 0xFFE3B8, 0xFFF6E0)),
-    Ink("Ink", "Black and white", ThemeColors(0x08080A, 0x4A4A52, 0x8C8C95, 0xFFFFFF, 0xF7F7F8)),
 }
 
 /**

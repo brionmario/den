@@ -117,6 +117,7 @@ import com.yeshandev.kinematv.data.SubtitleStyle
 import com.yeshandev.kinematv.data.episodeLabel
 import com.yeshandev.kinematv.data.playerTracks
 import com.yeshandev.kinematv.data.streamHash
+import com.yeshandev.kinematv.data.subtitleConfigurations
 import com.yeshandev.kinematv.data.subtitleMime
 import com.yeshandev.kinematv.model.PlayTarget
 import com.yeshandev.kinematv.model.Reconnect
@@ -178,6 +179,7 @@ fun PlayerScreen(
     val target = request.target
     val prefs by app.settings.state.collectAsState()
     val scope = rememberCoroutineScope()
+    val hasSources = remember { request.folder == null || (target.title.imdbId != null && app.secrets.has(app.settings.state.value.debrid.secret)) }
     var error by remember { mutableStateOf<String?>(null) }
     var ended by remember { mutableStateOf(false) }
     var next by remember { mutableStateOf<PlayTarget?>(null) }
@@ -250,10 +252,11 @@ fun PlayerScreen(
     fun mediaItem(link: String) = MediaItem.Builder()
         .setUri(link)
         .setMediaMetadata(MediaMetadata.Builder().setTitle("${target.title.name} ${target.label}").build())
+        .setSubtitleConfigurations(request.folder?.subtitleConfigurations().orEmpty())
         .build()
 
     val player = remember {
-        val dataSource = DefaultDataSource.Factory(context, OkHttpDataSource.Factory(Http.media))
+        val dataSource = DefaultDataSource.Factory(context, if (request.folder == null) OkHttpDataSource.Factory(Http.media) else OkHttpDataSource.Factory(Http.folderMedia).setDefaultRequestProperties(request.folder.headers))
         val renderers = DefaultRenderersFactory(context).setEnableDecoderFallback(true)
         ExoPlayer.Builder(context, renderers)
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSource))
@@ -392,7 +395,7 @@ fun PlayerScreen(
                         runCatching { subtitleTarget(Target(it, target.season?.toUInt(), target.episode?.toUInt())) }.getOrNull()
                     }
                     if (!hashTried) {
-                        hash = streamHash(url)
+                        hash = streamHash(url, request.folder)
                         hashTried = true
                     }
                     val query = SubtitleQuery(
@@ -534,7 +537,18 @@ fun PlayerScreen(
                 }
                 reconnecting = false
                 controls = false
-                error = when (e.errorCode) {
+                error = if (request.folder != null) when (e.errorCode) {
+                    PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
+                    PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
+                    PlaybackException.ERROR_CODE_DECODING_FAILED,
+                    -> "This phone can't decode this file's video or audio."
+                    PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS -> "This video isn't in your folder any more, or this phone needs pairing again in Settings."
+                    PlaybackException.ERROR_CODE_IO_UNSPECIFIED,
+                    PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
+                    PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,
+                    -> "${app.folder.state.value.address?.name ?: "Your computer"} isn't answering. Check that the folder server is running and both are on the same network."
+                    else -> "Playback failed (${e.errorCodeName})."
+                } else when (e.errorCode) {
                     PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
                     PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
                     PlaybackException.ERROR_CODE_DECODING_FAILED,
@@ -753,7 +767,7 @@ fun PlayerScreen(
                 },
                 onTracks = { sheet = Sheet.Tracks },
                 onSpeed = { sheet = Sheet.Speed },
-                onSources = { toSources() },
+                onSources = if (hasSources) ({ toSources() }) else null,
                 onNext = { next?.let { goNext(it) } },
             )
         }
@@ -811,7 +825,7 @@ fun PlayerScreen(
                 Text(message, style = MaterialTheme.typography.titleMedium, color = Palette.error, textAlign = TextAlign.Center)
                 Row(horizontalArrangement = Arrangement.spacedBy(Spacing.buttons)) {
                     OutlinedButton(onClick = onExit) { Text("Back") }
-                    Button(onClick = { toSources(failedNow = true) }) { Text("Other sources") }
+                    if (hasSources) Button(onClick = { toSources(failedNow = true) }) { Text("Other sources") }
                 }
             }
         } else if (ended) {
@@ -907,7 +921,8 @@ private fun Controls(
     onScrubDone: () -> Unit,
     onTracks: () -> Unit,
     onSpeed: () -> Unit,
-    onSources: () -> Unit,
+    /** Null when there are none to change to: a file from the folder and no debrid account. */
+    onSources: (() -> Unit)?,
     onNext: () -> Unit,
 ) {
     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f))) {
@@ -940,7 +955,7 @@ private fun Controls(
                 endsAt?.let { Text(it, color = Color.White.copy(alpha = 0.75f), style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f)) } ?: Spacer(Modifier.weight(1f))
                 ActionButton(R.drawable.ic_captions, "Subtitles", onTracks)
                 ActionButton(R.drawable.ic_speed, Speed.label(speed).let { if (it == "Normal") "Speed" else it }, onSpeed)
-                ActionButton(R.drawable.ic_sources, "Sources", onSources)
+                if (onSources != null) ActionButton(R.drawable.ic_sources, "Sources", onSources)
                 if (hasNext) ActionButton(R.drawable.ic_skip_next, "Next episode", onNext)
             }
         }

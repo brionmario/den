@@ -4,6 +4,7 @@ import com.yeshandev.kinematv.model.CastMember
 import com.yeshandev.kinematv.model.Category
 import com.yeshandev.kinematv.model.EpisodeInfo
 import com.yeshandev.kinematv.model.Filters
+import com.yeshandev.kinematv.model.FolderName
 import com.yeshandev.kinematv.model.Genre
 import com.yeshandev.kinematv.model.Kind
 import com.yeshandev.kinematv.model.Listing
@@ -36,7 +37,15 @@ import java.util.concurrent.ConcurrentHashMap
  * Metadata from the ordered provider list: the first active provider is
  * primary (search and browse); the others only fill in what is missing.
  */
-class Catalog(private val settings: Settings, secrets: SecretStore) {
+class Catalog(
+    private val settings: Settings,
+    private val secrets: SecretStore,
+    /** The viewer's own folder: its titles have pages too, and it can stand in for the catalog. */
+    private val folder: FolderLibrary,
+) {
+    /** Only the folder is shown: asked for in Settings, while one is connected. */
+    val folderOnly: Boolean get() = settings.state.value.folderOnly && folder.connected
+
     private val cinemeta = Cinemeta()
     private val tmdb = Tmdb({ secrets.get(Secret.Tmdb) })
     /**
@@ -85,7 +94,8 @@ class Catalog(private val settings: Settings, secrets: SecretStore) {
 
     /** The cached row, if it is still fresh. Lets a screen draw it on the first frame. */
     fun cachedRow(kind: Kind, genre: Genre? = null): List<TitleRef>? =
-        rows[rowKey(kind, genre)]?.takeIf { now() - it.first < ROW_TTL_MS }?.second
+        if (folderOnly) (if (genre == null) folder.titles(kind) else emptyList())
+        else rows[rowKey(kind, genre)]?.takeIf { now() - it.first < ROW_TTL_MS }?.second
 
     /** Popular titles, or popular titles of one genre. */
     suspend fun row(kind: Kind, genre: Genre? = null): List<TitleRef> {
@@ -105,7 +115,7 @@ class Catalog(private val settings: Settings, secrets: SecretStore) {
     private fun rowKey(kind: Kind, genre: Genre?) = "$primaryName|$kind|${genre?.name ?: "popular"}"
 
     /** The provider that gives [listing]: the primary if it can, else the first other active one. Null hides the row. */
-    fun listingSource(listing: Listing): String? = ordered().firstOrNull { it.offers(listing) }?.name
+    fun listingSource(listing: Listing): String? = if (folderOnly) null else ordered().firstOrNull { it.offers(listing) }?.name
 
     fun cachedListing(kind: Kind, listing: Listing): List<TitleRef>? =
         listingKey(kind, listing)?.let { key -> rows[key]?.takeIf { now() - it.first < ROW_TTL_MS }?.second }
@@ -132,7 +142,7 @@ class Catalog(private val settings: Settings, secrets: SecretStore) {
     fun kinds(category: Category): List<Kind> = listOf(Kind.Movie, Kind.Series).filter { browser(category, it) != null }
 
     /** The category tiles to show: those some active provider can list. */
-    fun categories(): List<Category> = Category.tiles.filter { kinds(it).isNotEmpty() }
+    fun categories(): List<Category> = if (folderOnly) emptyList() else Category.tiles.filter { kinds(it).isNotEmpty() }
 
     private fun browseKey(category: Category, kind: Kind, sort: Sort, page: Int) =
         browser(category, kind, sort)?.let { "${it.name}|${category.key}|$kind|${sort.name}|$page" }
@@ -189,7 +199,7 @@ class Catalog(private val settings: Settings, secrets: SecretStore) {
 
     /** People whose names match [query], for search suggestions; empty without TMDB. */
     suspend fun people(query: String): List<Category.Person> {
-        if (!tmdb.active) return emptyList()
+        if (!tmdb.active || folderOnly) return emptyList()
         val key = query.trim().lowercase()
         synchronized(peopleFound) { peopleFound[key] }?.let { return it }
         return tmdb.people(query).also { synchronized(peopleFound) { peopleFound[key] = it } }
@@ -200,6 +210,7 @@ class Catalog(private val settings: Settings, secrets: SecretStore) {
      * to the first provider that knows it. Empty when none of its genres are ours.
      */
     suspend fun genresOf(ref: TitleRef): List<Genre> {
+        if (FolderLibrary.isUnmatched(ref)) return emptyList()
         val names = knownDetail(ref)?.genres ?: ordered().ifEmpty { listOf(cinemeta) }.firstNotNullOfOrNull { s ->
             quietly { s.detail(ref, episodes = false) }?.genres?.takeIf { it.isNotEmpty() }
         }
@@ -215,9 +226,43 @@ class Catalog(private val settings: Settings, secrets: SecretStore) {
 
     private fun searchKey(query: String) = "$primaryName|${query.trim().lowercase()}"
 
-    fun cachedSearch(query: String): Pair<List<TitleRef>, List<TitleRef>>? = synchronized(searches) {
+    fun cachedSearch(query: String): Pair<List<TitleRef>, List<TitleRef>>? = if (folderOnly) inFolder(query) else synchronized(searches) {
         searches[searchKey(query)]?.takeIf { now() - it.first < SEARCH_TTL_MS }?.second
     }
+
+    private fun inFolder(query: String): Pair<List<TitleRef>, List<TitleRef>> {
+        val wanted = FolderName.key(query)
+        return folder.titles().filter { wanted in FolderName.key(it.name) }.partition { it.kind == Kind.Movie }
+    }
+
+    /**
+     * The title a file in the folder is, or null when that isn't certain. A provider that
+     * doesn't have it (Cinemeta lacks many short films) leaves it to the next one. The
+     * title goes by its IMDb ID when it has one, as everywhere else.
+     */
+    suspend fun match(name: FolderName): TitleRef? {
+        var failure: Exception? = null
+        for (p in ordered().ifEmpty { listOf(cinemeta) }) {
+            try {
+                val hit = FolderName.pick(name, p.search(name.kind, name.title)) ?: continue
+                return if (hit.imdbId != null) hit else p.detail(hit, episodes = false)?.ref?.imdbId?.let { hit.copy(id = it) } ?: hit
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                failure = failure ?: e
+            }
+        }
+        // Not "no such title": it is asked for again next time.
+        failure?.let { throw it }
+        return null
+    }
+
+    /** A page with only the folder's episodes when nothing else could play. */
+    private fun shaped(d: TitleDetail): TitleDetail =
+        if (folderOnly || (folder.title(d.ref.id) != null && !secrets.has(settings.state.value.debrid.secret))) folder.narrowed(d) else d
+
+    /** The page of a title from the folder alone, when the catalog has none to give. */
+    private fun own(ref: TitleRef): TitleDetail = folder.detail(ref) ?: throw PlaybackException("It isn't in your folder any more.")
 
     /** Searches movies and series in parallel on the primary provider. */
     suspend fun search(query: String): Pair<List<TitleRef>, List<TitleRef>> {
@@ -233,13 +278,26 @@ class Catalog(private val settings: Settings, secrets: SecretStore) {
     }
 
     /** A title's page as far as it has loaded: the full detail, else the first provider's answer. */
-    fun knownDetail(ref: TitleRef): TitleDetail? = details[ref.id] ?: loads[ref.id]?.state?.value
+    fun knownDetail(ref: TitleRef): TitleDetail? =
+        if (FolderLibrary.isUnmatched(ref)) folder.detail(ref) else (details[ref.id] ?: loads[ref.id]?.state?.value)?.let(::shaped)
 
     /** True once [detail] would return at once. */
-    fun hasDetail(ref: TitleRef): Boolean = details.containsKey(ref.id)
+    fun hasDetail(ref: TitleRef): Boolean = if (FolderLibrary.isUnmatched(ref)) folder.title(ref.id) != null else details.containsKey(ref.id)
 
     /** The full detail: every provider merged. */
-    suspend fun detail(ref: TitleRef): TitleDetail = details[ref.id] ?: load(ref).job.await()
+    suspend fun detail(ref: TitleRef): TitleDetail {
+        if (FolderLibrary.isUnmatched(ref)) return own(ref)
+        return shaped(details[ref.id] ?: fromCatalog(ref))
+    }
+
+    /** With the internet down, a title in the folder still has a page, from its files. */
+    private suspend fun fromCatalog(ref: TitleRef): TitleDetail = try {
+        load(ref).job.await()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        folder.detail(ref) ?: throw e
+    }
 
     /**
      * The detail as it arrives: the primary provider's answer first, so the page
@@ -247,12 +305,13 @@ class Catalog(private val settings: Settings, secrets: SecretStore) {
      * no provider knows the title.
      */
     fun detailUpdates(ref: TitleRef): Flow<TitleDetail> = channelFlow {
-        details[ref.id]?.let { send(it); return@channelFlow }
+        if (FolderLibrary.isUnmatched(ref)) { send(own(ref)); return@channelFlow }
+        details[ref.id]?.let { send(shaped(it)); return@channelFlow }
         val load = load(ref)
-        val partial = launch { load.state.collect { if (it != null) send(it) } }
-        val full = load.job.await()
+        val partial = launch { load.state.collect { if (it != null) send(shaped(it)) } }
+        val full = fromCatalog(ref)
         partial.cancel()
-        send(full)
+        send(shaped(full))
     }
 
     /**
@@ -260,7 +319,7 @@ class Catalog(private val settings: Settings, secrets: SecretStore) {
      * for a moment, and hands the result to [loaded] (to fetch its backdrop, say).
      */
     fun prefetch(ref: TitleRef, loaded: (TitleDetail) -> Unit = {}) {
-        if (details.containsKey(ref.id)) return
+        if (hasDetail(ref) || FolderLibrary.isUnmatched(ref)) return
         val load = load(ref)
         scope.launch { runCatching { load.job.await() }.getOrNull()?.let(loaded) }
     }
@@ -271,10 +330,13 @@ class Catalog(private val settings: Settings, secrets: SecretStore) {
      * Continue watching or the player costs a request or two, not one per season. The
      * full detail is used when it is already loaded.
      */
-    suspend fun around(ref: TitleRef, season: Int?, episode: Int?): TitleDetail {
+    suspend fun around(ref: TitleRef, season: Int?, episode: Int?): TitleDetail =
+        if (FolderLibrary.isUnmatched(ref)) own(ref) else shaped(catalogAround(ref, season, episode))
+
+    private suspend fun catalogAround(ref: TitleRef, season: Int?, episode: Int?): TitleDetail {
         details[ref.id]?.let { return it }
         // A provider that sends every episode with the title (Cinemeta) makes the whole load cheap already.
-        if (ref.kind != Kind.Series || season == null || episode == null || ordered().firstOrNull()?.seasonsSeparately != true) return detail(ref)
+        if (ref.kind != Kind.Series || season == null || episode == null || ordered().firstOrNull()?.seasonsSeparately != true) return fromCatalog(ref)
         return partialGates.getOrPut(ref.id) { Mutex() }.withLock {
             details[ref.id]?.let { return@withLock it }
             // A season counts as loaded only once it has episodes: one that failed to load is
@@ -298,7 +360,7 @@ class Catalog(private val settings: Settings, secrets: SecretStore) {
 
     /** Starts [around] in the background, as [prefetch] does for the whole title. */
     fun prefetchAround(ref: TitleRef, season: Int?, episode: Int?, loaded: (TitleDetail) -> Unit = {}) {
-        if (details.containsKey(ref.id)) return
+        if (hasDetail(ref) || FolderLibrary.isUnmatched(ref)) return
         scope.launch { runCatching { around(ref, season, episode) }.getOrNull()?.let(loaded) }
     }
 
@@ -346,17 +408,17 @@ class Catalog(private val settings: Settings, secrets: SecretStore) {
     suspend fun checkTmdb() = tmdb.check()
 
     /** Whether cast and More like this can be shown: they come from TMDB. */
-    val extrasActive: Boolean get() = tmdb.active
+    val extrasActive: Boolean get() = tmdb.active && !folderOnly
 
     /** Changes when TMDB turns a token down; screens that ask what TMDB offers read it to update. */
     val tmdbRefused: StateFlow<String?> get() = tmdb.refused
 
 
     /** The main cast, loaded the first time it is asked for and kept for recent titles. */
-    suspend fun cast(ref: TitleRef): List<CastMember> = casts[ref.id] ?: tmdb.cast(ref).also { casts[ref.id] = it }
+    suspend fun cast(ref: TitleRef): List<CastMember> = if (FolderLibrary.isUnmatched(ref)) emptyList() else casts[ref.id] ?: tmdb.cast(ref).also { casts[ref.id] = it }
 
     /** Titles like this one, loaded the first time they are asked for and kept for recent titles. */
-    suspend fun similar(ref: TitleRef): List<TitleRef> = similars[ref.id] ?: tmdb.similar(ref).also { similars[ref.id] = it }
+    suspend fun similar(ref: TitleRef): List<TitleRef> = if (FolderLibrary.isUnmatched(ref)) emptyList() else similars[ref.id] ?: tmdb.similar(ref).also { similars[ref.id] = it }
 
     companion object {
         const val ROW_TTL_MS = 30 * 60 * 1000L
