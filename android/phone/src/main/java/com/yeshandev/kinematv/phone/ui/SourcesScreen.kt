@@ -137,7 +137,7 @@ fun SourcesScreen(
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center) {
             Message(
                 "Add your ${prefs.debrid.label} ${prefs.debrid.noun} to play",
-                "Filora plays sources through your own debrid account. Add it in Settings, then come back.",
+                "The Den plays sources through your own debrid account. Add it in Settings, then come back.",
                 action = "Open Settings",
                 onAction = onSettings,
             )
@@ -383,7 +383,7 @@ fun SourcesScreen(
                     val inLibrary = library.titles.any { it.title.id == target.title.id }
                     Message(
                         "Only cinema copies so far",
-                        "Every source ${prefs.indexer.label} has for this $kindWord was recorded in a cinema, so Filora hides them. " +
+                        "Every source ${prefs.indexer.label} has for this $kindWord was recorded in a cinema, so The Den hides them. " +
                             "A proper copy usually turns up once it is out to stream or on disc.",
                         action = if (inLibrary) "In watchlist" else "Add to watchlist",
                         onAction = { app.library.toggle(target.title) },

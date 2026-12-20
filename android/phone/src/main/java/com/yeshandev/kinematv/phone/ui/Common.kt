@@ -2,6 +2,7 @@ package com.yeshandev.kinematv.phone.ui
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -44,6 +46,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -85,6 +90,10 @@ fun PosterCard(
     modifier: Modifier = Modifier,
     info: PosterInfo = PosterInfo(),
     onLongClick: (() -> Unit)? = null,
+    /** The name and the line under it. Rows leave them out: the poster says it, and a screen reader still does. */
+    words: Boolean = true,
+    /** Its place in a Top 10, for a screen reader. */
+    place: Int? = null,
 ) {
     val outOn = remember(title.released, title.year) {
         if (Release.notOutYet(title, Release.today())) Release.shortDay(title.released) ?: title.year?.take(4) else null
@@ -94,7 +103,11 @@ fun PosterCard(
     Column(
         modifier
             .clip(RoundedCornerShape(8.dp))
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick, onClickLabel = "Open ${title.name}"),
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick, onClickLabel = "Open ${title.name}")
+            .then(if (words) Modifier else Modifier.clearAndSetSemantics {
+                contentDescription = listOfNotNull(place?.let { "Number $it" }, title.name, badgeText, info.caption).joinToString(", ")
+                onClick("Open ${title.name}") { onClick(); true }
+            }),
     ) {
         Box(
             Modifier
@@ -139,6 +152,7 @@ fun PosterCard(
                 }
             }
         }
+        if (!words) return@Column
         Spacer(Modifier.height(6.dp))
         Text(title.name, style = MaterialTheme.typography.bodySmall, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(
@@ -159,12 +173,13 @@ private fun comingCaption(title: TitleRef, on: String): String = when {
 }
 
 @Composable
-fun SectionTitle(text: String, modifier: Modifier = Modifier, action: String? = null, onAction: () -> Unit = {}) {
-    Row(modifier.fillMaxWidth().padding(horizontal = Spacing.page), verticalAlignment = Alignment.CenterVertically) {
+fun SectionTitle(text: String, modifier: Modifier = Modifier, onMore: (() -> Unit)? = null) {
+    Row(
+        modifier.fillMaxWidth().then(if (onMore != null) Modifier.clickable(onClickLabel = "See all", onClick = onMore).heightIn(min = 48.dp) else Modifier).padding(horizontal = Spacing.page),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Text(text, style = MaterialTheme.typography.titleMedium, color = Palette.text, modifier = Modifier.weight(1f))
-        if (action != null) {
-            androidx.compose.material3.TextButton(onClick = onAction) { Text(action) }
-        }
+        if (onMore != null) AppIcon(R.drawable.ic_chevron_right, contentDescription = null, tint = Palette.muted)
     }
 }
 
@@ -175,16 +190,16 @@ fun Shelf(
     items: List<TitleRef>,
     open: (TitleRef) -> Unit,
     info: (TitleRef) -> PosterInfo = { PosterInfo() },
-    onLongPress: ((TitleRef) -> Unit)? = null,
+    onMore: (() -> Unit)? = null,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        SectionTitle(title)
+    Column(verticalArrangement = Arrangement.spacedBy(if (onMore != null) 0.dp else 12.dp)) {
+        SectionTitle(title, onMore = onMore)
         LazyRow(
             contentPadding = PaddingValues(horizontal = Spacing.page),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.buttons),
         ) {
             items(items, key = { it.id }) { t ->
-                PosterCard(t, onClick = { open(t) }, modifier = Modifier.width(POSTER_WIDTH), info = info(t), onLongClick = onLongPress?.let { { it(t) } })
+                PosterCard(t, onClick = { open(t) }, modifier = Modifier.width(POSTER_WIDTH), info = info(t), words = false)
             }
         }
     }
@@ -204,6 +219,8 @@ fun CatalogShelf(
     exclude: Set<String> = emptySet(),
     onLoaded: (List<TitleRef>) -> Unit = {},
     listing: Listing? = null,
+    /** The first ten, numbered. */
+    ranked: Boolean = false,
 ) {
     val prefs by app.settings.state.collectAsState()
     val library by app.library.state.collectAsState()
@@ -229,7 +246,11 @@ fun CatalogShelf(
     }
     val list = remember(items, exclude) { items?.filter { it.id !in exclude } }
     when {
-        list != null -> if (list.isNotEmpty()) Shelf(title, list, open, info = { resumeInfo(library, it) })
+        list != null -> when {
+            list.isEmpty() -> Unit
+            ranked -> RankedShelf(title, list, open, info = { resumeInfo(library, it) })
+            else -> Shelf(title, list, open, info = { resumeInfo(library, it) })
+        }
         error != null -> Column(Modifier.padding(horizontal = Spacing.page), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium, color = Palette.text)
             Text("Couldn't load: $error", style = MaterialTheme.typography.bodySmall, color = Palette.muted)
@@ -238,7 +259,7 @@ fun CatalogShelf(
         else -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             SectionTitle(title)
             // About a shelf's height, so rows don't jump when posters arrive.
-            Box(Modifier.height(210.dp).padding(horizontal = Spacing.page), contentAlignment = Alignment.CenterStart) {
+            Box(Modifier.height(POSTER_WIDTH * 1.5f).padding(horizontal = Spacing.page), contentAlignment = Alignment.CenterStart) {
                 Text("Loading…", color = Palette.muted, style = MaterialTheme.typography.bodySmall)
             }
         }
@@ -348,15 +369,6 @@ fun ProgressLine(fraction: Float, modifier: Modifier = Modifier) {
 @Composable
 fun AppIcon(icon: Int, contentDescription: String?, modifier: Modifier = Modifier, size: Dp = 22.dp, tint: androidx.compose.ui.graphics.Color = androidx.compose.material3.LocalContentColor.current) {
     Icon(painterResource(icon), contentDescription = contentDescription, modifier = modifier.size(size), tint = tint)
-}
-
-/** The Filora mark and name, for the top of Home. */
-@Composable
-fun Wordmark(modifier: Modifier = Modifier) {
-    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Icon(painterResource(R.drawable.ic_filora_mark), contentDescription = null, tint = androidx.compose.ui.graphics.Color.Unspecified, modifier = Modifier.height(20.dp))
-        Text("Filora", style = MaterialTheme.typography.titleLarge, color = Palette.text)
-    }
 }
 
 /** A bar for how far, the episode, and the time left, for a title with an unfinished playback. */

@@ -10,7 +10,7 @@ import com.yeshandev.kinematv.phone.ui.PhoneTheme
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
-        // Dark bars with light icons, whatever the phone's own theme: Filora is dark throughout.
+        // Dark bars with light icons, whatever the phone's own theme: every theme is dark.
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),

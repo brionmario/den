@@ -97,6 +97,7 @@ private enum class Group(val label: String, val icon: Int) {
     Debrid("Debrid account", R.drawable.ic_key),
     Playback("Playback", R.drawable.ic_play),
     Subtitles("Subtitles and audio", R.drawable.ic_captions),
+    Theme("Theme", R.drawable.ic_palette),
     Catalog("Catalog", R.drawable.ic_catalog),
     Sources("Sources", R.drawable.ic_sources),
     About("About", R.drawable.ic_info),
@@ -114,6 +115,7 @@ fun SettingsScreen(app: PhoneApp, onBack: () -> Unit, startOn: String? = null) {
     var group by rememberSaveable { mutableStateOf(fixed) }
     BackHandler(enabled = group != null && fixed == null) { group = null }
     val prefs by app.settings.state.collectAsState()
+    val profiles by app.profiles.state.collectAsState()
     Column(Modifier.fillMaxSize().background(Palette.background)) {
         TopAppBar(
             title = { Text(group?.label ?: "Settings") },
@@ -135,6 +137,7 @@ fun SettingsScreen(app: PhoneApp, onBack: () -> Unit, startOn: String? = null) {
                             Group.Debrid -> prefs.debrid.label + if (app.secrets.has(prefs.debrid.secret)) "" else " · no ${prefs.debrid.noun} yet"
                             Group.Playback -> prefs.playMode.label
                             Group.Subtitles -> prefs.subtitleLanguages.joinToString(", ") { languageName(it) ?: it }
+                            Group.Theme -> profiles.current.theme.label
                             Group.Catalog -> "${prefs.providers.first().label} first"
                             Group.Sources -> prefs.indexer.label
                             Group.About -> "Version ${BuildConfig.VERSION_NAME}"
@@ -145,6 +148,10 @@ fun SettingsScreen(app: PhoneApp, onBack: () -> Unit, startOn: String? = null) {
                 Group.Debrid -> DebridGroup(app)
                 Group.Playback -> PlaybackGroup(app)
                 Group.Subtitles -> SubtitlesGroup(app)
+                Group.Theme -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("For ${profiles.current.name}. Each profile has its own.", style = MaterialTheme.typography.bodyMedium, color = Palette.muted)
+                    ThemeList(profiles.current.theme) { app.saveProfile(profiles.current.with(theme = it)) }
+                }
                 Group.Catalog -> CatalogGroup(app)
                 Group.Sources -> SourcesGroup(app)
                 Group.About -> AboutGroup(app)
@@ -703,11 +710,11 @@ private fun LoginCard(app: PhoneApp) {
 private fun AboutGroup(app: PhoneApp) {
     val context = LocalContext.current
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-        Box(Modifier.size(56.dp).background(Palette.surfaceHigh, RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) {
-            AppIcon(R.drawable.ic_filora_mark, contentDescription = null, tint = Color.Unspecified, size = 30.dp)
+        Box(Modifier.size(64.dp).background(Palette.surfaceHigh, RoundedCornerShape(16.dp)), contentAlignment = Alignment.Center) {
+            DenLogo(42.dp)
         }
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("Filora for Android phones", style = MaterialTheme.typography.titleLarge, color = Palette.text)
+            Text("The Den for Android phones", style = MaterialTheme.typography.titleLarge, color = Palette.text)
             Text("Version ${BuildConfig.VERSION_NAME} · Free and open source · Apache 2.0", style = MaterialTheme.typography.bodySmall, color = Palette.muted)
         }
     }
@@ -733,7 +740,7 @@ private sealed interface Step {
 /**
  * Where this copy stands and one button. Nothing is checked until the button is
  * pressed. A newer release shows its notes, then downloads and hands over to
- * Android's installer; Android asks once whether Filora may install apps.
+ * Android's installer; Android asks once whether The Den may install apps.
  */
 @Composable
 private fun UpdateSection(app: PhoneApp) {
@@ -777,12 +784,12 @@ private fun UpdateSection(app: PhoneApp) {
 
     Section("Updates") {
         when (val s = step) {
-            Step.Allow -> StatusCard(Palette.accent, "Allow Filora to install updates", "Android asks once. On the next screen, turn on Filora, then come back.") {
+            Step.Allow -> StatusCard(Palette.accent, "Allow The Den to install updates", "Android asks once. On the next screen, turn on The Den, then come back.") {
                 Button(onClick = {
                     try {
                         context.startActivity(updater.permissionIntent())
                     } catch (e: ActivityNotFoundException) {
-                        step = Step.Failed("In Android's settings, open Apps › Special app access › Install unknown apps, and allow Filora.")
+                        step = Step.Failed("In Android's settings, open Apps › Special app access › Install unknown apps, and allow The Den.")
                     }
                 }) { Text("Open the setting") }
                 TextButton(onClick = { step = Step.Idle }) { Text("Not now") }
@@ -796,7 +803,7 @@ private fun UpdateSection(app: PhoneApp) {
                 Hint(if (s.release.size > 0) "${megabytes(done, unit = false)} of ${megabytes(s.release.size)}" else megabytes(done))
                 TextButton(onClick = { job?.cancel(); step = Step.Idle }) { Text("Cancel") }
             }
-            Step.Confirm -> StatusCard(Palette.accent, "Update Filora", "Android asks whether to update Filora. Choose Update; Filora closes while it installs.") {
+            Step.Confirm -> StatusCard(Palette.accent, "Update The Den", "Android asks whether to update The Den. Choose Update; The Den closes while it installs.") {
                 TextButton(onClick = { step = Step.Idle }) { Text("Close") }
             }
             is Step.Failed -> StatusCard(Palette.error, "Couldn't update", s.message) {
@@ -806,7 +813,7 @@ private fun UpdateSection(app: PhoneApp) {
             Step.Idle -> when {
                 updater.sourceBuild -> StatusCard(Palette.muted, "Built from source", "Signed with a development key, so it updates from your build, not GitHub.", null)
                 else -> when (val c = check) {
-                    UpdateCheck.Idle -> StatusCard(Palette.muted, "Updates", "Ask GitHub whether a newer Filora is out.") {
+                    UpdateCheck.Idle -> StatusCard(Palette.muted, "Updates", "Ask GitHub whether a newer version is out.") {
                         OutlinedButton(onClick = updater::startCheck) { Text("Check for updates") }
                     }
                     UpdateCheck.Checking -> StatusCard(Palette.accent, "Checking…", "Asking GitHub for the newest version.", null)
@@ -820,7 +827,7 @@ private fun UpdateSection(app: PhoneApp) {
                         Modifier.fillMaxWidth().background(Palette.surface, RoundedCornerShape(12.dp)).padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Text("Filora ${c.release.version} is out", style = MaterialTheme.typography.titleSmall, color = Palette.text)
+                        Text("The Den ${c.release.version} is out", style = MaterialTheme.typography.titleSmall, color = Palette.text)
                         Hint(listOfNotNull("You have $current", c.release.size.takeIf { it > 0 }?.let { megabytes(it) }).joinToString(" · "))
                         c.release.notes.take(12).forEach { Text(it, style = MaterialTheme.typography.bodyMedium, color = Palette.text) }
                         Hint("Your library, keys and settings stay.")

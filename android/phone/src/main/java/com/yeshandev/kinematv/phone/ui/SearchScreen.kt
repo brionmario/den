@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -14,12 +13,14 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -34,6 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
@@ -46,6 +48,8 @@ import com.yeshandev.kinematv.model.TitleRef
 import com.yeshandev.kinematv.phone.PhoneApp
 import com.yeshandev.kinematv.phone.R
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -53,9 +57,9 @@ import kotlinx.coroutines.launch
 /** Waits this long after the last letter before asking the catalog. */
 private const val TYPING_PAUSE_MS = 350L
 
-/** Search: a box at the top, suggestions as you type, then the titles that match. */
+/** Search: a box at the top; before anything is typed, categories and what is popular; then suggestions and the titles that match. */
 @Composable
-fun SearchScreen(app: PhoneApp, open: (TitleRef) -> Unit, openCategory: (Category, Kind?) -> Unit) {
+fun SearchScreen(app: PhoneApp, open: (TitleRef) -> Unit, play: (TitleRef) -> Unit, openCategory: (Category, Kind?) -> Unit, profile: @Composable () -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }
     val text = query.trim()
     val searching = text.length >= 2
@@ -71,8 +75,12 @@ fun SearchScreen(app: PhoneApp, open: (TitleRef) -> Unit, openCategory: (Categor
     val kinds = remember(categories) { categories.associateWith { app.catalog.kinds(it) } }
     val keyboard = LocalSoftwareKeyboardController.current
     val box = remember { FocusRequester() }
-    // The keyboard comes up on a fresh search, not when coming back to results.
-    LaunchedEffect(Unit) { if (query.isEmpty()) runCatching { box.requestFocus() } }
+    val library by app.library.state.collectAsState()
+    var popular by remember(prefs.providers) { mutableStateOf<List<TitleRef>>(emptyList()) }
+    LaunchedEffect(prefs.providers) {
+        val rows = coroutineScope { listOf(Kind.Movie, Kind.Series).map { kind -> async { quietly { app.catalog.row(kind, null) }.orEmpty().take(6) } }.awaitAll() }
+        popular = (0 until 6).flatMap { i -> rows.mapNotNull { it.getOrNull(i) } }
+    }
 
     LaunchedEffect(text, prefs.providers, attempt) {
         if (!searching) {
@@ -122,14 +130,20 @@ fun SearchScreen(app: PhoneApp, open: (TitleRef) -> Unit, openCategory: (Categor
         modifier = Modifier.fillMaxSize(),
     ) {
         item(span = { GridItemSpan(maxLineSpan) }, key = "box") {
-            OutlinedTextField(
+            TextField(
                 value = query,
                 onValueChange = { query = it.take(100) },
-                placeholder = { Text("Titles, people, genres") },
+                placeholder = { Text("Title, person or genre") },
                 leadingIcon = { AppIcon(R.drawable.ic_search, contentDescription = null) },
-                trailingIcon = if (query.isNotEmpty()) {
-                    { IconButton(onClick = { query = ""; runCatching { box.requestFocus() } }) { AppIcon(R.drawable.ic_close, contentDescription = "Clear") } }
-                } else null,
+                trailingIcon = {
+                    if (query.isNotEmpty()) IconButton(onClick = { query = ""; runCatching { box.requestFocus() } }) { AppIcon(R.drawable.ic_close, contentDescription = "Clear") } else profile()
+                },
+                shape = CircleShape,
+                // Material's search bar: a filled pill, with no line under it.
+                colors = TextFieldDefaults.colors(
+                    focusedContainerColor = Palette.surfaceHigh, unfocusedContainerColor = Palette.surfaceHigh,
+                    focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
+                ),
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
@@ -165,16 +179,17 @@ fun SearchScreen(app: PhoneApp, open: (TitleRef) -> Unit, openCategory: (Categor
                 else -> items(shown, key = { "r-" + it.id }) { t -> PosterCard(t, onClick = { keep(); open(t) }) }
             }
         } else if (categories.isNotEmpty()) {
-            item(span = { GridItemSpan(maxLineSpan) }, key = "browse-head") {
-                Text("Browse by category", style = MaterialTheme.typography.titleMedium, color = Palette.text, modifier = Modifier.padding(top = 12.dp, bottom = 2.dp))
-            }
-            categories.chunked(2).forEach { pair ->
-                item(span = { GridItemSpan(maxLineSpan) }, key = "browse-" + pair.first().key) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        pair.forEach { c -> CategoryTile(c, onClick = { openCategory(c, null) }, modifier = Modifier.weight(1f)) }
-                        if (pair.size == 1) Spacer(Modifier.weight(1f))
-                    }
+            item(span = { GridItemSpan(maxLineSpan) }, key = "browse") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
+                    Text("Browse by category", style = MaterialTheme.typography.titleMedium, color = Palette.text)
+                    CategoryChips(categories, padding = PaddingValues(0.dp)) { openCategory(it, null) }
                 }
+            }
+            if (popular.isNotEmpty()) {
+                item(span = { GridItemSpan(maxLineSpan) }, key = "popular-head") {
+                    Text("Popular right now", style = MaterialTheme.typography.titleMedium, color = Palette.text, modifier = Modifier.padding(top = 4.dp))
+                }
+                items(popular, span = { GridItemSpan(maxLineSpan) }, key = { "p-" + it.id }) { t -> TitleRow(app, t, library, open = { open(t) }, play = { play(t) }) }
             }
         } else if (list.isEmpty()) {
             item(span = { GridItemSpan(maxLineSpan) }, key = "hint") {

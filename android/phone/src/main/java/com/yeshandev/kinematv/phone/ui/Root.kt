@@ -1,6 +1,7 @@
 package com.yeshandev.kinematv.phone.ui
 
 import com.yeshandev.kinematv.data.episodeLabel
+import com.yeshandev.kinematv.data.resumePoint
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,13 +25,16 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -47,13 +51,21 @@ private enum class Tab(val label: String, val icon: Int) {
     Home("Home", R.drawable.ic_home),
     Movies("Movies", R.drawable.ic_movie),
     Shows("Shows", R.drawable.ic_tv),
-    Watchlist("Watchlist", R.drawable.ic_bookmark),
+    MyDen("My Den", R.drawable.ic_sofa),
     Search("Search", R.drawable.ic_search),
 }
 
-/** The app: tabs at the bottom; a title, its sources and the player open over them. */
+/** The app, for the profile in use; with more than one, it first asks who is watching. */
 @Composable
 fun PhoneRoot(app: PhoneApp) {
+    val profiles by app.profiles.state.collectAsState()
+    // Another profile starts afresh: its own pages, places and lists.
+    if (app.choosingProfile) WhoScreen(app) else key(profiles.currentId) { Pages(app) }
+}
+
+/** The tabs at the bottom; a title, its sources and the player open over them. */
+@Composable
+private fun Pages(app: PhoneApp) {
     val nav = rememberNavController()
     fun openTitle(ref: TitleRef) = nav.navigate(Routes.detail(Handoff.title(ref)))
     fun openCategory(c: Category, kind: Kind?) = nav.navigate(Routes.category(Handoff.category(c), kind))
@@ -64,10 +76,29 @@ fun PhoneRoot(app: PhoneApp) {
         nav.navigate(Routes.sources(key, fromStart)) { from?.let { popUpTo(it) { inclusive = true } } }
     }
 
+    /** Straight to what plays when that is clear, else the title's page. */
+    fun playTitle(ref: TitleRef) {
+        val library = app.library.state.value
+        val at = library.resumePoint(ref.id)
+        if (playable(ref, library)) openSources(PlayTarget(ref, at?.season, at?.episode), fromStart = false) else openTitle(ref)
+    }
+
     CompositionLocalProvider(LocalOpenSettings provides { page -> nav.navigate(Routes.settings(page)) }) {
         NavHost(nav, startDestination = Routes.TABS, modifier = Modifier.fillMaxSize().background(Palette.background)) {
             composable(Routes.TABS) {
-                Tabs(app, ::openTitle, ::openCategory, onSettings = { nav.navigate(Routes.SETTINGS) })
+                Tabs(
+                    app, ::openTitle, ::playTitle, ::openCategory,
+                    openLibrary = { history -> nav.navigate(Routes.library(history)) },
+                    openProfile = { id -> nav.navigate(Routes.profile(id)) },
+                    onSettings = { nav.navigate(Routes.SETTINGS) },
+                )
+            }
+            composable(Routes.LIBRARY) { entry ->
+                val history = entry.arguments?.getString("view") == "history"
+                Page("Watchlist and history", onBack = { nav.popBackStack() }) { WatchlistScreen(app, history, ::openTitle) }
+            }
+            composable(Routes.PROFILE) { entry ->
+                ProfileEditor(app, entry.arguments?.getString("id") ?: Routes.NEW_PROFILE, onDone = { nav.popBackStack() })
             }
             composable(Routes.SETTINGS) {
                 SettingsScreen(app, onBack = { nav.popBackStack() })
@@ -182,7 +213,16 @@ private fun Page(title: String, onBack: () -> Unit, content: @Composable () -> U
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun Tabs(app: PhoneApp, open: (TitleRef) -> Unit, openCategory: (Category, Kind?) -> Unit, onSettings: () -> Unit) {
+private fun Tabs(
+    app: PhoneApp,
+    open: (TitleRef) -> Unit,
+    play: (TitleRef) -> Unit,
+    openCategory: (Category, Kind?) -> Unit,
+    openLibrary: (history: Boolean) -> Unit,
+    openProfile: (String) -> Unit,
+    onSettings: () -> Unit,
+) {
+    val profile = @Composable { ProfileButton(app, openProfile, onSettings) }
     var tab by rememberSaveable { mutableStateOf(Tab.Home) }
     val homeList = rememberLazyListState()
     val movieList = rememberLazyListState()
@@ -192,8 +232,11 @@ private fun Tabs(app: PhoneApp, open: (TitleRef) -> Unit, openCategory: (Categor
         topBar = {
             if (tab != Tab.Search) {
                 TopAppBar(
-                    title = { if (tab == Tab.Home) Wordmark() else Text(tab.label) },
-                    actions = { IconButton(onClick = onSettings) { AppIcon(R.drawable.ic_settings, contentDescription = "Settings") } },
+                    title = { if (tab == Tab.Home) DenLogo(52.dp) else Text(tab.label) },
+                    actions = {
+                        if (tab == Tab.MyDen) IconButton(onClick = onSettings) { AppIcon(R.drawable.ic_settings, contentDescription = "Settings") }
+                        profile()
+                    },
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = Palette.background),
                 )
             }
@@ -207,9 +250,9 @@ private fun Tabs(app: PhoneApp, open: (TitleRef) -> Unit, openCategory: (Categor
                         icon = { AppIcon(t.icon, contentDescription = null) },
                         label = { Text(t.label) },
                         colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = Palette.accentHigh,
-                            selectedTextColor = Palette.accentHigh,
-                            indicatorColor = Palette.accentWash,
+                            selectedIconColor = Palette.text,
+                            selectedTextColor = Palette.text,
+                            indicatorColor = Palette.tonal,
                             unselectedIconColor = Palette.muted,
                             unselectedTextColor = Palette.muted,
                         ),
@@ -221,11 +264,11 @@ private fun Tabs(app: PhoneApp, open: (TitleRef) -> Unit, openCategory: (Categor
     ) { padding ->
         Box(Modifier.padding(padding).fillMaxSize()) {
             when (tab) {
-                Tab.Home -> HomeScreen(app, open, openCategory, homeList)
+                Tab.Home -> HomeScreen(app, open, play, openCategory, homeList)
                 Tab.Movies -> BrowseScreen(app, Kind.Movie, open, movieList)
                 Tab.Shows -> BrowseScreen(app, Kind.Series, open, showList)
-                Tab.Watchlist -> WatchlistScreen(app, open, onBrowse = { tab = Tab.Movies })
-                Tab.Search -> Box(Modifier.fillMaxSize().statusBarsPadding()) { SearchScreen(app, open, openCategory) }
+                Tab.MyDen -> MyDenScreen(app, open, play, openLibrary, onBrowse = { tab = Tab.Movies })
+                Tab.Search -> Box(Modifier.fillMaxSize().statusBarsPadding()) { SearchScreen(app, open, play, openCategory, profile) }
             }
         }
     }

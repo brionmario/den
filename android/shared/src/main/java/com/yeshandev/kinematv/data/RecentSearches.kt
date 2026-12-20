@@ -5,9 +5,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-/** The last few searches that led somewhere, newest first. Kept on the TV only. */
-class RecentSearches(context: Context) {
-    private val prefs = context.getSharedPreferences("recent_searches", Context.MODE_PRIVATE)
+/** The last few searches that led somewhere, newest first. Kept on this device only. [name] is the file, one for each profile. */
+class RecentSearches(context: Context, name: String = FILE) {
+    private val prefs = context.getSharedPreferences(name, Context.MODE_PRIVATE)
     private val _state = MutableStateFlow(read())
     val state: StateFlow<List<String>> = _state.asStateFlow()
 
@@ -28,6 +28,7 @@ class RecentSearches(context: Context) {
     }
 
     companion object {
+        const val FILE = "recent_searches"
         const val MAX = 8
 
         /** [query] moved to the front, a different-case copy dropped, at most [MAX]. */

@@ -139,6 +139,7 @@ class Updater(
     private val apkName: String,
     /** What Filora runs on, for messages: "TV" or "phone". */
     val device: String,
+    private val latestUrl: String = Releases.LATEST_URL,
 ) {
     private val _check = MutableStateFlow<UpdateCheck>(UpdateCheck.Idle)
     val check: StateFlow<UpdateCheck> = _check.asStateFlow()
@@ -180,7 +181,7 @@ class Updater(
 
     private suspend fun latest(): AppRelease? {
         val request = Request.Builder()
-            .url(Releases.LATEST_URL)
+            .url(latestUrl)
             .header("Accept", "application/vnd.github+json")
             .build()
         val reply = Http.execute(request, SERVICE, maxBytes = 1L * 1024 * 1024)

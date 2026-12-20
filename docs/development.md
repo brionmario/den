@@ -11,7 +11,8 @@ accepts.
 | --- | --- |
 | `android/shared` | What the TV and phone apps share: everything below except screens. Unit tested. |
 | `android/app/.../ui` | The TV app: Compose for TV screens. `Theme.kt` holds `Palette` and `Spacing`. |
-| `android/phone/.../ui` | The phone app: Material 3 touch screens, with its own `Palette` and `Spacing` in `Theme.kt`. |
+| `android/phone/.../ui` | The phone app: Material 3 touch screens, with its own `Palette` and `Spacing` in `Theme.kt`. `Palette` follows the profile's theme. |
+| `android/shared/.../data/Profiles.kt`, `AppTheme.kt` | Who is watching, and the themes. The phone app uses them, with the same names and colours as iOS; `PhoneApp.use` swaps the library. The TV app has neither yet. |
 | `android/shared/.../providers` | One class per service (catalogs, stream addons, debrid, IntroDB). |
 | `android/shared/.../data` | Catalog, playback resolver, library, settings, encrypted tokens, `Http`. |
 | `android/shared/.../model` | Plain rules in Kotlin, such as `SkipRule`. Unit tested. |

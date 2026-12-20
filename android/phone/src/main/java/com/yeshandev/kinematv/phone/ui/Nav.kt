@@ -47,6 +47,13 @@ object Handoff {
 
     /** The playback speed of the episode just left for the next one, by title ID. */
     @Volatile var carriedSpeed: Pair<String, Float>? = null
+
+    /** Nothing goes over from one profile to the next. */
+    fun forgetCarried() {
+        carriedTracks = null
+        carriedSpeed = null
+        switched = null
+    }
 }
 
 /** A source the player left: `stream` is its [streamKey]; `failed` when it couldn't play. */
@@ -76,6 +83,13 @@ object Routes {
     const val SETTINGS_PAGE = "settings/{page}"
     /** One settings page, such as "debrid" or "catalog". */
     fun settings(page: String) = "settings/$page"
+    /** The whole watchlist, or the watch history. */
+    const val LIBRARY = "library/{view}"
+    fun library(history: Boolean) = "library/${if (history) "history" else "watchlist"}"
+    /** A profile to change, or "new". */
+    const val PROFILE = "profile/{id}"
+    const val NEW_PROFILE = "new"
+    fun profile(id: String) = "profile/$id"
     const val DETAIL = "detail/{key}"
     const val SOURCES = "sources/{key}/{start}"
     const val PLAYER = "player/{key}"

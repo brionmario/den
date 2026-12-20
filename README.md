@@ -168,10 +168,19 @@ or TorBox account. It is optional: without one, The Den plays your folder.
 
 ## Android apps
 
-The Android TV and Android phone apps in [`android/`](android) are Filora's,
-under their own name. They don't play from a folder. See
-[docs/filora.md](docs/filora.md), and get releases from
-[Filora](https://github.com/PasinduYeshan/filora/releases/latest).
+**Phone.** The Den for Android follows Material 3, with the same profiles, My Den
+and themes as the iPhone app. It doesn't play from a folder yet. There is no
+download of it so far: build it, with Java 17 and the Android SDK, and install it
+on a phone that has USB debugging on.
+
+```sh
+cd android && ./gradlew :phone:installDebug
+```
+
+**TV.** The Android TV app is still Filora's, under its own name. See
+[docs/filora.md](docs/filora.md), and get it from
+[Filora](https://github.com/PasinduYeshan/filora/releases/latest). The phone app
+there is Filora's too, with its older look.
 
 ## Work on it
 
@@ -181,7 +190,7 @@ under their own name. They don't play from a folder. See
 | [`ios/KinemaKit`](ios/KinemaKit) | Its rules and services, apart from the screens |
 | [`docs/brand`](docs/brand) | The logo, app icon and favicon |
 | [`server/`](server) | The folder server: one Python file, standard library only |
-| [`android/`](android), [`site/`](site) | Filora's Android apps and website |
+| [`android/`](android), [`site/`](site) | The Android phone app, and Filora's TV app and website |
 
 ```sh
 brew install xcodegen

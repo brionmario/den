@@ -80,106 +80,8 @@ import com.yeshandev.kinematv.phone.PhoneApp
 import com.yeshandev.kinematv.phone.R
 import java.text.NumberFormat
 
-/** Home: what you were watching, the categories, then rows from the catalog and from your taste. */
 @Composable
-fun HomeScreen(app: PhoneApp, open: (TitleRef) -> Unit, openCategory: (Category, Kind?) -> Unit, listState: LazyListState) {
-    val library by app.library.state.collectAsState()
-    val continuing = remember(library) { app.library.continueWatching(library) }
-    val prefs by app.settings.state.collectAsState()
-    val tmdbRefused by app.catalog.tmdbRefused.collectAsState()
-    val trending = remember(prefs.providers, tmdbRefused) { app.catalog.listingSource(Listing.Trending) != null }
-    val topRated = remember(prefs.providers, tmdbRefused) { app.catalog.listingSource(Listing.TopRated) != null }
-    val extras = remember(prefs.providers, tmdbRefused) { app.catalog.extrasActive }
-    val categories = remember(prefs.providers) { app.catalog.categories() }
-    val watched = remember(library.history) { library.historyTitles() }
-    val lastWatched = watched.firstOrNull()
-    val genreRows = remember(library.history, library.genres) { library.genreRows() }
-    var popularShows by remember { mutableStateOf(app.catalog.cachedRow(Kind.Series)?.map { it.id }?.toSet().orEmpty()) }
-    var popularMovies by remember { mutableStateOf(app.catalog.cachedRow(Kind.Movie)?.map { it.id }?.toSet().orEmpty()) }
-    val popularIds: (Kind) -> Set<String> = { if (it == Kind.Movie) popularMovies else popularShows }
-    LaunchedEffect(watched.map { it.id }) {
-        // Genres of titles played before they were kept: one light request each, once.
-        watched.filter { it.id !in app.library.state.value.genres }.forEach { ref ->
-            val genres = quietly { app.catalog.genresOf(ref) } ?: return@forEach
-            app.library.noteGenres(ref.id, genres)
-        }
-    }
-    var removing by remember { mutableStateOf<TitleRef?>(null) }
-
-    LazyColumn(state = listState, contentPadding = PaddingValues(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(Spacing.section), modifier = Modifier.fillMaxSize()) {
-        if (continuing.isNotEmpty()) {
-            item(key = "continue") {
-                Shelf("Continue watching", continuing, open, info = { resumeInfo(library, it) }, onLongPress = { removing = it })
-            }
-        }
-        if (categories.isNotEmpty()) item(key = "categories") { CategoryChips(categories) { openCategory(it, null) } }
-        if (trending) {
-            item(key = "trending-series") { CatalogShelf(app, "Trending shows", Kind.Series, null, open, listing = Listing.Trending) }
-            item(key = "trending-movies") { CatalogShelf(app, "Trending movies", Kind.Movie, null, open, listing = Listing.Trending) }
-        }
-        if (lastWatched != null && extras) item(key = "because-${lastWatched.id}") { SimilarShelf(app, lastWatched, open) }
-        item(key = "series") { CatalogShelf(app, "Popular shows", Kind.Series, null, open, onLoaded = { l -> popularShows = l.map { it.id }.toSet() }) }
-        genreRows.getOrNull(0)?.let { row -> item(key = "taste-${row.genre}-${row.kind}") { CatalogShelf(app, row.title, row.kind, row.genre, open, exclude = popularIds(row.kind)) } }
-        item(key = "movies") { CatalogShelf(app, "Popular movies", Kind.Movie, null, open, onLoaded = { l -> popularMovies = l.map { it.id }.toSet() }) }
-        genreRows.getOrNull(1)?.let { row -> item(key = "taste-${row.genre}-${row.kind}") { CatalogShelf(app, row.title, row.kind, row.genre, open, exclude = popularIds(row.kind)) } }
-        if (topRated) {
-            item(key = "top-series") { CatalogShelf(app, "Top rated shows", Kind.Series, null, open, listing = Listing.TopRated) }
-            item(key = "top-movies") { CatalogShelf(app, "Top rated movies", Kind.Movie, null, open, listing = Listing.TopRated) }
-        }
-        item(key = "credit") { CatalogCredit(app) }
-    }
-    removing?.let { title ->
-        AlertDialog(
-            onDismissRequest = { removing = null },
-            title = { Text("Remove ${title.name}?") },
-            text = { Text("It leaves Continue watching but keeps its place and watched episodes. Playing it brings it back.") },
-            confirmButton = { TextButton(onClick = { app.library.hideFromContinue(title.id); removing = null }) { Text("Remove") } },
-            dismissButton = { TextButton(onClick = { removing = null }) { Text("Keep it") } },
-        )
-    }
-}
-
-/** Every category as a chip in one sideways row. */
-@Composable
-private fun CategoryChips(categories: List<Category>, open: (Category) -> Unit) {
-    LazyRow(contentPadding = PaddingValues(horizontal = Spacing.page), horizontalArrangement = Arrangement.spacedBy(Spacing.buttons)) {
-        items(categories, key = { it.key }) { c ->
-            Box(
-                Modifier
-                    .heightIn(min = 44.dp)
-                    .clip(RoundedCornerShape(22.dp))
-                    .background(tint(c))
-                    .clickable { open(c) }
-                    .padding(horizontal = 16.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(c.label, style = MaterialTheme.typography.labelLarge, color = Palette.text)
-            }
-        }
-    }
-}
-
-/** A category to open: its name on a tinted tile, for Search before anything is typed. */
-@Composable
-internal fun CategoryTile(category: Category, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    Box(
-        modifier
-            .heightIn(min = 56.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(tint(category))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        contentAlignment = Alignment.CenterStart,
-    ) {
-        Text(category.label, style = MaterialTheme.typography.titleSmall, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
-}
-
-private val TILE_TINTS = listOf(Color(0xFF3A2C2F), Color(0xFF2B3345), Color(0xFF3A3526), Color(0xFF283A33), Color(0xFF332B45))
-private fun tint(category: Category): Color = TILE_TINTS[Math.floorMod(category.key.hashCode(), TILE_TINTS.size)]
-
-@Composable
-private fun SimilarShelf(app: PhoneApp, title: TitleRef, open: (TitleRef) -> Unit) {
+internal fun SimilarShelf(app: PhoneApp, title: TitleRef, open: (TitleRef) -> Unit) {
     val library by app.library.state.collectAsState()
     var items by remember(title.id) { mutableStateOf<List<TitleRef>?>(null) }
     LaunchedEffect(title.id) { items = quietly { app.catalog.similar(title) }.orEmpty() }
@@ -188,7 +90,7 @@ private fun SimilarShelf(app: PhoneApp, title: TitleRef, open: (TitleRef) -> Uni
 }
 
 @Composable
-private fun CatalogCredit(app: PhoneApp) {
+internal fun CatalogCredit(app: PhoneApp) {
     val primary = app.catalog.primaryName
     val lists = app.catalog.listingSource(Listing.Trending)?.takeIf { it != primary }
     Text(
@@ -502,16 +404,16 @@ private fun FindPage(app: PhoneApp, start: Filters, firstKind: Kind?, open: (Tit
 
 private enum class LibraryView(val label: String, val kind: Kind?) { All("All", null), Movies("Movies", Kind.Movie), Shows("Shows", Kind.Series), History("History", null) }
 
-/** Watchlist: the titles you saved, with where each one stands, and what you watched when. */
+/** All you saved, with where each one stands, and what you watched when. [history] opens on that list. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun WatchlistScreen(app: PhoneApp, open: (TitleRef) -> Unit, onBrowse: () -> Unit) {
+fun WatchlistScreen(app: PhoneApp, history: Boolean, open: (TitleRef) -> Unit) {
     val library by app.library.state.collectAsState()
     if (library.titles.isEmpty() && library.history.isEmpty()) {
-        Message("Your watchlist is empty", "Tap Watchlist on a title's page to keep it here. What you watch is listed here too.", action = "Browse", onAction = onBrowse)
+        Message("Your watchlist is empty", "Tap Watchlist on a title's page to keep it here. What you watch is listed here too.")
         return
     }
-    var view by rememberSaveable { mutableStateOf(if (library.titles.isEmpty()) LibraryView.History else LibraryView.All) }
+    var view by rememberSaveable { mutableStateOf(if (history || library.titles.isEmpty()) LibraryView.History else LibraryView.All) }
     var confirmClear by remember { mutableStateOf(false) }
     val titles = remember(library, view) { if (view == LibraryView.History) emptyList() else app.library.titles(view.kind) }
     // Shows need their episode lists to say what's next; they load in the background.

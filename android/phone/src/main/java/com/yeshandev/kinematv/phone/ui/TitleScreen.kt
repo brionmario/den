@@ -27,6 +27,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalIconToggleButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.IconButton
@@ -48,6 +51,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -173,7 +177,9 @@ private fun TitleBody(
 
     LazyColumn(Modifier.fillMaxSize().navigationBarsPadding(), contentPadding = PaddingValues(bottom = 32.dp)) {
         item(key = "hero") {
-            Box(Modifier.fillMaxWidth().aspectRatio(16f / 10f)) {
+            // Nearly square on an upright phone; on its side, low enough that Play still shows.
+            val tall = minOf(LocalConfiguration.current.screenWidthDp, LocalConfiguration.current.screenHeightDp * 46 / 100).dp
+            Box(Modifier.fillMaxWidth().height(tall)) {
                 AsyncImage(
                     model = d.background ?: title.poster,
                     contentDescription = null,
@@ -186,7 +192,7 @@ private fun TitleBody(
         }
         item(key = "head") {
             Column(Modifier.padding(horizontal = Spacing.page), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(title.name, style = MaterialTheme.typography.headlineSmall, color = Palette.text, fontWeight = FontWeight.SemiBold)
+                Text(title.name, style = MaterialTheme.typography.displaySmall, color = Palette.text)
                 val facts = listOfNotNull(
                     title.year,
                     if (title.kind == Kind.Series && seasons.any { it > 0 }) seasons.count { it > 0 }.let { if (it == 1) "1 season" else "$it seasons" } else d.runtime,
@@ -206,10 +212,19 @@ private fun TitleBody(
                     }
                 }
                 if (primary != null && primaryLabel != null) {
-                    Button(onClick = { onPlay(primary, false) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                        AppIcon(R.drawable.ic_play, contentDescription = null, size = 18.dp)
-                        Spacer(Modifier.width(8.dp))
-                        Text(primaryLabel, fontWeight = FontWeight.SemiBold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(Spacing.buttons)) {
+                        Button(onClick = { onPlay(primary, false) }, modifier = Modifier.weight(1f).heightIn(min = 48.dp), contentPadding = PaddingValues(horizontal = 12.dp)) {
+                            AppIcon(R.drawable.ic_play, contentDescription = null, size = 18.dp)
+                            Spacer(Modifier.width(8.dp))
+                            Text(primaryLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        WatchlistButton(inLibrary, Modifier.weight(1f)) { app.library.toggle(title) }
+                        if (title.kind == Kind.Movie) {
+                            val watched = library.entry(title.id)?.watched == true
+                            FilledTonalIconToggleButton(checked = watched, onCheckedChange = { app.library.setWatched(title.id, null, null, it) }, modifier = Modifier.size(48.dp)) {
+                                AppIcon(R.drawable.ic_watched, contentDescription = "Watched")
+                            }
+                        }
                     }
                     // Play starts a source by itself in these modes; this is the way to the list.
                     if (prefs.playMode.startsAlone) {
@@ -220,16 +235,10 @@ private fun TitleBody(
                         }
                     }
                 }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    PageAction(if (inLibrary) R.drawable.ic_check else R.drawable.ic_add, if (inLibrary) "In watchlist" else "Watchlist") { app.library.toggle(title) }
+                if (primary == null) WatchlistButton(inLibrary, Modifier.fillMaxWidth()) { app.library.toggle(title) }
+                if (trailer != null || resuming) Row(horizontalArrangement = Arrangement.spacedBy(Spacing.buttons)) {
                     if (trailer != null) PageAction(R.drawable.ic_trailer, "Trailer") { runCatching { context.startActivity(trailer) } }
-                    if (resuming && primary != null) PageAction(R.drawable.ic_replay, "Start over") { onPlay(primary, true) }
-                    if (title.kind == Kind.Movie && primary != null) {
-                        val watched = library.entry(title.id)?.watched == true
-                        PageAction(if (watched) R.drawable.ic_check else R.drawable.ic_watched, if (watched) "Watched" else "Mark watched") {
-                            app.library.setWatched(title.id, null, null, !watched)
-                        }
-                    }
+                    if (resuming) PageAction(R.drawable.ic_replay, "Start over") { onPlay(primary, true) }
                 }
                 d.description?.let {
                     Text(
@@ -286,17 +295,19 @@ private fun TitleBody(
     }
 }
 
-/** A round icon with its label under it, for the page's smaller actions. */
+@Composable
+private fun WatchlistButton(saved: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    FilledTonalButton(onClick = onClick, modifier = modifier.heightIn(min = 48.dp), contentPadding = PaddingValues(horizontal = 12.dp)) {
+        AppIcon(if (saved) R.drawable.ic_check else R.drawable.ic_add, contentDescription = null, size = 18.dp)
+        Spacer(Modifier.width(8.dp))
+        Text(if (saved) "In watchlist" else "Watchlist", maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** A smaller action of the page, as a chip. */
 @Composable
 private fun PageAction(icon: Int, label: String, onClick: () -> Unit) {
-    Column(
-        Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 8.dp).width(76.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        AppIcon(icon, contentDescription = null, tint = Palette.text)
-        Text(label, style = MaterialTheme.typography.labelSmall, color = Palette.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
+    AssistChip(onClick = onClick, label = { Text(label) }, leadingIcon = { AppIcon(icon, contentDescription = null, size = 18.dp) })
 }
 
 @OptIn(ExperimentalFoundationApi::class)
