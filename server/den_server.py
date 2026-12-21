@@ -32,7 +32,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
-from den_admin import LOCAL, Account, Admin, Devices, ServiceError, Services, words
+from den_admin import LOCAL, Account, Admin, Devices, Requests, ServiceError, Services, words
 
 VERSION = "1.1.0"
 SERVICE = "_den._tcp"
@@ -91,6 +91,7 @@ class Config:
         self.awake = raw.get("awake", True) is True
         self.matches = {k: v for k, v in raw.get("matches", {}).items() if isinstance(v, dict) and "match" in v}
         self.devices = Devices(raw.get("devices", []), self.save, raw.get("token"))
+        self.requests = Requests(raw.get("requests", []), self.save)
         self.account = Account(raw.get("admin", {}), self.save)
         # "Show only my folder", from before there was a choice of source, is the same as playing from the folder.
         self.services = Services(raw.get("keys", {}), self.save, source=raw.get("source") or (LOCAL if raw.get("folderOnly") is True else None))
@@ -101,7 +102,8 @@ class Config:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             data = {"folders": self.folders, "name": self.name, "port": self.port, "id": self.id,
                     "source": self.services.source, "awake": self.awake, "matches": dict(self.matches),
-                    "devices": list(self.devices.rows), "admin": self.account.data(), "keys": dict(self.services.keys)}
+                    "devices": list(self.devices.rows), "requests": self.requests.list()[::-1],
+                    "admin": self.account.data(), "keys": dict(self.services.keys)}
             tmp = self.path.with_suffix(".tmp")
             # It holds the service keys: readable by this user only.
             fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
@@ -282,6 +284,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.server.admin.post(self, path[len("/admin/api/"):])
         if path.startswith("/via/"):
             return self.via("POST")
+        if path in ("/api/requests", "/api/requests/ready"):
+            return self.requested(path)
         if path != "/api/pair":
             self.close_connection = True
             return self.error(404, "Not found.")
@@ -305,6 +309,29 @@ class Handler(BaseHTTPRequestHandler):
             # A browser's token goes in a cookie its scripts can't read, not in the answer.
             return self.json(self.info(), headers={"Set-Cookie": f"{COOKIE}={token}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Strict"})
         self.json({**self.info(), "token": token})
+
+    def requested(self, path):
+        """A title that isn't in the folder was asked for, or one asked for earlier has arrived."""
+        raw = self.read_body(8 * 1024)
+        if raw is None:
+            return self.error(413, "Too long.")
+        device = self.authorised()
+        if not device:
+            return self.error(401, "Pair this device again.")
+        try:
+            data = json.loads(raw)
+            if not isinstance(data, dict):
+                raise ValueError
+        except ValueError:
+            return self.error(400, "Send JSON.")
+        requests = self.server.config.requests
+        if path.endswith("/ready"):
+            requests.remove(data.get("ids"))
+            return self.json({})
+        try:
+            self.json({"added": requests.add(data, device["name"])})
+        except ServiceError as e:
+            self.error(400, str(e))
 
     def read_body(self, limit):
         """The body, or None when it is longer than that or its length isn't given."""

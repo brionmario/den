@@ -231,6 +231,7 @@ final class AppModel {
             try await folder.refresh { try await catalog.match($0) }
             folderRead = Date()
             folderStatus = .idle
+            sayArrived()
         } catch is CancellationError {
             folderStatus = .idle
         } catch ProviderException.credentialRejected {
@@ -258,9 +259,46 @@ final class AppModel {
         if let request = folderRequest(target, fromStart: fromStart) {
             library.touch(target.title)
             play(request)
+        } else if folder.connected, !debridConnected {
+            ask(for: target.title)
         } else {
             open(.sources(target, fromStart: fromStart))
         }
+    }
+
+    /// What a small popup over the pages says. It closes with a tap.
+    struct Notice: Equatable {
+        let title: String
+        let message: String
+        /// Set when there is something new to watch.
+        var ready: TitleRef?
+    }
+    var notice: Notice?
+    @PerceptionIgnored private var asking = false
+
+    /// A title that isn't in the folder goes on the computer's request list, and a popup says so.
+    private func ask(for title: TitleRef) {
+        guard !asking else { return }
+        asking = true
+        Task {
+            defer { asking = false }
+            let name = title.year.map { "\(title.name) (\($0.prefix(4)))" } ?? title.name
+            do {
+                let added = try await folder.request(title)
+                let list = "the request list on \(folder.state.address?.name ?? "your computer")"
+                notice = Notice(title: "This isn't in your folder yet", message: added ? "We've added \(name) to \(list)." : "\(name) is already on \(list).")
+            } catch {
+                notice = Notice(title: "This isn't in your folder yet", message: "\(name) couldn't be added to the request list. \(error.localizedDescription)")
+            }
+        }
+    }
+
+    /// Says so when something asked for is in the folder now.
+    private func sayArrived() {
+        let new = folder.arrived
+        guard let first = new.first else { return }
+        folder.seenArrived()
+        notice = Notice(title: "Ready to watch", message: new.count == 1 ? "\(first.name) is in your folder now." : "\(new.map(\.name).joined(separator: ", ")) are in your folder now.", ready: first)
     }
 
     /// Straight to the video when it is clear what plays: a film, or where a show was left. Else the title's page.

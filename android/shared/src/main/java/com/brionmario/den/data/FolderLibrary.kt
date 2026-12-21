@@ -40,6 +40,18 @@ data class FolderState(
     val matches: Map<String, TitleRef> = emptyMap(),
     /** What the computer said last; nothing until it answers. */
     val settings: ServerSettings = ServerSettings(),
+    /** Asked for from this device and not in the folder yet. */
+    val requested: List<TitleRef> = emptyList(),
+    /** Asked for and in the folder now; nobody has been told yet. */
+    val arrived: List<TitleRef> = emptyList(),
+)
+
+/** What a small popup says after a title was asked for, or has arrived. */
+data class FolderNotice(
+    val title: String,
+    val message: String,
+    /** Set when there is something new to watch. */
+    val ready: TitleRef? = null,
 )
 
 /** What the last look in the folder came to. */
@@ -187,13 +199,70 @@ class FolderLibrary(
         }
         show(known)
         val wanted = parsed.map { it.second }.associateBy(::matchKey).filterKeys { it !in known && it !in missed }
-        if (wanted.isEmpty()) return
+        if (wanted.isEmpty()) return welcome(at, token)
         val few = Semaphore(4)
         val found = coroutineScope {
             wanted.map { (key, name) -> async { few.withPermit { key to find(key, name, match) } } }.awaitAll()
         }
         show(known + found.mapNotNull { (key, ref) -> ref?.let { key to it } })
+        welcome(at, token)
     }
+
+    private val _notice = MutableStateFlow<FolderNotice?>(null)
+    val notice: StateFlow<FolderNotice?> = _notice.asStateFlow()
+
+    fun closeNotice() { _notice.value = null }
+
+    /** Nothing else could play what isn't in the folder, so it can only be asked for. */
+    val asksInstead: Boolean get() = connected && debrid == null
+
+    private val asking = Mutex()
+
+    /** Puts a title on the computer's request list; [notice] says how it went. */
+    suspend fun request(ref: TitleRef) {
+        val at = state.value.address ?: return
+        val token = token() ?: return
+        if (!asking.tryLock()) return
+        try {
+            val name = ref.year?.let { "${ref.name} (${it.take(4)})" } ?: ref.name
+            _notice.value = FolderNotice(
+                "This isn't in your folder yet",
+                try {
+                    val added = FolderServer.request(at, token, ref)
+                    update { s -> if (s.address?.id != at.id || s.requested.any { it.id == ref.id }) s else s.copy(requested = s.requested + ref) }
+                    if (added) "We've added $name to the request list on ${at.name}." else "$name is already on the request list on ${at.name}."
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    "$name couldn't be added to the request list. ${e.message.orEmpty()}".trim()
+                },
+            )
+        } finally {
+            asking.unlock()
+        }
+    }
+
+    /** Says so when something asked for has arrived, and takes it off the computer's list. */
+    private suspend fun welcome(at: FolderAddress, token: String) {
+        val now = state.value
+        if (now.address?.id != at.id) return
+        val here = now.requested.mapNotNull { wanted -> now.titles.firstOrNull { same(it.ref, wanted) }?.let { wanted.id to it.ref } }
+        if (here.isNotEmpty()) {
+            val ids = here.map { it.first }
+            update { s -> if (s.address?.id != at.id) s else s.copy(requested = s.requested.filter { it.id !in ids }, arrived = s.arrived + here.map { it.second }) }
+            try { FolderServer.ready(at, token, ids) } catch (e: CancellationException) { throw e } catch (e: Exception) { /* The admin page clears it too. */ }
+        }
+        val new = state.value.arrived.ifEmpty { return }
+        _notice.value = FolderNotice(
+            "Ready to watch",
+            if (new.size == 1) "${new[0].name} is in your folder now." else "${new.joinToString { it.name }} are in your folder now.",
+            ready = new[0],
+        )
+        update { it.copy(arrived = emptyList()) }
+    }
+
+    /** True when a search result is in the folder already. */
+    fun has(ref: TitleRef): Boolean = state.value.titles.any { same(it.ref, ref) }
 
     private suspend fun find(key: String, name: FolderName, match: suspend (FolderName) -> TitleRef?): TitleRef? {
         name.imdbId?.let { return byId(name, it) }
@@ -244,6 +313,10 @@ class FolderLibrary(
         const val TMDB = "tmdb"
         const val OPEN_SUBTITLES = "opensubtitles"
         private const val ID_PREFIX = "folder-"
+
+        /** One title, though the catalogs gave it two IDs. */
+        internal fun same(a: TitleRef, b: TitleRef): Boolean =
+            a.id == b.id || (a.kind == b.kind && FolderName.key(a.name) == FolderName.key(b.name) && a.year != null && a.year.take(4) == b.year?.take(4))
 
         /** True for a title the catalog doesn't know. */
         fun isUnmatched(ref: TitleRef): Boolean = ref.id.startsWith(ID_PREFIX)

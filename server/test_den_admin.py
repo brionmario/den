@@ -103,7 +103,7 @@ class AdminTest(unittest.TestCase):
 
     def test_nothing_without_signing_in(self):
         self.assertEqual(self.state()[0], 401)
-        for name in ("key-save", "folder-add", "settings", "source", "password", "device-remove", "match"):
+        for name in ("key-save", "folder-add", "settings", "source", "password", "device-remove", "match", "request-remove"):
             self.assertEqual(self.admin(name)[0], 401, name)
         # A paired device isn't an admin.
         self.assertEqual(self.admin("state", headers={"Authorization": "Bearer " + self.device, "Cookie": "den=" + self.device}, method="GET")[0], 401)
@@ -231,6 +231,38 @@ class AdminTest(unittest.TestCase):
         self.assertEqual(self.ask("GET", "/api/settings")[0].status, 401)
         self.assertEqual(self.admin("settings", {"port": 80})[0], 400)
         self.assertEqual(json.loads(self.ask("GET", "/api/info")[1])["name"], "Den")
+
+    # ---- Requests
+
+    def test_requests_are_listed_once_and_cleared(self):
+        self.sign_in()
+        def ask(path, data, headers=None):
+            r, raw = self.ask("POST", path, json.dumps(data), headers or {"Authorization": "Bearer " + self.device})
+            return r.status, json.loads(raw)
+
+        dune = {"id": "tt1160419", "kind": "movie", "name": "Dune\n", "year": 2021}
+        self.assertEqual(ask("/api/requests", dune, {"X": "y"})[0], 401)
+        self.assertEqual(ask("/api/requests", dune), (200, {"added": True}))
+        self.assertEqual(ask("/api/requests", dune), (200, {"added": False}))
+        other = {"Authorization": "Bearer " + self.config.devices.add("TV", "Den")}
+        self.assertEqual(ask("/api/requests", dune, other), (200, {"added": False}))
+        row = self.state()[1]["requests"][0]
+        self.assertEqual((row["name"], row["year"], row["by"]), ("Dune", 2021, ["Phone", "TV"]))
+        self.assertEqual(fs.Config(self.config.path).requests.list(), self.config.requests.list())
+        for bad in ({}, {**dune, "id": "../x"}, {**dune, "kind": "song"}, {**dune, "name": " "}, {**dune, "id": ["tt1"]}):
+            self.assertEqual(ask("/api/requests", bad)[0], 400, bad)
+        self.assertEqual(ask("/api/requests", [1])[0], 400)
+        ask("/api/requests", {**dune, "id": "tt2", "year": "2021"})
+        self.assertEqual([r["id"] for r in self.state()[1]["requests"]], ["tt2", "tt1160419"])
+        self.assertEqual(ask("/api/requests/ready", {"ids": ["tt1160419", 5]})[0], 200)
+        self.admin("request-remove", {"ids": ["tt2"]})
+        self.assertEqual(self.state()[1]["requests"], [])
+
+    def test_the_request_list_has_an_end(self):
+        for n in range(den_admin.Requests.MOST):
+            self.config.requests.rows.append({"id": f"tt{n}", "kind": "movie", "name": "x", "year": None, "by": ["a"], "at": 0})
+        with self.assertRaises(den_admin.ServiceError):
+            self.config.requests.add({"id": "new", "kind": "movie", "name": "x"}, "a")
 
     # ---- Keys
 

@@ -42,6 +42,11 @@ public final class FolderLibrary: Perceptible, @unchecked Sendable {
         /** What the computer said last; nil until it answers, and in a file from an earlier version. */
         var server: ServerSettings?
 
+        /** Asked for from this device and not in the folder yet. Nil in a file from an earlier version, as is [arrived]. */
+        var requested: [TitleRef]?
+        /** Asked for and in the folder now; nobody has been told yet. */
+        var arrived: [TitleRef]?
+
         public var settings: ServerSettings { server ?? ServerSettings() }
 
         public init() {}
@@ -119,7 +124,11 @@ public final class FolderLibrary: Perceptible, @unchecked Sendable {
         let (address, token) = try await FolderServer.pair(host: host, port: port, code: code, device: device, app: app)
         secrets.set(.folderToken, token)
         update { s in
-            if s.address?.id != address.id { s.titles = [] }
+            if s.address?.id != address.id {
+                s.titles = []
+                s.requested = nil
+                s.arrived = nil
+            }
             s.address = address
         }
     }
@@ -198,7 +207,10 @@ public final class FolderLibrary: Perceptible, @unchecked Sendable {
             }
         }
         show(known)
-        guard !wanted.isEmpty else { return }
+        guard !wanted.isEmpty else {
+            await welcome(place, token)
+            return
+        }
 
         var found = known
         await withTaskGroup(of: (String, TitleRef?).self) { group in
@@ -224,7 +236,52 @@ public final class FolderLibrary: Perceptible, @unchecked Sendable {
         }
         try Task.checkCancellation()
         show(found)
+        await welcome(place, token)
     }
+
+    // MARK: Requests
+
+    /** Asks for a title that isn't in the folder: it goes on the computer's list. False when it was there already. */
+    @discardableResult public func request(_ ref: TitleRef) async throws -> Bool {
+        guard let at = storage.current.address, let token = secrets.get(.folderToken) else { throw ProviderException.network }
+        let added = try await FolderServer.request(at, token: token, ref)
+        update { s in
+            guard s.address?.id == at.id, s.requested?.contains(where: { $0.id == ref.id }) != true else { return }
+            s.requested = (s.requested ?? []) + [ref]
+        }
+        return added
+    }
+
+    /** Asked for from this device, and in the folder now. */
+    public var arrived: [TitleRef] { state.arrived ?? [] }
+
+    /** The viewer has been told about [arrived]. */
+    public func seenArrived() { update { $0.arrived = nil } }
+
+    /** Moves what was asked for and is here now to [arrived], and takes it off the computer's list. */
+    private func welcome(_ at: FolderAddress, _ token: String) async {
+        let now = storage.current
+        guard now.address?.id == at.id, let requested = now.requested, !requested.isEmpty else { return }
+        let here = requested.compactMap { wanted in
+            now.titles.first { Self.same($0.ref, wanted) }.map { (asked: wanted.id, ref: $0.ref) }
+        }
+        guard !here.isEmpty else { return }
+        let ids = here.map(\.asked)
+        update { s in
+            guard s.address?.id == at.id else { return }
+            s.requested?.removeAll { ids.contains($0.id) }
+            s.arrived = (s.arrived ?? []) + here.map(\.ref)
+        }
+        try? await FolderServer.ready(at, token: token, ids)
+    }
+
+    /** One title, though the catalogs gave it two IDs. */
+    static func same(_ a: TitleRef, _ b: TitleRef) -> Bool {
+        a.id == b.id || (a.kind == b.kind && FolderName.key(a.name) == FolderName.key(b.name) && a.year != nil && a.year?.prefix(4) == b.year?.prefix(4))
+    }
+
+    /** True when a search result is in the folder already. */
+    public func has(_ ref: TitleRef) -> Bool { state.titles.contains { Self.same($0.ref, ref) } }
 
     private static func byId(_ n: FolderName, _ id: String) -> TitleRef {
         TitleRef(id: id, kind: n.kind, name: n.title, poster: Artwork.poster(id), year: n.year.map(String.init))

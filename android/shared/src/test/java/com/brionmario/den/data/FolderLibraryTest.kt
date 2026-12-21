@@ -92,6 +92,38 @@ class FolderLibraryTest {
         assertTrue(folder.debrid == null && folder.via("torbox") == null)
     }
 
+    @Test fun aRequestIsSentAndSaidToBeReadyWhenTheFileArrives() = runBlocking {
+        val folder = paired()
+        server.takeRequest()
+        assertTrue(folder.asksInstead)
+        reply("""{"added":true}""")
+        folder.request(TitleRef("tmdb:438631", Kind.Movie, "Dune", year = "2021"))
+        val sent = server.takeRequest()
+        assertEquals("""{"id":"tmdb:438631","kind":"movie","name":"Dune","year":2021}""", sent.body?.utf8())
+        assertEquals("Bearer t0ken", sent.headers["Authorization"])
+        assertEquals("We've added Dune (2021) to the request list on My Mac.", folder.notice.value?.message)
+        reply("""{"added":false}""")
+        folder.request(TitleRef("tmdb:438631", Kind.Movie, "Dune", year = "2021"))
+        assertTrue(folder.notice.value!!.message.contains("already on the request list"))
+        reply("""{"error":"The request list is full."}""", 400)
+        folder.request(TitleRef("tt2", Kind.Movie, "Other"))
+        assertTrue(folder.notice.value!!.message.contains("couldn't be added") && folder.state.value.requested.size == 1)
+        folder.closeNotice()
+        // Another film of the same name isn't the one asked for.
+        reply("""{"items":[{"id":"a","path":"Dune (1984).mkv","size":1,"modified":1,"subtitles":[]}]}""")
+        reply("{}", 404)
+        folder.refresh(now = true) { TitleRef("tt0087182", Kind.Movie, "Dune", year = "1984") }
+        assertNull(folder.notice.value)
+        reply("""{"items":[{"id":"b","path":"Dune (2021).mkv","size":1,"modified":1,"subtitles":[]}]}""")
+        reply("{}", 404)
+        reply("{}")
+        folder.refresh(now = true) { TitleRef("tt1160419", Kind.Movie, "Dune", year = "2021") }
+        assertEquals("tt1160419", folder.notice.value?.ready?.id)
+        assertTrue(folder.state.value.requested.isEmpty() && folder.state.value.arrived.isEmpty())
+        repeat(6) { server.takeRequest() }
+        assertEquals("""{"ids":["tmdb:438631"]}""", server.takeRequest().body?.utf8())
+    }
+
     @Test fun aWrongCodeConnectsNothing() = runBlocking {
         val folder = library()
         reply("{}", 403)

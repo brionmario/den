@@ -121,7 +121,11 @@ fun SearchScreen(app: DenApp, open: (TitleRef) -> Unit, openCategory: (Category,
             error = null
             return@LaunchedEffect
         }
-        app.catalog.cachedSearch(text)?.let { results = it; error = null } ?: delay(TYPING_PAUSE_MS)
+        app.catalog.cachedSearch(text)?.let { results = it; error = null } ?: run {
+            // The folder's own show while the catalog is asked for the rest.
+            if (app.catalog.folderOnly) { results = app.catalog.inFolder(text); error = null }
+            delay(TYPING_PAUSE_MS)
+        }
         coroutineScope {
             // People only add suggestions; a failure there is quiet.
             launch {
@@ -135,7 +139,8 @@ fun SearchScreen(app: DenApp, open: (TitleRef) -> Unit, openCategory: (Category,
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    error = e.message ?: "Search failed."
+                    // With no internet the folder still plays.
+                    if (!app.catalog.folderOnly) error = e.message ?: "Search failed."
                 } finally {
                     busy = false
                 }
@@ -144,7 +149,10 @@ fun SearchScreen(app: DenApp, open: (TitleRef) -> Unit, openCategory: (Category,
     }
 
     val merged = remember(results, text) { results?.let { mergeResults(it.first, it.second, text) } }
-    val shown = remember(merged, filter) { merged?.filter { filter == null || it.kind == filter } }
+    val folderOnly = app.catalog.folderOnly
+    val shown = remember(merged, filter, folderOnly) {
+        merged?.filter { filter == null || it.kind == filter }?.let { all -> if (folderOnly) all.sortedByDescending(app.folder::has) else all }
+    }
     val list = remember(text, recent, kinds, merged, people) {
         suggestions(text, recent, kinds, merged.orEmpty(), people)
     }
@@ -351,7 +359,7 @@ fun SearchScreen(app: DenApp, open: (TitleRef) -> Unit, openCategory: (Category,
                                     t,
                                     onClick = { returnTo = id; keep(); open(t) },
                                     modifier = Modifier.focusRequester(requester(id)),
-                                    info = PosterInfo(caption = resultCaption(t)),
+                                    info = PosterInfo(caption = if (folderOnly && !app.folder.has(t)) listOfNotNull(t.year?.take(4), "Not in your folder").joinToString(" · ") else resultCaption(t)),
                                 )
                             }
                         }

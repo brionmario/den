@@ -1,7 +1,6 @@
 package com.brionmario.den.phone.ui
 
-import com.brionmario.den.data.episodeLabel
-import com.brionmario.den.data.resumePoint
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.NavigationBar
@@ -17,34 +17,39 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
-import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.brionmario.den.data.episodeLabel
+import com.brionmario.den.data.resumePoint
 import com.brionmario.den.model.Category
 import com.brionmario.den.model.Kind
 import com.brionmario.den.model.PlayTarget
 import com.brionmario.den.model.TitleRef
 import com.brionmario.den.phone.PhoneApp
 import com.brionmario.den.phone.R
+import kotlinx.coroutines.launch
 
 /** The bottom tabs, short nouns. */
 private enum class Tab(val label: String, val icon: Int) {
@@ -67,12 +72,18 @@ fun PhoneRoot(app: PhoneApp) {
 @Composable
 private fun Pages(app: PhoneApp) {
     val nav = rememberNavController()
+    val asks = rememberCoroutineScope()
     fun openTitle(ref: TitleRef) = nav.navigate(Routes.detail(Handoff.title(ref)))
     fun openCategory(c: Category, kind: Kind?) = nav.navigate(Routes.category(Handoff.category(c), kind))
     fun openSources(target: PlayTarget, fromStart: Boolean, from: String? = null, auto: Boolean = false, choose: Boolean = false) {
         // What is in the viewer's own folder plays from there, unless they ask for the list.
         app.folder.play(target)?.takeIf { !choose }?.let { play ->
             nav.navigate(Routes.player(Handoff.play(folderRequest(target, play, fromStart)))) { from?.let { popUpTo(it) { inclusive = true } } }
+            return
+        }
+        // What isn't in the folder, with nothing else to play it from, goes on the computer's request list.
+        if (!choose && from == null && app.folder.asksInstead) {
+            asks.launch { app.folder.request(target.title) }
             return
         }
         val key = Handoff.target(target)
@@ -86,6 +97,23 @@ private fun Pages(app: PhoneApp) {
         val library = app.library.state.value
         val at = library.resumePoint(ref.id)
         if (playable(app, ref, library)) openSources(PlayTarget(ref, at?.season, at?.episode), fromStart = false) else openTitle(ref)
+    }
+
+    // A popup about a request, never over the video.
+    val notice by app.folder.notice.collectAsState()
+    val here by nav.currentBackStackEntryAsState()
+    notice?.takeIf { here?.destination?.route != Routes.PLAYER }?.let { said ->
+        val close = app.folder::closeNotice
+        val ready = said.ready
+        AlertDialog(
+            onDismissRequest = close,
+            title = { Text(said.title) },
+            text = { Text(said.message) },
+            confirmButton = {
+                TextButton(onClick = { close(); ready?.let(::openTitle) }) { Text(if (ready != null) "Open" else "OK") }
+            },
+            dismissButton = if (ready != null) ({ TextButton(onClick = close) { Text("Not now") } }) else null,
+        )
     }
 
     CompositionLocalProvider(LocalOpenSettings provides { page -> nav.navigate(Routes.settings(page)) }) {

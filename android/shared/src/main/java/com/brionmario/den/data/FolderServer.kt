@@ -2,10 +2,15 @@ package com.brionmario.den.data
 
 import com.brionmario.den.core.languageName
 import com.brionmario.den.core.normalizeLanguages
+import com.brionmario.den.model.Kind
+import com.brionmario.den.model.TitleRef
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
 import okhttp3.HttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
@@ -147,6 +152,36 @@ object FolderServer {
             401 -> throw ProviderException.CredentialRejected(SERVICE)
             else -> throw ProviderException.Service(SERVICE, "error ${reply.code}")
         }
+    }
+
+    /** Puts a title that isn't in the folder on the computer's request list. False when it was there already. */
+    suspend fun request(at: FolderAddress, token: String, ref: TitleRef): Boolean {
+        val reply = post(at, "api/requests", token, buildJsonObject {
+            put("id", ref.id)
+            put("kind", if (ref.kind == Kind.Movie) "movie" else "series")
+            put("name", ref.name)
+            ref.year?.take(4)?.toIntOrNull()?.let { put("year", it) }
+        })
+        val body = runCatching { json.parseToJsonElement(reply.body) }.getOrNull()
+        return when (reply.code) {
+            200 -> body["added"].bool() ?: true
+            401 -> throw ProviderException.CredentialRejected(SERVICE)
+            404 -> throw PlaybackException("Den Server on your computer is too old for requests. Update it, then try again.")
+            else -> throw PlaybackException(body["error"].text() ?: "Your computer answered with error ${reply.code}.")
+        }
+    }
+
+    /** These have arrived in the folder, so they leave the request list. */
+    suspend fun ready(at: FolderAddress, token: String, ids: List<String>) {
+        post(at, "api/requests/ready", token, buildJsonObject { putJsonArray("ids") { ids.forEach { add(it) } } })
+    }
+
+    private suspend fun post(at: FolderAddress, path: String, token: String, body: JsonObject): Http.Reply {
+        val base = at.base ?: throw ProviderException.Network()
+        val request = Request.Builder().url(base.newBuilder().addPathSegments(path).build())
+            .apply { headers(token).forEach { (k, v) -> header(k, v) } }
+            .post(body.toString().toRequestBody(JSON_TYPE)).build()
+        return Http.execute(request, SERVICE, 64 * 1024, Http.folder)
     }
 
     /** Where the computer passes calls to [service] on, with its key added. */

@@ -105,6 +105,48 @@ class Devices:
             return out
 
 
+class Requests:
+    """Titles someone tried to play that aren't in the folder: a list for the admin page, and nothing more."""
+
+    MOST = 200
+    ID = re.compile(r"[A-Za-z0-9:_-]{1,64}")
+
+    def __init__(self, rows, save):
+        self.rows, self.save, self.lock = [dict(r) for r in rows if isinstance(r, dict) and "id" in r], save, threading.Lock()
+
+    def add(self, data, device):
+        """True when it is new. Asking again only adds who asked."""
+        wanted, kind, name, year = data.get("id"), data.get("kind"), text(data.get("name"), 200), data.get("year")
+        if not (isinstance(wanted, str) and self.ID.fullmatch(wanted) and kind in ("movie", "series") and name):
+            raise ServiceError("Send the title.")
+        year = year if type(year) is int and 1800 < year < 2200 else None
+        with self.lock:
+            row = next((r for r in self.rows if r["id"] == wanted), None)
+            if row and device in row["by"]:
+                return False
+            if row:
+                row["by"] = [*row["by"], device][-20:]
+            elif len(self.rows) >= self.MOST:
+                raise ServiceError("The request list is full. Remove some on the admin page.")
+            else:
+                self.rows.append({"id": wanted, "kind": kind, "name": name, "year": year, "by": [device], "at": int(time.time())})
+        self.save()
+        return row is None
+
+    def remove(self, ids):
+        ids = [i for i in ids if isinstance(i, str)] if isinstance(ids, list) else []
+        with self.lock:
+            before = len(self.rows)
+            self.rows = [r for r in self.rows if r["id"] not in ids]
+            gone = len(self.rows) != before
+        if gone:
+            self.save()
+
+    def list(self):
+        with self.lock:
+            return [dict(r) for r in reversed(self.rows)]
+
+
 class Account:
     """The one admin account. It starts as admin/admin and can do nothing else until that changes."""
 
@@ -480,7 +522,8 @@ class Admin:
             "name": c.name, "address": s.address(), "port": s.server_port, "nextPort": c.port,
             "code": code, "codeSeconds": left, "source": c.services.playing_from(), "awake": c.awake, "canStayAwake": s.can_stay_awake(),
             "folders": [{"path": f, "videos": counts.get(i, 0), "found": Path(f).is_dir()} for i, f in enumerate(c.folders)],
-            "checked": s.library.age(), "items": items, "devices": c.devices.list(), "keys": c.services.admin(), "now": int(time.time()),
+            "checked": s.library.age(), "items": items, "devices": c.devices.list(), "keys": c.services.admin(),
+            "requests": c.requests.list(), "now": int(time.time()),
         }
 
     def browse(self, path):
@@ -552,6 +595,10 @@ class Admin:
 
     def do_key_remove(self, h, data):
         self.config.services.remove(data.get("service"))
+        return {}, None
+
+    def do_request_remove(self, h, data):
+        self.config.requests.remove(data.get("ids"))
         return {}, None
 
     def do_device_remove(self, h, data):

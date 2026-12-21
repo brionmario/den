@@ -193,6 +193,33 @@ public enum FolderServer {
         }
     }
 
+    /** Puts a title that isn't in the folder on the computer's request list. False when it was there already. */
+    static func request(_ at: FolderAddress, token: String, _ ref: TitleRef) async throws -> Bool {
+        var body: [String: Any] = ["id": ref.id, "kind": ref.kind == .movie ? "movie" : "series", "name": ref.name]
+        if let year = ref.year.flatMap({ Int($0.prefix(4)) }) { body["year"] = year }
+        let reply = try await post(at, "api/requests", token: token, body)
+        switch reply.code {
+        case 200: return (try? JSON.parse(reply.body))?["added"].bool() ?? true
+        case 401: throw ProviderException.credentialRejected(service: service)
+        case 404: throw PlaybackException("Den Server on your computer is too old for requests. Update it, then try again.")
+        default: throw PlaybackException((try? JSON.parse(reply.body))?["error"].text() ?? "Your computer answered with error \(reply.code).")
+        }
+    }
+
+    /** These have arrived in the folder, so they leave the request list. */
+    static func ready(_ at: FolderAddress, token: String, _ ids: [String]) async throws {
+        _ = try await post(at, "api/requests/ready", token: token, ["ids": ids])
+    }
+
+    private static func post(_ at: FolderAddress, _ path: String, token: String, _ body: [String: Any]) async throws -> Http.Reply {
+        guard let base = at.base else { throw ProviderException.network }
+        let request = HttpRequest(
+            url: base.appendingPathComponent(path), method: "POST", headers: headers(token).merging(["Content-Type": "application/json"]) { $1 },
+            body: try JSONSerialization.data(withJSONObject: body)
+        )
+        return try await Http.execute(request, service: service, maxBytes: 64 * 1024, using: .quick)
+    }
+
     /** Where the computer passes calls to [service] on, with its key added. */
     static func via(_ at: FolderAddress, token: String, _ service: String) -> Via? {
         at.base.map { Via(base: $0.appendingPathComponent("via/\(service)").absoluteString, token: token) }

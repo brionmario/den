@@ -42,7 +42,7 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 
 /**
- * A small centred question with two answers. The first answer has focus, so
+ * A small centred question with two answers, or one when it only says something. The first answer has focus, so
  * put the one a stray OK should choose first. Back answers [onDismiss].
  */
 @Composable
@@ -52,7 +52,7 @@ fun ConfirmDialog(
     body: String,
     first: String,
     onFirst: () -> Unit,
-    second: String,
+    second: String?,
     onSecond: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -86,7 +86,7 @@ fun ConfirmDialog(
             Text(body, style = MaterialTheme.typography.bodySmall, color = Palette.muted, textAlign = TextAlign.Center)
             Spacer(Modifier.height(4.dp))
             DialogButton(first, onFirst, Modifier.focusRequester(firstFocus))
-            DialogButton(second, onSecond)
+            if (second != null) DialogButton(second, onSecond)
         }
     }
     LaunchedEffect(Unit) { runCatching { firstFocus.requestFocus() } }

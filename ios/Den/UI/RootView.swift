@@ -13,7 +13,7 @@ struct RootView: View {
         WithPerceptionTracking {
             // The bindings below are read by SwiftUI later, outside this tracking; reading them
             // here too redraws the view when they change, which iPadOS 15 needs.
-            let _ = (app.tab, app.settingsOpen, app.playing?.id)
+            let _ = (app.tab, app.settingsOpen, app.playing?.id, app.notice)
             ZStack {
                 tabs(Binding(get: { app.tab }, set: { app.tab = $0 }))
                     // Another profile starts every page afresh.
@@ -34,6 +34,18 @@ struct RootView: View {
             .fullScreenCover(item: Binding(get: { app.playing }, set: { app.playing = $0 }), onDismiss: { app.playerGone() }) { request in
                 PlayerScreen(request: request)
             }
+            // Under Settings, the player or "Who's watching?" it waits until they have closed.
+            .alert(app.notice?.title ?? "", isPresented: Binding(
+                get: { app.notice != nil && app.playing == nil && !app.settingsOpen && !app.choosingProfile },
+                set: { if !$0 { app.notice = nil } }
+            ), presenting: app.notice) { notice in
+                if let ready = notice.ready {
+                    Button("Open") { app.openTitle(ready) }
+                    Button("Not now", role: .cancel) {}
+                } else {
+                    Button("OK", role: .cancel) {}
+                }
+            } message: { Text($0.message) }
         }
     }
 

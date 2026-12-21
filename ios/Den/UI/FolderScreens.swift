@@ -30,31 +30,58 @@ struct FolderGrid: View {
     }
 }
 
-/// Search in the folder: names only, as you type.
+/// Search in the folder, as you type; under it, titles that aren't there, to ask for.
 struct FolderSearch: View {
     @Environment(AppModel.self) private var app
     @State private var query = ""
+    @State private var others: [TitleRef] = []
+    @State private var busy = false
+
+    private var text: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
         WithPerceptionTracking {
             let wanted = FolderName.key(query)
             let found = app.folder.titles().filter { wanted.isEmpty || FolderName.key($0.name).contains(wanted) }
+            let missing = text.count < 2 ? [] : others.filter { !app.folder.has($0) }
             ScrollView {
-                Group {
-                    if found.isEmpty && !wanted.isEmpty {
-                        Message("Nothing in your folder matches \"\(query)\"", body: "To search online titles too, choose an online account under Play from on your computer's admin page.")
-                    } else if found.isEmpty {
-                        FolderEmpty(what: "videos")
-                    } else {
+                VStack(alignment: .leading, spacing: 24) {
+                    if !found.isEmpty {
                         TitleRows(title: wanted.isEmpty ? "In your folder" : "Found in your folder", items: found)
+                    } else if wanted.isEmpty {
+                        FolderEmpty(what: "videos")
+                    } else if missing.isEmpty {
+                        if busy { Loading(label: "Searching…") } else {
+                            Message("Nothing matches \"\(query)\"", body: "Check the spelling, or try fewer words.")
+                        }
                     }
+                    if !missing.isEmpty { TitleRows(title: "Not in your folder", items: missing) }
                 }
                 .padding(.vertical, 12)
             }
             .compatDismissKeyboardOnScroll()
             .navigationTitle("Search")
-            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Movies and shows in your folder")
+            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Movies and shows")
+            .task(id: text) { await search(text) }
         }
+    }
+
+    /// The catalog's titles. With no internet, the folder's own still show.
+    private func search(_ text: String) async {
+        guard text.count >= 2 else {
+            others = []
+            busy = false
+            return
+        }
+        busy = true
+        if app.catalog.cachedSearch(text) == nil {
+            try? await sleep(seconds: 0.35)
+            guard !Task.isCancelled else { return }
+        }
+        let hits = try? await app.catalog.search(text)
+        guard !Task.isCancelled else { return }
+        others = hits.map { Array(mergeResults($0.movies, $0.series, query: text).prefix(40)) } ?? []
+        busy = false
     }
 }
 

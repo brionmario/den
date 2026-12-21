@@ -9,9 +9,9 @@
   var known = load('adminKnown')
   var ICONS = {
     overview: 'M4 11l8-7 8 7v9H4z', library: 'M4 6h6l2 2h8v11H4z', devices: 'M3 5h13v10H3zM7 19h5M18 9h3v10h-3z',
-    source: 'M4 5h16v14H4zM10 9l5 3-5 3z', keys: 'M14 10a4 4 0 1 0-3.5 4L13 16.5h2.5V19H18v2h3v-3l-7-7z', server: 'M4 5h16v6H4zM4 13h16v6H4zM8 8h.01M8 16h.01', out: 'M10 5H5v14h5M14 8l4 4-4 4M18 12H9'
+    source: 'M4 5h16v14H4zM10 9l5 3-5 3z', requests: 'M6 4h12v16l-6-4-6 4z', keys: 'M14 10a4 4 0 1 0-3.5 4L13 16.5h2.5V19H18v2h3v-3l-7-7z', server: 'M4 5h16v6H4zM4 13h16v6H4zM8 8h.01M8 16h.01', out: 'M10 5H5v14h5M14 8l4 4-4 4M18 12H9'
   }
-  var PAGES = [['overview', 'Overview'], ['library', 'Library'], ['source', 'Play from'], ['keys', 'API keys'], ['devices', 'Devices'], ['server', 'Server']]
+  var PAGES = [['overview', 'Overview'], ['library', 'Library'], ['source', 'Play from'], ['requests', 'Requests'], ['keys', 'API keys'], ['devices', 'Devices'], ['server', 'Server']]
   var ACCOUNTS = [
     ['torbox', 'TorBox', 'From torbox.app/settings. Your TorBox plan has to include API access.'],
     ['real_debrid', 'Real-Debrid', 'From real-debrid.com/apitoken.'],
@@ -87,6 +87,7 @@
       if (s.mustChange) return choosePassword()
       state = s
       state.until = Date.now() + s.codeSeconds * 1000
+      arrived()
       draw()
       look()
     })
@@ -150,6 +151,18 @@
       t.files.push(file)
     })
     return Object.keys(by).map(function (id) { return by[id] }).sort(function (a, b) { return a.name.title.localeCompare(b.name.title) })
+  }
+  /** Requests whose title is in a folder by now leave the list. */
+  function arrived () {
+    var have = groups()
+    var ids = state.requests.filter(function (r) {
+      return have.some(function (t) {
+        return t.id === r.id || (t.name.kind === r.kind && Names.key(t.name.title) === Names.key(r.name) && (!t.name.year || !r.year || t.name.year === r.year))
+      })
+    }).map(function (r) { return r.id })
+    if (!ids.length) return
+    state.requests = state.requests.filter(function (r) { return ids.indexOf(r.id) < 0 })
+    post('request-remove', { ids: ids }).catch(function () { /* still hidden; tried again next time */ })
   }
   function unmatched () { return groups().filter(function (t) { return known[t.id] === false }) }
   function json (url) { return fetch(url, { referrerPolicy: 'no-referrer' }).then(function (r) { if (!r.ok) throw new Error(); return r.json() }) }
@@ -252,6 +265,7 @@
       if (!state.folders.length) need('No folder is shared', 'Choose the folder your videos are in.', 'Add a folder', 'library')
       if (!state.keys.tmdb) need('TMDB has no key', 'Den works without one; a free key adds cast, Trending and more titles.', 'Add a key', 'keys')
       Object.keys(state.keys).forEach(function (k) { if (state.keys[k].refused) need(service(k) + ' refused its key', 'What it does in the apps stops until the key is replaced.', 'Replace the key', account(k) ? 'source' : 'keys') })
+      if (state.requests.length) need(plural(state.requests.length, 'title was', 'titles were') + ' requested', "Someone tried to play what isn't in your folder.", 'See requests', 'requests')
       if (lost.length) need(plural(lost.length, 'title has no match', 'titles have no match'), 'They play, but have no poster or description.', 'Match them', 'library')
       function stat (n, what, more) { return el('div', {}, [el('b', { text: String(n) }), what, el('small', { text: more })]) }
       return [
@@ -296,7 +310,7 @@
         el('div', { class: 'keys' }, [
           el('div', { class: 'box' }, [
             el('div', { class: 'row' }, [
-              el('div', { class: 'grow' }, [el('h2', { text: 'My folder' }), el('p', { class: 'muted', text: 'Only the videos on this computer. Home, Movies, Shows and Search show just what you have.' })]),
+              el('div', { class: 'grow' }, [el('h2', { text: 'My folder' }), el('p', { class: 'muted', text: "Only the videos on this computer. Playing a title you don't have adds it to Requests." })]),
               local ? el('span', { class: 'state ok', text: 'In use' }) : button('Use my folder', function () { act(this, 'source', { source: 'local' }, 'Every device now plays from your folder.') }, 'main')
             ])
           ])
@@ -304,6 +318,17 @@
           return keyCard(a[0], a[1], 'Any title, through your ' + a[1] + ' account. Videos in your folder still play from this computer.', a[2])
         }))),
         el('p', { class: 'muted', text: 'Apps change the next time they check this computer. Den in a browser always plays from your folder.' })
+      ]
+    },
+
+    requests: function () {
+      return [
+        head('Requests', "Titles someone tried to play that aren't in your folder. Add the file yourself; the request then clears and the app that asked says it is ready."),
+        state.requests.length ? table('Requested titles', ['Title', 'Asked by', 'When', ''], state.requests.map(function (r) {
+          return [two(r.name, (r.year ? r.year + ', ' : '') + (r.kind === 'series' ? 'Show' : 'Movie')), r.by.join(', '), ago(r.at), button('Remove', function () {
+            act(this, 'request-remove', { ids: [r.id] }, r.name + ' was removed from the list.')
+          }, 'line')]
+        })) : el('p', { class: 'muted', text: 'Nothing is requested.' })
       ]
     },
 

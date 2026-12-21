@@ -229,11 +229,18 @@ class Catalog(
 
     private fun searchKey(query: String) = "$primaryName|${query.trim().lowercase()}"
 
-    fun cachedSearch(query: String): Pair<List<TitleRef>, List<TitleRef>>? = if (folderOnly) inFolder(query) else synchronized(searches) {
+    fun cachedSearch(query: String): Pair<List<TitleRef>, List<TitleRef>>? = synchronized(searches) {
         searches[searchKey(query)]?.takeIf { now() - it.first < SEARCH_TTL_MS }?.second
+    }?.let { if (folderOnly) withFolder(query, it) else it }
+
+    /** The folder's own first; then what the catalog has that isn't in it, to ask for. */
+    private fun withFolder(query: String, online: Pair<List<TitleRef>, List<TitleRef>>): Pair<List<TitleRef>, List<TitleRef>> {
+        val (movies, shows) = inFolder(query)
+        return movies + online.first.filterNot(folder::has) to shows + online.second.filterNot(folder::has)
     }
 
-    private fun inFolder(query: String): Pair<List<TitleRef>, List<TitleRef>> {
+    /** What the folder itself has by that name: at once, and with no internet. */
+    fun inFolder(query: String): Pair<List<TitleRef>, List<TitleRef>> {
         val wanted = FolderName.key(query)
         return folder.titles().filter { wanted in FolderName.key(it.name) }.partition { it.kind == Kind.Movie }
     }
@@ -277,7 +284,7 @@ class Catalog(
             movies.await() to series.await()
         }
         synchronized(searches) { searches[searchKey(query)] = now() to result }
-        return result
+        return if (folderOnly) withFolder(query, result) else result
     }
 
     /** A title's page as far as it has loaded: the full detail, else the first provider's answer. */

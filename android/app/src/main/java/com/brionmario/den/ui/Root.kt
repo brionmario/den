@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.tv.material3.Icon
 import androidx.tv.material3.IconButton
@@ -96,7 +97,15 @@ fun DenRoot(
     val settled = { nav.currentBackStackEntry?.lifecycle?.currentState == Lifecycle.State.RESUMED }
     val openTitle: (TitleRef) -> Unit = { if (settled()) nav.navigate(Routes.detail(Handoff.title(it))) }
     val openResume: (TitleRef) -> Unit = { if (settled()) nav.navigate(Routes.resume(Handoff.title(it))) }
-    val openSources: (PlayTarget) -> Unit = { if (settled()) nav.navigate(folderRoute(app, it) ?: Routes.sources(Handoff.target(it))) }
+    val asks = rememberCoroutineScope()
+    // What isn't in the folder, with nothing else to play it from, goes on the computer's request list.
+    val ask: (PlayTarget) -> Boolean = { target -> app.folder.asksInstead.also { if (it) asks.launch { app.folder.request(target.title) } } }
+    val openSources: (PlayTarget) -> Unit = {
+        if (settled()) {
+            val play = folderRoute(app, it)
+            if (play != null) nav.navigate(play) else if (!ask(it)) nav.navigate(Routes.sources(Handoff.target(it)))
+        }
+    }
     val chooseSource: (PlayTarget) -> Unit = {
         if (settled()) {
             val key = Handoff.target(it)
@@ -250,7 +259,8 @@ fun DenRoot(
                 ref,
                 onPlay = { target, fromStart ->
                     if (nav.shows(entry)) {
-                        nav.navigate(folderRoute(app, target, fromStart) ?: Handoff.target(target).let { key ->
+                        val play = folderRoute(app, target, fromStart)
+                        if (play != null || !ask(target)) nav.navigate(play ?: Handoff.target(target).let { key ->
                             if (fromStart) Handoff.fromStart = key
                             Routes.sources(key)
                         })
@@ -373,6 +383,24 @@ fun DenRoot(
                 onTitle = { toTitle(request.target.title) },
             )
         }
+    }
+
+    // A popup about a request, never over the video.
+    val notice by app.folder.notice.collectAsState()
+    val here by nav.currentBackStackEntryAsState()
+    notice?.takeIf { here?.destination?.route != Routes.PLAYER }?.let { said ->
+        val close = app.folder::closeNotice
+        val ready = said.ready
+        ConfirmDialog(
+            icon = if (ready != null) R.drawable.ic_check else R.drawable.ic_folder,
+            title = said.title,
+            body = said.message,
+            first = if (ready != null) "Open" else "OK",
+            onFirst = { close(); if (ready != null) nav.navigate(Routes.detail(Handoff.title(ready))) },
+            second = if (ready != null) "Not now" else null,
+            onSecond = close,
+            onDismiss = close,
+        )
     }
 
     // A resume link from a home screen: the Resume screen, then its sources, which start

@@ -19,10 +19,10 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -89,7 +89,11 @@ fun SearchScreen(app: PhoneApp, open: (TitleRef) -> Unit, play: (TitleRef) -> Un
             error = null
             return@LaunchedEffect
         }
-        app.catalog.cachedSearch(text)?.let { results = it; error = null } ?: delay(TYPING_PAUSE_MS)
+        app.catalog.cachedSearch(text)?.let { results = it; error = null } ?: run {
+            // The folder's own show while the catalog is asked for the rest.
+            if (app.catalog.folderOnly) { results = app.catalog.inFolder(text); error = null }
+            delay(TYPING_PAUSE_MS)
+        }
         coroutineScope {
             launch { people = quietly { app.catalog.people(text) }.orEmpty() }
             if (app.catalog.cachedSearch(text) == null) {
@@ -100,7 +104,8 @@ fun SearchScreen(app: PhoneApp, open: (TitleRef) -> Unit, play: (TitleRef) -> Un
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    error = e.message ?: "Search failed."
+                    // With no internet the folder still plays.
+                    if (!app.catalog.folderOnly) error = e.message ?: "Search failed."
                 } finally {
                     busy = false
                 }
@@ -109,7 +114,10 @@ fun SearchScreen(app: PhoneApp, open: (TitleRef) -> Unit, play: (TitleRef) -> Un
     }
 
     val merged = remember(results, text) { results?.let { mergeResults(it.first, it.second, text) } }
-    val shown = remember(merged, filter) { merged?.filter { filter == null || it.kind == filter } }
+    val folderOnly = app.catalog.folderOnly
+    val shown = remember(merged, filter, folderOnly) {
+        merged?.filter { filter == null || it.kind == filter }?.let { all -> if (folderOnly) all.sortedByDescending(app.folder::has) else all }
+    }
     val list = remember(text, recent, kinds, merged, people) { suggestions(text, recent, kinds, merged.orEmpty(), people) }
     // A search that led somewhere is kept, so it is one tap next time.
     val keep = { if (searching) app.recentSearches.add(text) }
@@ -176,7 +184,10 @@ fun SearchScreen(app: PhoneApp, open: (TitleRef) -> Unit, play: (TitleRef) -> Un
                 shown.isEmpty() -> item(span = { GridItemSpan(maxLineSpan) }, key = "none") {
                     Message("Nothing found for \"$text\"", "Check the spelling, or try fewer words.")
                 }
-                else -> items(shown, key = { "r-" + it.id }) { t -> PosterCard(t, onClick = { keep(); open(t) }) }
+                else -> items(shown, key = { "r-" + it.id }) { t -> PosterCard(
+                    t, onClick = { keep(); open(t) },
+                    info = if (folderOnly && !app.folder.has(t)) PosterInfo(caption = listOfNotNull(t.year?.take(4), "Not in your folder").joinToString(" · ")) else PosterInfo(),
+                ) }
             }
         } else if (categories.isNotEmpty()) {
             item(span = { GridItemSpan(maxLineSpan) }, key = "browse") {

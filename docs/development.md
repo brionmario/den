@@ -92,6 +92,9 @@ has no focus handling to keep.
   an app needs its line there. Never add a key field to an app.
 - `GET /api/settings` tells the apps which services have a key, never the key,
   and whether only the folder is shown. The apps take both over as they are.
+- `POST /api/requests` puts a title that isn't in the folder on a list that only the
+  admin page shows. It holds the title, which devices asked and when. Search asks the
+  viewer's catalog for the words typed, in folder mode too.
 - The admin page is closed until `admin`/`admin` is replaced: keys, folders and
   devices answer 401 before that. Five wrong passwords close sign-in for a minute.
 - Each paired device has its own pass, kept by the server as a hash, so one can
