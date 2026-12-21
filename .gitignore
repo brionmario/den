@@ -14,3 +14,6 @@ dist/
 
 # Your own keys and signing settings
 ios/Local.xcconfig
+
+# Python's compiled files
+__pycache__/
