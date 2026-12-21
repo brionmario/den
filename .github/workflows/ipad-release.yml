@@ -5,7 +5,7 @@ name: iPad release
 #
 # The .ipa is not signed: people install it with AltStore or Sideloadly, which sign
 # it with their own Apple ID. The release is never marked latest, so
-# releases/latest/download/filora.apk keeps pointing at the Android TV app.
+# releases/latest/download/den.apk keeps pointing at the Android TV app.
 on:
   push:
     tags: ["ipad-v*"]
@@ -34,7 +34,7 @@ jobs:
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
       - name: Core and services tests
-        working-directory: ios/KinemaKit
+        working-directory: ios/DenKit
         run: swift test
       - name: Generate the Xcode project
         working-directory: ios
@@ -43,7 +43,7 @@ jobs:
       - name: Build the app for devices, unsigned
         working-directory: ios
         run: >-
-          xcodebuild -project Kinema.xcodeproj -scheme Kinema -configuration Release
+          xcodebuild -project Den.xcodeproj -scheme Den -configuration Release
           -destination 'generic/platform=iOS' -derivedDataPath build/dd -skipMacroValidation
           ARCHS=arm64 CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY= build
           'OTHER_SWIFT_FLAGS=$(inherited) -Xfrontend -solver-scope-threshold=10000000 -Xfrontend -solver-memory-threshold=2000000000'
@@ -52,10 +52,10 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           mkdir -p dist/Payload
-          cp -R ios/build/dd/Build/Products/Release-iphoneos/Kinema.app dist/Payload/
-          (cd dist && zip -qry "filora-ipad-$VERSION.ipa" Payload && rm -rf Payload)
-          (cd dist && shasum -a 256 "filora-ipad-$VERSION.ipa" > "filora-ipad-$VERSION.ipa.sha256")
-          cat "dist/filora-ipad-$VERSION.ipa.sha256"
+          cp -R ios/build/dd/Build/Products/Release-iphoneos/Den.app dist/Payload/
+          (cd dist && zip -qry "den-ipad-$VERSION.ipa" Payload && rm -rf Payload)
+          (cd dist && shasum -a 256 "den-ipad-$VERSION.ipa" > "den-ipad-$VERSION.ipa.sha256")
+          cat "dist/den-ipad-$VERSION.ipa.sha256"
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -65,8 +65,8 @@ jobs:
           git fetch --force origin "refs/tags/$GITHUB_REF_NAME:refs/tags/$GITHUB_REF_NAME"
           git tag -l --format='%(contents)' "$GITHUB_REF_NAME" | sed '/-----BEGIN PGP SIGNATURE-----/,$d' > "$RUNNER_TEMP/notes.md"
           gh release create "$GITHUB_REF_NAME" \
-            "dist/filora-ipad-$VERSION.ipa" "dist/filora-ipad-$VERSION.ipa.sha256" \
-            --title "Filora for iPad $VERSION" \
+            "dist/den-ipad-$VERSION.ipa" "dist/den-ipad-$VERSION.ipa.sha256" \
+            --title "Den for iPad $VERSION" \
             --notes-file "$RUNNER_TEMP/notes.md" \
             --latest=false \
             --verify-tag

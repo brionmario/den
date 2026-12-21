@@ -1,23 +1,23 @@
 # Provider protocols (reimplementation spec)
 
-What kinema's Rust adapters send and accept, written down so the Kotlin
-Android TV client can behave the same way. Source: `ThilinaTLM/kinema` at
-commit `1206764` (2026-12-01). Paths below are relative to that repository.
+What the original Rust adapters send and accept, written down so the Kotlin
+Android TV client can behave the same way. Source: the original Rust code
+at commit `1206764` (2026-12-01). Paths below are relative to that code.
 
 Conventions in this document:
 
 - "Reads `x`" means the code reads that JSON key. Keys the code never reads are
   left out, even if the service sends them.
 - "Rejects" means the whole response is treated as an error, not as an empty
-  result. kinema never turns a malformed response into an empty list.
+  result. The app never turns a malformed response into an empty list.
 - A **successful empty** result (for example `{"streams":[]}`) is valid and
   is not the same as a failure.
 - Where the code and the docs (`docs/architecture/providers.md`,
-  `crates/kinema-desktop/src/providers/README.md`) disagree, this document
+  `crates/desktop/src/providers/README.md`) disagree, this document
   follows the code and says so.
 
 Sections: 1 shared rules, 2 Cinemeta, 3 TMDB, 4 Torrentio and Peerflix,
-5 Real-Debrid, 6 AllDebrid, 6a TorBox (Filora only), 7 debrid validity cache, 8 stream to playable
+5 Real-Debrid, 6 AllDebrid, 6a TorBox (Den only), 7 debrid validity cache, 8 stream to playable
 URL, 9 disagreements and surprises.
 
 ## 1. Shared rules
@@ -26,9 +26,9 @@ URL, 9 disagreements and surprises.
 
 | Client | Used for | Connect timeout | Total timeout | Redirects | Body cap | User-Agent |
 | --- | --- | --- | --- | --- | --- | --- |
-| Catalog (`catalog.rs` `open_at`) | Cinemeta | 10 s | 15 s | up to 3, HTTPS only, only to `v3-cinemeta.strem.io` or `cinemeta-catalogs.strem.io` | 2 MiB | `Kinema-Next/0.1 catalog` |
-| TMDB (`tmdb.rs` `client_builder`) | TMDB | 10 s | 15 s | none (so the bearer token is never forwarded) | 2 MiB | `Kinema-Next/0.1 TMDB` |
-| Provider (`providers/http.rs` `client`) | Torrentio, Peerflix, Real-Debrid, AllDebrid | 8 s | 20 s | none | 4 MiB | `Kinema/0.1` |
+| Catalog (`catalog.rs` `open_at`) | Cinemeta | 10 s | 15 s | up to 3, HTTPS only, only to `v3-cinemeta.strem.io` or `cinemeta-catalogs.strem.io` | 2 MiB | the app's own |
+| TMDB (`tmdb.rs` `client_builder`) | TMDB | 10 s | 15 s | none (so the bearer token is never forwarded) | 2 MiB | the app's own |
+| Provider (`providers/http.rs` `client`) | Torrentio, Peerflix, Real-Debrid, AllDebrid | 8 s | 20 s | none | 4 MiB | `Den/0.1` |
 
 Body cap rule (all three): if `Content-Length` is larger than the cap, fail
 with "too large" before reading. Otherwise read at most cap + 1 bytes; if more
@@ -37,10 +37,10 @@ than the cap arrived, fail with "too large". Then parse JSON; a parse failure is
 
 ### Identifiers
 
-- **IMDb ID** (`kinema-core/src/catalog.rs` `ImdbId::new`): literal lowercase
+- **IMDb ID** (`core/src/catalog.rs` `ImdbId::new`): literal lowercase
   `tt` followed by at least 7 ASCII digits. No trimming, no case change.
   Anything else (for example `kitsu:123`) is invalid.
-- **Info hash** (`kinema-core/src/sources.rs` `InfoHash::new`): exactly 40
+- **Info hash** (`core/src/sources.rs` `InfoHash::new`): exactly 40
   ASCII hex characters, stored lowercase. BitTorrent v1 only; base32 or v2
   hashes are rejected.
 - **Search text** (`SearchQuery::new`): trimmed, 1 to 200 Unicode scalar
@@ -56,7 +56,7 @@ text, response bodies or raw HTTP error text.
 
 ## 2. Cinemeta (metadata)
 
-Code: `crates/kinema-desktop/src/catalog.rs` (`search_url`, `parse_search`,
+Code: `crates/desktop/src/catalog.rs` (`search_url`, `parse_search`,
 `validate_title`), `catalog_metadata.rs` (`refresh_browse_inner`,
 `refresh_details_inner`, `fetch_json`, `DetailsDocument`, `cinemeta_facts`,
 `provider_cinemeta`), `catalog_normalized_rich.rs` (`cinemeta`,
@@ -214,15 +214,15 @@ A failed refresh keeps the saved snapshot and its timestamp unchanged.
 
 ## 3. TMDB (metadata)
 
-Code: `crates/kinema-desktop/src/tmdb.rs`, `catalog_normalized_rich.rs`
+Code: `crates/desktop/src/tmdb.rs`, `catalog_normalized_rich.rs`
 (`tmdb`, `tmdb_summaries`), `metadata_providers/tmdb.rs`,
-`kinema-core/src/discover.rs`. `catalog_normalized_tmdb.rs` only maps parsed
+`core/src/discover.rs`. `catalog_normalized_tmdb.rs` only maps parsed
 TMDB data into SQLite rows; it makes no HTTP calls.
 
 - Base URL: `https://api.themoviedb.org/3/`
 - Method: always `GET`.
 - Auth header: `Authorization: Bearer <user's API Read Access Token>`. The
-  user supplies the token; kinema ships none. The token must be 1 to 4,096
+  user supplies the token; the app ships none. The token must be 1 to 4,096
   bytes of printable ASCII with no spaces (`is_ascii_graphic`), or the client
   is not built (`InvalidCredential`).
 - Every request starts its query with `language=en-US`, then the parameters
@@ -453,10 +453,10 @@ is assigned. With no token, TMDB is inactive (not an error) and is skipped.
 
 ## 4. Indexers: Torrentio and Peerflix
 
-Code: `crates/kinema-desktop/src/sources.rs` (`IndexerClient::fetch`,
-`parse`, `label_hints`), `kinema-core/src/sources.rs` (types, `InfoHash`).
+Code: `crates/desktop/src/sources.rs` (`IndexerClient::fetch`,
+`parse`, `label_hints`), `core/src/sources.rs` (types, `InfoHash`).
 Client: the provider client (8 s connect, 20 s total, no redirects, 4 MiB,
-UA `Kinema/0.1`). No credentials and no addon configuration are sent; the
+UA `Den/0.1`). No credentials and no addon configuration are sent; the
 public default manifests are used.
 
 | Indexer | Base URL |
@@ -568,7 +568,7 @@ candidates.
 
 ## 5. Real-Debrid
 
-Code: `crates/kinema-desktop/src/providers/real_debrid.rs`, `providers/mod.rs`
+Code: `crates/desktop/src/providers/real_debrid.rs`, `providers/mod.rs`
 (`DebridClient`, `form`, `request`, `resolved`, `SensitiveUrl`),
 `providers/http.rs`.
 
@@ -699,7 +699,7 @@ labels off.
 
 ## 6. AllDebrid
 
-Code: `crates/kinema-desktop/src/providers/all_debrid.rs` plus the shared
+Code: `crates/desktop/src/providers/all_debrid.rs` plus the shared
 `providers/mod.rs` and `providers/http.rs`.
 
 - Base URL: `https://api.alldebrid.com/`
@@ -811,10 +811,10 @@ out) and keep those with `statusCode` 4 (Ready). This is read-only; upload
 and the deprecated instant-availability endpoint are not used for presence.
 The TV app caches the set as for Real-Debrid (5.7).
 
-## 6a. TorBox (Filora only)
+## 6a. TorBox (Den only)
 
-Not in kinema-desktop. Filora's `TorBox` client (`providers/Debrid.kt`,
-`KinemaServices/Debrid.swift`) follows TorBox's API docs
+Not in the original app. Den's `TorBox` client (`providers/Debrid.kt`,
+`DenServices/Debrid.swift`) follows TorBox's API docs
 (<https://api-docs.torbox.app/>).
 
 - Base URL: `https://api.torbox.app/v1/api/`
@@ -869,7 +869,7 @@ or more as separate files. Then `myitem` is polled once a second, 30 times:
 
 Resolve reads `myitem` again and needs the same file (ID, path and size),
 else `FileNotFound`; then `requestdl`, whose `data` is the link, checked as
-in 5.6. kinema-core gets `Debrid.TORBOX`: TorBox file IDs are never taken as
+in 5.6. The shared rules get `Debrid.TORBOX`: TorBox file IDs are never taken as
 torrent indices.
 
 ### 6a.4 Account listing
@@ -880,7 +880,7 @@ in 5.7.
 
 ## 7. Debrid validity cache
 
-Code: `kinema-core/src/debrid_cache.rs` (policy), `providers/cache.rs`
+Code: `core/src/debrid_cache.rs` (policy), `providers/cache.rs`
 (`CachedDebrid` wraps `DebridClient`). **In memory only**: never on disk, in
 SQLite or in logs.
 
@@ -914,10 +914,10 @@ SQLite or in logs.
 
 ## 8. From a chosen stream to a playable URL
 
-Code: `crates/kinema-desktop/src/app.rs` (`AppAction::Prepare`,
+Code: `crates/desktop/src/app.rs` (`AppAction::Prepare`,
 `AppAction::PlayFile`, `play_prepared`), `controllers/coordinator.rs`
 (`prepare`), `controllers/play_session.rs` (`after_prepare`),
-`kinema-core/src/sources.rs` (`select_file_with_hint`, `select_file`).
+`core/src/sources.rs` (`select_file_with_hint`, `select_file`).
 
 1. **Sources.** Fetch the indexer for the `PlaybackTarget`: either
    `Movie(imdb)` or `Episode{series imdb, season, episode}`. The result is a

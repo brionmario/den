@@ -4,7 +4,7 @@
     <application>
         <!-- Android's installer reports an update's progress here; nothing else can send to it. -->
         <receiver
-            android:name="com.yeshandev.kinematv.data.UpdateResultReceiver"
+            android:name="com.brionmario.den.data.UpdateResultReceiver"
             android:exported="false" />
     </application>
 </manifest>

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Den mark alone, cropped to its bounds (Settings › About). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="34dp" android:height="44dp"
+    android:viewportWidth="34" android:viewportHeight="44">
+    <group android:translateX="-37" android:translateY="-32">
+        <path android:fillColor="@color/accent" android:pathData="M40,32H68A3,3 0,0 1,71,35V39A3,3 0,0 1,68,42H47V73A3,3 0,0 1,44,76H40A3,3 0,0 1,37,73V35A3,3 0,0 1,40,32Z" />
+        <path android:fillColor="@color/accent_highlight" android:pathData="M53,48L67,57L53,66Z" />
+    </group>
+</vector>

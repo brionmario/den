@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Build Filora and install it on an Android TV over adb, keeping the app's data.
+# Build Den and install it on an Android TV over adb, keeping the app's data.
 #
 #   scripts/tv-install.sh [tv-address[:port]] [--no-launch]
 #
-# The TV address can also come from KINEMA_TV_ADDRESS. Without one, the script
+# The TV address can also come from DEN_TV_ADDRESS. Without one, the script
 # uses the single device adb already knows about.
 #   --no-launch  install without opening the app
 #
@@ -14,8 +14,8 @@
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
-package="com.yeshandev.kinematv"
-address="${KINEMA_TV_ADDRESS:-}"
+package="com.brionmario.den"
+address="${DEN_TV_ADDRESS:-}"
 launch=true
 for arg in "$@"; do
   case "$arg" in
@@ -54,7 +54,7 @@ fi
 echo "TV: $serial ($("$adb" -s "$serial" shell getprop ro.product.model | tr -d '\r'))"
 
 # Leave the release key out on purpose: this build is for a development install.
-unset KINEMA_TV_KEYSTORE KINEMA_TV_KEYSTORE_PASSWORD KINEMA_TV_KEY_ALIAS KINEMA_TV_KEY_PASSWORD
+unset DEN_TV_KEYSTORE DEN_TV_KEYSTORE_PASSWORD DEN_TV_KEY_ALIAS DEN_TV_KEY_PASSWORD
 (cd "$root/android" && ./gradlew -q :app:assembleRelease)
 apk="$root/android/app/build/outputs/apk/release/app-release.apk"
 
@@ -62,7 +62,7 @@ echo "Installing $(basename "$apk")…"
 if ! out="$("$adb" -s "$serial" install -r "$apk" 2>&1)"; then
   echo "$out" >&2
   if [[ "$out" == *INSTALL_FAILED_UPDATE_INCOMPATIBLE* ]]; then
-    echo "tv-install.sh: the Filora on this TV is signed with a different key." >&2
+    echo "tv-install.sh: the Den on this TV is signed with a different key." >&2
     echo "Uninstalling it first would delete its settings, API keys and library, so the script leaves that to you." >&2
   fi
   exit 1
@@ -71,7 +71,7 @@ fi
 version="$("$adb" -s "$serial" shell dumpsys package "$package" | sed -n 's/^ *versionName=//p' | head -1 | tr -d '\r')"
 # Compile ahead of time now instead of in the background, so the first run is smooth.
 "$adb" -s "$serial" shell cmd package compile -m speed -f "$package" >/dev/null
-echo "Installed Filora $version on $serial"
+echo "Installed Den $version on $serial"
 if $launch; then
   "$adb" -s "$serial" shell monkey -p "$package" -c android.intent.category.LEANBACK_LAUNCHER 1 >/dev/null 2>&1
 fi

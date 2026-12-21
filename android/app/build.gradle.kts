@@ -6,26 +6,26 @@ plugins {
 }
 
 android {
-    namespace = "com.yeshandev.kinematv"
+    namespace = "com.brionmario.den"
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.yeshandev.kinematv"
+        applicationId = "com.brionmario.den"
         minSdk = 24
         targetSdk = 36
-        versionCode = providers.gradleProperty("filoraVersionCode").get().toInt()
-        versionName = providers.gradleProperty("filoraVersionName").get()
+        versionCode = providers.gradleProperty("denVersionCode").get().toInt()
+        versionName = providers.gradleProperty("denVersionName").get()
     }
 
     // Release signing only from the environment, so no key is ever in the repository.
-    val releaseKeystore = System.getenv("KINEMA_TV_KEYSTORE")
+    val releaseKeystore = System.getenv("DEN_TV_KEYSTORE")
     signingConfigs {
         if (!releaseKeystore.isNullOrBlank()) {
             create("release") {
                 storeFile = file(releaseKeystore)
-                storePassword = System.getenv("KINEMA_TV_KEYSTORE_PASSWORD")
-                keyAlias = System.getenv("KINEMA_TV_KEY_ALIAS")
-                keyPassword = System.getenv("KINEMA_TV_KEY_PASSWORD")
+                storePassword = System.getenv("DEN_TV_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("DEN_TV_KEY_ALIAS")
+                keyPassword = System.getenv("DEN_TV_KEY_PASSWORD")
             }
         }
     }

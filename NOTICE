@@ -1,23 +1,16 @@
-Filora for Android TV
-Copyright 2026 Pasindu Yeshan
+Den
 
-Licensed under the Apache License, Version 2.0. See LICENSE.
+Parts of this software are derived from:
 
-The Den (https://github.com/brionmario/the-den) is based on Filora
-(https://github.com/PasinduYeshan/filora). It renames and changes the iPhone
-and iPad app in ios/ and adds the folder server in server/.
-
-This project is based on Kinema (https://github.com/ThilinaTLM/kinema):
+  Filora
+  Copyright 2026 Pasindu Yeshan
+  Licensed under the Apache License, Version 2.0.
 
   Kinema
   Copyright 2026 Thilina Lakshan
+  Licensed under the Apache License, Version 2.0.
 
-  Original Kinema source and assets are licensed under the Apache License,
-  Version 2.0.
-
-The rules in android/app/src/main/java/com/yeshandev/kinematv/core/ are a
-Kotlin port of kinema-core from that repository (see docs/upstream.md), and
-the Kotlin provider adapters are ports of Kinema's adapters.
+See LICENSE.
 
 Lucide icons
 ------------

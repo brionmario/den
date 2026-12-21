@@ -5,9 +5,9 @@ plugins {
 }
 
 // What the TV and phone apps share: catalogs, sources, debrid, the library and
-// Kinema's rules. No screens.
+// Den's rules. No screens.
 android {
-    namespace = "com.yeshandev.kinematv.shared"
+    namespace = "com.brionmario.den.shared"
     compileSdk = 36
 
     defaultConfig {

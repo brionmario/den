@@ -1,8 +1,8 @@
-"""The Den's admin side: sign-in, paired devices, service keys, and passing the apps' requests on.
+"""Den's admin side: sign-in, paired devices, service keys, and passing the apps' requests on.
 
 The service keys (TMDB, a debrid account, OpenSubtitles) are kept on this computer only.
 An app asks this server, the server adds the key and asks the service, so no key is ever
-on a phone, a tablet or a TV. Used by filora_server.py; standard library only.
+on a phone, a tablet or a TV. Used by den_server.py; standard library only.
 """
 import hashlib
 import hmac
@@ -221,7 +221,7 @@ class Services:
         base = self.bases["opensubtitles_vip" if vip else service]
         # An app has no key to send; anything that looks like one is dropped.
         pairs = [(k, v) for k, v in parse_qsl(query, keep_blank_values=True) if k not in ("api_key", "token")]
-        h = {"Accept": "application/json", "User-Agent": "TheDen/1.0", **(headers or {})}
+        h = {"Accept": "application/json", "User-Agent": "Den/1.0", **(headers or {})}
         if service == "opensubtitles":
             h["Api-Key"] = key
             if token:

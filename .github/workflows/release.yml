@@ -1,11 +1,11 @@
 name: Release
 # Builds, signs and publishes a GitHub release of the TV and phone apps when a version tag (v1.2.3) is pushed.
-# The tag must match filoraVersionName in android/gradle.properties, and the annotated
+# The tag must match denVersionName in android/gradle.properties, and the annotated
 # tag's message becomes the release notes.
 #
 # Repository secrets:
-#   KINEMA_TV_KEYSTORE_BASE64    the release keystore (.jks), base64-encoded
-#   KINEMA_TV_KEYSTORE_PASSWORD  its password (the key password is the same)
+#   DEN_TV_KEYSTORE_BASE64    the release keystore (.jks), base64-encoded
+#   DEN_TV_KEYSTORE_PASSWORD  its password (the key password is the same)
 on:
   push:
     tags: ["v*"]
@@ -27,7 +27,7 @@ jobs:
         id: version
         run: |
           tag="${GITHUB_REF_NAME#v}"
-          version="$(sed -n 's/^filoraVersionName=//p' android/gradle.properties)"
+          version="$(sed -n 's/^denVersionName=//p' android/gradle.properties)"
           if [[ "$tag" != "$version" ]]; then
             echo "::error::Tag $GITHUB_REF_NAME does not match versionName $version"
             exit 1
@@ -39,18 +39,18 @@ jobs:
         with: { cache-read-only: true }
       - name: Restore the release keystore
         env:
-          KEYSTORE_BASE64: ${{ secrets.KINEMA_TV_KEYSTORE_BASE64 }}
+          KEYSTORE_BASE64: ${{ secrets.DEN_TV_KEYSTORE_BASE64 }}
         run: |
           if [[ -z "$KEYSTORE_BASE64" ]]; then
-            echo "::error::Secret KINEMA_TV_KEYSTORE_BASE64 is not set"
+            echo "::error::Secret DEN_TV_KEYSTORE_BASE64 is not set"
             exit 1
           fi
           echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
       - name: Build and sign
         env:
-          KINEMA_TV_KEYSTORE: ${{ runner.temp }}/release.jks
-          KINEMA_TV_KEYSTORE_PASSWORD: ${{ secrets.KINEMA_TV_KEYSTORE_PASSWORD }}
-          KINEMA_TV_KEY_ALIAS: kinema-tv
+          DEN_TV_KEYSTORE: ${{ runner.temp }}/release.jks
+          DEN_TV_KEYSTORE_PASSWORD: ${{ secrets.DEN_TV_KEYSTORE_PASSWORD }}
+          DEN_TV_KEY_ALIAS: den-tv
         run: scripts/release.sh
       - name: Remove the keystore
         if: always()
@@ -60,7 +60,7 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           apksigner="$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)"
-          for name in "filora-$VERSION.apk" "filora-phone-$VERSION.apk"; do
+          for name in "den-$VERSION.apk" "den-phone-$VERSION.apk"; do
             certs="$("$apksigner" verify --print-certs "dist/$name")"
             echo "$certs"
             # Every signer line ("Signer #1", "V2 Signer" or by SDK range, depending on the apksigner version) must carry the release certificate.
@@ -80,8 +80,8 @@ jobs:
           git fetch --force origin "refs/tags/$GITHUB_REF_NAME:refs/tags/$GITHUB_REF_NAME"
           git tag -l --format='%(contents)' "$GITHUB_REF_NAME" | sed '/-----BEGIN PGP SIGNATURE-----/,$d' > "$RUNNER_TEMP/notes.md"
           gh release create "$GITHUB_REF_NAME" \
-            "dist/filora-$VERSION.apk" "dist/filora-$VERSION.apk.sha256" dist/filora.apk dist/kinema-tv.apk \
-            "dist/filora-phone-$VERSION.apk" "dist/filora-phone-$VERSION.apk.sha256" dist/filora-phone.apk \
-            --title "Filora for Android TV and phones $VERSION" \
+            "dist/den-$VERSION.apk" "dist/den-$VERSION.apk.sha256" dist/den.apk dist/den-tv.apk \
+            "dist/den-phone-$VERSION.apk" "dist/den-phone-$VERSION.apk.sha256" dist/den-phone.apk \
+            --title "Den for Android TV and phones $VERSION" \
             --notes-file "$RUNNER_TEMP/notes.md" \
             --verify-tag

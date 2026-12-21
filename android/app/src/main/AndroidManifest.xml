@@ -3,17 +3,17 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
-    <!-- Voice search: the TV's speech service listens for Kinema while the microphone
-         is lit, and Kinema keeps no audio. -->
+    <!-- Voice search: the TV's speech service listens for Den while the microphone
+         is lit, and Den keeps no audio. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
-    <!-- Updates: Settings › About can install a newer Filora from GitHub Releases. Android
+    <!-- Updates: Settings › About can install a newer Den from GitHub Releases. Android
          asks the viewer once before allowing it, and again for each update. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
-    <!-- Reading Continue watching: only apps signed with Kinema's own key (a home screen such as Foyer). -->
+    <!-- Reading Continue watching: only apps signed with Den's own key (a home screen such as Foyer). -->
     <permission
-        android:name="com.yeshandev.kinematv.permission.READ_CONTINUE_WATCHING"
-        android:label="Read Filora's Continue watching"
+        android:name="com.brionmario.den.permission.READ_CONTINUE_WATCHING"
+        android:label="Read Den's Continue watching"
         android:protectionLevel="signature" />
 
     <uses-feature
@@ -44,7 +44,7 @@
     </queries>
 
     <application
-        android:name=".KinemaApp"
+        android:name=".DenApp"
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="false"
@@ -53,7 +53,7 @@
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:supportsRtl="true"
-        android:theme="@style/Theme.KinemaTv"
+        android:theme="@style/Theme.Den"
         tools:targetApi="31">
 
         <activity
@@ -68,18 +68,18 @@
                 <category android:name="android.intent.category.LAUNCHER" />
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
-            <!-- kinema://play/<id>?kind=…&s=…&e=…: resume a title, from a home screen. -->
+            <!-- den://play/<id>?kind=…&s=…&e=…: resume a title, from a home screen. -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
-                <data android:scheme="kinema" android:host="play" />
+                <data android:scheme="den" android:host="play" />
             </intent-filter>
         </activity>
 
         <provider
             android:name=".data.ContinueProvider"
-            android:authorities="com.yeshandev.kinematv.continue"
+            android:authorities="com.brionmario.den.continue"
             android:exported="true"
-            android:readPermission="com.yeshandev.kinematv.permission.READ_CONTINUE_WATCHING" />
+            android:readPermission="com.brionmario.den.permission.READ_CONTINUE_WATCHING" />
     </application>
 </manifest>

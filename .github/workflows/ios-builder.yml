@@ -26,7 +26,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Folder server tests
-        if: hashFiles('server/test_filora_server.py') != ''
+        if: hashFiles('server/test_den_server.py') != ''
         working-directory: server
         run: python3 -m unittest
       - name: Browser version's file name tests
@@ -34,7 +34,7 @@ jobs:
         run: node --test server/web/names.test.js
       - name: Core and services tests
         if: hashFiles('ios/project.yml') != ''
-        working-directory: ios/KinemaKit
+        working-directory: ios/DenKit
         run: swift test
       - name: Generate the Xcode project
         if: hashFiles('ios/project.yml') != ''
@@ -47,7 +47,7 @@ jobs:
         if: hashFiles('ios/project.yml') != ''
         working-directory: ios
         run: >-
-          xcodebuild -project Kinema.xcodeproj -scheme Kinema -configuration Debug
+          xcodebuild -project Den.xcodeproj -scheme Den -configuration Debug
           -destination 'generic/platform=iOS Simulator' -derivedDataPath build/dd -skipMacroValidation
           ARCHS=arm64 CODE_SIGNING_ALLOWED=NO build
           'OTHER_SWIFT_FLAGS=$(inherited) -Xfrontend -solver-scope-threshold=10000000 -Xfrontend -solver-memory-threshold=2000000000'

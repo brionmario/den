@@ -1,11 +1,11 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/brand/logo-on-dark.svg">
-    <img src="docs/brand/logo-on-light.svg" width="220" alt="The Den">
+    <img src="docs/brand/logo-on-light.svg" width="220" alt="Den">
   </picture>
 </p>
 
-<h1 align="center">The Den</h1>
+<h1 align="center">Den</h1>
 
 <p align="center">
   <b>A home theatre for iPhone and iPad that plays the videos in a folder on your own computer.</b><br>
@@ -20,19 +20,15 @@
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/the-den-devices.jpg" width="100%" alt="The Den drawn on a TV, an iPad, a browser window and an iPhone, with the line: Your films, in every room of the house"><br>
+  <img src="docs/screenshots/den-devices.jpg" width="100%" alt="Den drawn on a TV, an iPad, a browser window and an iPhone, with the line: Your films, in every room of the house"><br>
   <sub>The design on every screen. The iPhone, iPad, Android phone and browser versions are here today; the TV pictures are designs so far.</sub>
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/the-den-home.jpg" width="32%" alt="Home in the Dusk theme: a tall card for Tears of Steel with Play and Watchlist buttons, Continue watching below, and a glass tab bar">
-  <img src="docs/screenshots/the-den-profiles.jpg" width="32%" alt="Who's watching? Two profiles, a bear in purple and a cat in orange, and a button to add another">
-  <img src="docs/screenshots/the-den-themes.jpg" width="32%" alt="The Theme page in Settings: cards for Dusk, Seventies, Velvet, Midnight, Aurora, Ember, Pine and Citrus, each showing the logo and Play button in its colours">
+  <img src="docs/screenshots/den-home.jpg" width="32%" alt="Home in the Dusk theme: a tall card for Tears of Steel with Play and Watchlist buttons, Continue watching below, and a glass tab bar">
+  <img src="docs/screenshots/den-profiles.jpg" width="32%" alt="Who's watching? Two profiles, a bear in purple and a cat in orange, and a button to add another">
+  <img src="docs/screenshots/den-themes.jpg" width="32%" alt="The Theme page in Settings: cards for Dusk, Seventies, Velvet, Midnight, Aurora, Ember, Pine and Citrus, each showing the logo and Play button in its colours">
 </p>
-
-> The Den is based on **[Filora](https://github.com/PasinduYeshan/filora)** by
-> Pasindu Yeshan, which is inspired by
-> **[Kinema](https://github.com/ThilinaTLM/kinema)** by ThilinaTLM.
 
 ## Contents
 
@@ -88,15 +84,15 @@ one. Run it again before then; your library and pairing are kept. With more than
 one device connected, name one with `--device`.
 
 **2. Share a folder.** Open [`server/`](server) and double-click
-**Start The Den Server**. On Windows or Linux, run `python3 filora_server.py`
+**Start Den Server**. On Windows or Linux, run `python3 den_server.py`
 there. Choose your videos folder, and a six-digit code appears. Keep the window
 open while you watch.
 
-**3. Pair.** In The Den, tap your picture at the top right, open
+**3. Pair.** In Den, tap your picture at the top right, open
 **Settings › My folder**, tap your computer and type the code.
 
 If your computer isn't listed, check that both are on the same network and that
-*Local Network* is on for The Den in the Settings app, or type the address shown
+*Local Network* is on for Den in the Settings app, or type the address shown
 beside the code.
 
 ## The admin page
@@ -121,7 +117,7 @@ Forgot the password? Stop the server and start it with `--reset-password`.
 
 ### Add TMDB
 
-The Den works without any key, using Cinemeta. With your own free
+Den works without any key, using Cinemeta. With your own free
 [TMDB](https://www.themoviedb.org) key it knows more titles, and adds Trending,
 Top rated, cast, *More like this* and more filters.
 
@@ -136,7 +132,7 @@ Search, and matches the videos in your folder; Cinemeta fills in what it lacks.
 **Where keys are kept.** In the server's settings file on your computer, which
 only your user account can read. The apps never get a key: they ask your
 computer, and it asks the service. So TMDB, subtitle search and a debrid account
-work while the server runs. Keys saved in an older version of The Den are
+work while the server runs. Keys saved in an older version of Den are
 deleted from that device when it updates; add them on the admin page once.
 
 ## Name your files
@@ -150,11 +146,11 @@ deleted from that device when it updates; add them on the admin page once.
 
 ## In a browser
 
-The folder server has The Den in it too, for a device the apps don't run on.
+The folder server has Den in it too, for a device the apps don't run on.
 It needs Safari 15 or a newer browser.
 
 An iPad on iPadOS 15 or 16, such as an iPad Air 2, can also have the app itself:
-`scripts/ipad-install.sh --classic` makes `ios/build/TheDen-iPadOS15.ipa`, which
+`scripts/ipad-install.sh --classic` makes `ios/build/Den-iPadOS15.ipa`, which
 you install with Sideloadly or AltStore and your Apple ID. It plays MP4 and MOV,
 not MKV. With a free Apple ID it has to be installed again every 7 days.
 
@@ -186,7 +182,7 @@ app changes at once, and each profile keeps its own.
 | **Popcorn** | Deep red and cream |
 
 To add your own, add a case to
-[`AppTheme.swift`](ios/KinemaKit/Sources/KinemaServices/AppTheme.swift): six
+[`AppTheme.swift`](ios/DenKit/Sources/DenServices/AppTheme.swift): six
 colours, and the rest are mixed from them. `swift test` checks that its text is
 easy to read.
 
@@ -194,10 +190,10 @@ easy to read.
 
 | Option | Or set | What |
 | --- | --- | --- |
-| `--folder PATH` | `FILORA_MEDIA_DIR` | The folder to share. Repeat the option for several. |
+| `--folder PATH` | `DEN_MEDIA_DIR` | The folder to share. Repeat the option for several. |
 | `--choose` | | Choose the folder again. Also on the admin page. |
-| `--name NAME` | `FILORA_NAME` | The name shown in The Den. |
-| `--port PORT` | `FILORA_PORT` | The port; 8642 by default. |
+| `--name NAME` | `DEN_NAME` | The name shown in Den. |
+| `--port PORT` | `DEN_PORT` | The port; 8642 by default. |
 | `--reset` | | Forget every paired device. |
 | `--reset-password` | | Set the admin password back to `admin`. |
 | `--allow-sleep` | | Let a Mac sleep while sharing. |
@@ -208,9 +204,9 @@ someone else on the network. Use it on a network you trust.
 
 ## Online sources
 
-The Den keeps Filora's online playback, through your own Real-Debrid, AllDebrid
+Den can also play online titles, through your own Real-Debrid, AllDebrid
 or TorBox account, added on the [admin page](#the-admin-page). It is optional:
-without one, The Den plays your folder. **Server › Show only my folder** there
+without one, Den plays your folder. **Server › Show only my folder** there
 hides online titles on every device.
 
 ## Android apps
@@ -218,7 +214,7 @@ hides online titles on every device.
 Both play from your folder: open **Settings › My folder**, pick your computer and
 type the code.
 
-**Phone.** The Den for Android follows Material 3, with the same profiles, My Den
+**Phone.** Den for Android follows Material 3, with the same profiles, My Den
 and themes as the iPhone app. There is no download of it so far: build it, with Java 17 and the Android SDK, and install it
 on a phone that has USB debugging on.
 
@@ -226,38 +222,31 @@ on a phone that has USB debugging on.
 cd android && ./gradlew :phone:installDebug
 ```
 
-**TV.** The Android TV app still has Filora's name and look. To play from a
-folder, build it from here with `./gradlew :app:installDebug`.
-[Filora's own releases](https://github.com/PasinduYeshan/filora/releases/latest)
-don't have that; [docs/filora.md](docs/filora.md) covers the rest of the app.
+**TV.** Build the Android TV app from here with `./gradlew :app:installDebug`.
 
 ## Work on it
 
 | Where | What |
 | --- | --- |
 | [`ios/`](ios) | The iPhone and iPad app: Swift and SwiftUI |
-| [`ios/KinemaKit`](ios/KinemaKit) | Its rules and services, apart from the screens |
+| [`ios/DenKit`](ios/DenKit) | Its rules and services, apart from the screens |
 | [`docs/brand`](docs/brand) | The logo, app icon and favicon |
-| [`server/`](server) | The folder server, standard library only, and The Den in a browser (`web/`) |
-| [`android/`](android), [`site/`](site) | The Android phone app, and Filora's TV app and website |
+| [`server/`](server) | The folder server, standard library only, and Den in a browser (`web/`) |
+| [`android/`](android), [`site/`](site) | The Android phone and TV apps, and the website |
 
 ```sh
 brew install xcodegen
-cd ios && xcodegen generate && open Kinema.xcodeproj   # the app
+cd ios && xcodegen generate && open Den.xcodeproj   # the app
 
-(cd ios/KinemaKit && swift test)     # rules and services
+(cd ios/DenKit && swift test)     # rules and services
 (cd server && python3 -m unittest)   # the folder server
 node --test server/web/names.test.js # file names, in the browser version
 ```
 
-Conventions are in [docs/development.md](docs/development.md). Some names in
-the code, such as `Kinema`, and the `FILORA_` settings come from the projects
-The Den is based on.
+Conventions are in [docs/development.md](docs/development.md).
 
 ## Credits and licence
 
-- Based on [Filora](https://github.com/PasinduYeshan/filora) by Pasindu Yeshan.
-- Inspired by [Kinema](https://github.com/ThilinaTLM/kinema) by ThilinaTLM.
 - Player by [AetherEngine](https://github.com/superuser404notfound/AetherEngine).
 - Catalog data from Cinemeta and [TMDB](https://www.themoviedb.org). This
   product uses the TMDB API but is not endorsed or certified by TMDB.
@@ -271,12 +260,12 @@ The Den is based on.
   (Blender Foundation, CC BY), a tornado painting by David Revoy (CC BY 3.0),
   and public domain posters.
 
-Apache License 2.0, the same as Filora and Kinema. See [LICENSE](LICENSE) and
+Apache License 2.0. See [LICENSE](LICENSE) and
 [NOTICE](NOTICE).
 
 ## Disclaimer
 
-The Den does not host, store or distribute any media. It plays your own files
+Den does not host, store or distribute any media. It plays your own files
 and links from services you connect with your own accounts. You are responsible
 for what you watch and for following the laws where you live and the terms of
 the services you use.

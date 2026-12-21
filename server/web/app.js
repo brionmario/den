@@ -1,4 +1,4 @@
-/* The Den in a browser: the folder on this computer, for devices the apps don't run on,
+/* Den in a browser: the folder on this computer, for devices the apps don't run on,
    such as an iPad Air 2. The sign-in is a cookie this script can't read. Posters come from
    Cinemeta, which gets the names; nothing else leaves the home network. */
 (function () {
@@ -48,7 +48,7 @@
     }).catch(function () {
       show([el('section', { class: 'pair' }, [
         el('h1', { text: "Can't reach the computer" }),
-        el('p', { class: 'muted', text: 'Check that The Den Server is running there and that this device is on the same network.' }),
+        el('p', { class: 'muted', text: 'Check that Den Server is running there and that this device is on the same network.' }),
         el('button', { text: 'Try again', onclick: refresh })
       ])])
     })
@@ -258,8 +258,8 @@
     video.addEventListener('error', function () {
       if (closed) return
       fetch('/api/info').then(function () {
-        problem.textContent = 'This browser can\'t play this ' + ext.toUpperCase() + ' file. MP4 files with H.264 video play here; The Den\'s own apps play the rest.'
-      }, function () { problem.textContent = "The computer isn't answering. Check that The Den Server is running there." })
+        problem.textContent = 'This browser can\'t play this ' + ext.toUpperCase() + ' file. MP4 files with H.264 video play here; Den\'s own apps play the rest.'
+      }, function () { problem.textContent = "The computer isn't answering. Check that Den Server is running there." })
     })
     f.file.subtitles.forEach(function (s) {
       var kind = s.name.split('.').pop().toLowerCase()
@@ -303,8 +303,8 @@
       }).catch(function () { problem.textContent = "The computer isn't answering." }).then(function () { button.disabled = false })
     } }, [
       el('img', { src: '/web/icon.png', alt: '' }),
-      el('h1', { text: 'The Den' }),
-      el('p', { class: 'muted', text: 'Type the six-digit code shown by The Den Server on your computer.' }),
+      el('h1', { text: 'Den' }),
+      el('p', { class: 'muted', text: 'Type the six-digit code shown by Den Server on your computer.' }),
       code, button, problem
     ])])
     code.focus()

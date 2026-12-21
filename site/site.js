@@ -1,4 +1,4 @@
-/* Filora for Android TV site: copy buttons and the latest version number. */
+/* Den for Android TV site: copy buttons and the latest version number. */
 (function () {
   /* Copy buttons: copy the command next to them, or select it if the browser refuses. */
   document.querySelectorAll("[data-copy]").forEach(function (btn) {
@@ -30,7 +30,7 @@
      Without it the link still reads "Latest release". */
   var slots = document.querySelectorAll("[data-version]");
   if (!slots.length || !window.fetch) return;
-  fetch("https://api.github.com/repos/PasinduYeshan/filora/releases/latest", { headers: { Accept: "application/vnd.github+json" } })
+  fetch("https://api.github.com/repos/brionmario/den/releases/latest", { headers: { Accept: "application/vnd.github+json" } })
     .then(function (r) { return r.ok ? r.json() : null; })
     .then(function (rel) {
       var tag = rel && typeof rel.tag_name === "string" ? rel.tag_name : null;

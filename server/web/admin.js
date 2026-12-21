@@ -62,7 +62,7 @@
       throw e
     })
   }
-  function away () { throw new Error("The computer isn't answering. Check that The Den Server is running there.") }
+  function away () { throw new Error("The computer isn't answering. Check that Den Server is running there.") }
   function get (name) { return fetch('/admin/api/' + name, { cache: 'no-store' }).catch(away).then(read) }
   function post (name, data) {
     return fetch('/admin/api/' + name, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data || {}) }).catch(away).then(read)
@@ -113,7 +113,7 @@
   }
   function signIn () {
     door([
-      head('Admin', 'Keys, folders and devices for The Den.'),
+      head('Admin', 'Keys, folders and devices for Den.'),
       field('User name', { name: 'user', value: 'admin', autocomplete: 'username', autocapitalize: 'none' }),
       field('Password', { name: 'pass', type: 'password', autocomplete: 'current-password' }),
       el('p', { class: 'error', role: 'alert' }), button('Sign in', null, 'main'),
@@ -186,7 +186,7 @@
     if (!state) return
     var page = route()
     var focus = document.activeElement && document.activeElement.getAttribute('data-keep')
-    document.title = PAGES.filter(function (p) { return p[0] === page })[0][1] + ' - The Den admin'
+    document.title = PAGES.filter(function (p) { return p[0] === page })[0][1] + ' - Den admin'
     root.textContent = ''
     root.appendChild(el('div', { class: 'shell' }, [
       el('div', { class: 'side' }, [
@@ -205,7 +205,7 @@
   }
   function codeBox () {
     return el('div', { class: 'box row' }, [
-      el('div', { class: 'grow' }, [el('h2', { text: 'Add a device' }), el('p', { class: 'muted', text: 'In The Den on the device, pick ' + state.name + ' and type this code. Without the app, open http://' + state.address + ':' + state.port + ' in its browser.' })]),
+      el('div', { class: 'grow' }, [el('h2', { text: 'Add a device' }), el('p', { class: 'muted', text: 'In Den on the device, pick ' + state.name + ' and type this code. Without the app, open http://' + state.address + ':' + state.port + ' in its browser.' })]),
       el('div', { class: 'code' }, [el('b', { text: state.code.slice(0, 3) + ' ' + state.code.slice(3) }), el('small', { class: 'left' })])
     ])
   }
@@ -246,7 +246,7 @@
       function need (title, text, label, to) { needs.push(el('div', { class: 'row item' }, [two(title, text), button(label, function () { location.hash = '#/' + to })])) }
       state.folders.forEach(function (f) { if (!f.found) need("A folder can't be found", f.path, 'See folders', 'library') })
       if (!state.folders.length) need('No folder is shared', 'Choose the folder your videos are in.', 'Add a folder', 'library')
-      if (!state.keys.tmdb) need('TMDB has no key', 'The Den works without one; a free key adds cast, Trending and more titles.', 'Add a key', 'keys')
+      if (!state.keys.tmdb) need('TMDB has no key', 'Den works without one; a free key adds cast, Trending and more titles.', 'Add a key', 'keys')
       Object.keys(state.keys).forEach(function (k) { if (state.keys[k].refused) need(service(k) + ' refused its key', 'What it does in the apps stops until the key is replaced.', 'Replace the key', 'keys') })
       if (lost.length) need(plural(lost.length, 'title has no match', 'titles have no match'), 'They play, but have no poster or description.', 'Match them', 'library')
       function stat (n, what, more) { return el('div', {}, [el('b', { text: String(n) }), what, el('small', { text: more })]) }

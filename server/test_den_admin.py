@@ -8,7 +8,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 import den_admin
-import filora_server as fs
+import den_server as fs
 
 KEY = "made-up-key-for-tests"
 den_admin.ITERATIONS = 1000  # Quick tests; the real number is checked below.
@@ -61,7 +61,7 @@ class AdminTest(unittest.TestCase):
         self.service.seen = []
         at = f"http://127.0.0.1:{self.service.server_port}/"
         self.config.services.bases = {k: at + k + "/" for k in den_admin.Services.BASES}
-        self.device = self.config.devices.add("Phone", "The Den")
+        self.device = self.config.devices.add("Phone", "Den")
         self.server = self.run_server(fs.Server(self.config, fs.Pairing("123456"), "127.0.0.1"))
         self.cookie = None
 
@@ -158,7 +158,7 @@ class AdminTest(unittest.TestCase):
 
     def test_removing_a_device_stops_it(self):
         self.sign_in()
-        self.config.devices.add("Tablet", "The Den")
+        self.config.devices.add("Tablet", "Den")
         row = next(d for d in self.state()[1]["devices"] if d["name"] == "Phone")
         self.assertNotIn("hash", row)
         self.admin("device-remove", {"id": row["id"]})

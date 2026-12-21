@@ -16,19 +16,18 @@ accepts.
 | `android/shared/.../providers` | One class per service (catalogs, stream addons, debrid, IntroDB). |
 | `android/shared/.../data` | Catalog, playback resolver, library, settings, the pass to the computer, `Http`. |
 | `android/shared/.../model` | Plain rules in Kotlin, such as `SkipRule`. Unit tested. |
-| `android/shared/.../core` | Rules adapted from Kinema: file choice, ranking, episode order, track labels. No network. |
-| `ios/KinemaKit/.../AppTheme.swift` | The iPad and iPhone app's colour themes. Screens read them through `Palette` in `ios/Kinema/UI/Theme.swift`, never as fixed colours. |
-| `ios/KinemaKit/.../Profiles.swift` | Who is watching. Each profile has its own `Library`, `RecentSearches` and theme; `AppModel.use` swaps them. The folder and the other settings are shared by all. |
-| `ios/Kinema/UI/Glass.swift` | `glass(_:)`: Liquid Glass on iOS 26, material before it. Use it for controls that float over pictures, not for rows of content. |
-| `server/` | The folder server: shares folders of videos with the apps. Standard library only. `filora_server.py` has the library, pairing and files; `den_admin.py` the admin account, devices, service keys and `/admin/api`. |
-| `server/web/` | The Den in a browser, served at `/`. Plain files with no build step, written for iPadOS 15's Safari: no newer syntax. `names.js` has the rules of `FolderName.swift` and `FolderName.kt`; change the three together. |
+| `android/shared/.../core` | Rules adapted from Den: file choice, ranking, episode order, track labels. No network. |
+| `ios/DenKit/.../AppTheme.swift` | The iPad and iPhone app's colour themes. Screens read them through `Palette` in `ios/Den/UI/Theme.swift`, never as fixed colours. |
+| `ios/DenKit/.../Profiles.swift` | Who is watching. Each profile has its own `Library`, `RecentSearches` and theme; `AppModel.use` swaps them. The folder and the other settings are shared by all. |
+| `ios/Den/UI/Glass.swift` | `glass(_:)`: Liquid Glass on iOS 26, material before it. Use it for controls that float over pictures, not for rows of content. |
+| `server/` | The folder server: shares folders of videos with the apps. Standard library only. `den_server.py` has the library, pairing and files; `den_admin.py` the admin account, devices, service keys and `/admin/api`. |
+| `server/web/` | Den in a browser, served at `/`. Plain files with no build step, written for iPadOS 15's Safari: no newer syntax. `names.js` has the rules of `FolderName.swift` and `FolderName.kt`; change the three together. |
 | `android/shared/.../data/Folder*.kt` | The folder on Android: finding the server, pairing, the library and what plays. Both apps use it. |
 | `site/` | The website (GitHub Pages): home, features, guide, roadmap. |
-| `scripts/` | `upstream-check.sh`, `tv-install.sh`, `ipad-install.sh`, `release.sh`, `make-gif.swift`. |
+| `scripts/` | `tv-install.sh`, `ipad-install.sh`, `release.sh`, `make-gif.swift`. |
 
-`core/` started as a port of Kinema's rules and is changed here directly;
-[upstream.md](upstream.md) shows how to pick up a later Kinema change worth
-having. A rule that talks to a service goes in `data/`, other new plain rules in
+`core/` holds the plain rules (file choice, episodes, tracks, subtitles), changed
+here directly. A rule that talks to a service goes in `data/`, other new plain rules in
 `model/` or `core/`.
 
 ## Build, run, test
@@ -37,24 +36,23 @@ having. A rule that talks to a service goes in `data/`, other new plain rules in
 scripts/tv-install.sh <tv-ip>                     # release build, keeps the app's data
 scripts/ipad-install.sh                           # signed with your Apple ID, on the connected iPad
 scripts/ipad-install.sh --classic                 # an .ipa for iPadOS 15 and 16, to sideload
-scripts/upstream-check.sh                         # Kinema changes to the adapted rules
 (cd android && ./gradlew testDebugUnitTest lintDebug)  # all three modules
 ```
 
-The iPad app has two targets. `Kinema` needs iPadOS 18 and plays through
-AetherEngine. `KinemaClassic` is the same screens for iPadOS 15 (an iPad Air 2),
-built with the flag `CLASSIC`, and plays through AVPlayer from `ios/KinemaClassic/`.
+The iPad app has two targets. `Den` needs iPadOS 18 and plays through
+AetherEngine. `DenClassic` is the same screens for iPadOS 15 (an iPad Air 2),
+built with the flag `CLASSIC`, and plays through AVPlayer from `ios/DenClassic/`.
 State uses swift-perception (`@Perceptible`, and each view body in
 `WithPerceptionTracking`), and features newer than iPadOS 15 go through
-`ios/Kinema/UI/Compat.swift`. Build both targets after a UI change. Xcode can no
+`ios/Den/UI/Compat.swift`. Build both targets after a UI change. Xcode can no
 longer install on iPadOS 15, so the classic `.ipa` goes on with Sideloadly or
 AltStore.
 
 Judge speed on a TV with the release build only: a debug build is many times
 slower. Check a screen's frame times with
-`adb shell dumpsys gfxinfo com.yeshandev.kinematv`.
+`adb shell dumpsys gfxinfo com.brionmario.den`.
 
-Both apps take their version from `filoraVersionName` and `filoraVersionCode` in
+Both apps take their version from `denVersionName` and `denVersionCode` in
 `android/gradle.properties`, and a release tag publishes both APKs.
 
 ## UI conventions
@@ -108,8 +106,8 @@ has no focus handling to keep.
   and Settings says what is sent and can turn it off.
 - Continue watching is shared with a home screen on the same TV (Foyer)
   through `ContinueProvider`, read-only, and only to apps signed with
-  Filora's own key (a `signature` permission). It holds what the row shows
-  and a `kinema://play/<id>?kind=…&s=…&e=…` link; `ResumeLink` parses that
+  Den's own key (a `signature` permission). It holds what the row shows
+  and a `den://play/<id>?kind=…&s=…&e=…` link; `ResumeLink` parses that
   link and accepts nothing else.
 
 ## Pull requests and releases
@@ -125,7 +123,7 @@ has no focus handling to keep.
   Keep each under about 3 MB.
 - `scripts/release.sh` builds the signed TV and phone APKs into `dist/`. Release notes list
   what changed for viewers and use the same GIFs.
-- Releases come from annotated tags on `main`: `vX.Y.Z` (matching `filoraVersionName` in `android/gradle.properties`)
+- Releases come from annotated tags on `main`: `vX.Y.Z` (matching `denVersionName` in `android/gradle.properties`)
   publishes the TV and phone APKs, `ipad-vX.Y.Z` (matching `MARKETING_VERSION`) an unsigned
   iPad `.ipa` that is never marked latest. Each tag's message is its notes.
 - The site describes the app, not how it was tested: no device names or test

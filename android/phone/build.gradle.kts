@@ -5,30 +5,30 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
-// Filora for Android phones: the same catalogs, sources and library as the TV app
+// Den for Android phones: the same catalogs, sources and library as the TV app
 // (android/shared), with touch screens of its own.
 android {
-    namespace = "com.yeshandev.kinematv.phone"
+    namespace = "com.brionmario.den.phone"
     compileSdk = 36
 
     defaultConfig {
         // Its own app, so a phone can hold it next to a TV copy and each updates from its own APK.
-        applicationId = "com.yeshandev.filora"
+        applicationId = "com.brionmario.den.phone"
         minSdk = 24
         targetSdk = 36
-        versionCode = providers.gradleProperty("filoraVersionCode").get().toInt()
-        versionName = providers.gradleProperty("filoraVersionName").get()
+        versionCode = providers.gradleProperty("denVersionCode").get().toInt()
+        versionName = providers.gradleProperty("denVersionName").get()
     }
 
     // Release signing only from the environment, like the TV app: the same release key.
-    val releaseKeystore = System.getenv("KINEMA_TV_KEYSTORE")
+    val releaseKeystore = System.getenv("DEN_TV_KEYSTORE")
     signingConfigs {
         if (!releaseKeystore.isNullOrBlank()) {
             create("release") {
                 storeFile = file(releaseKeystore)
-                storePassword = System.getenv("KINEMA_TV_KEYSTORE_PASSWORD")
-                keyAlias = System.getenv("KINEMA_TV_KEY_ALIAS")
-                keyPassword = System.getenv("KINEMA_TV_KEY_PASSWORD")
+                storePassword = System.getenv("DEN_TV_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("DEN_TV_KEY_ALIAS")
+                keyPassword = System.getenv("DEN_TV_KEY_PASSWORD")
             }
         }
     }

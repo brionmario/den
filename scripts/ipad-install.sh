@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build Filora, sign it with your own Apple ID and install it on your iPad or iPhone,
+# Build Den, sign it with your own Apple ID and install it on your iPad or iPhone,
 # keeping the app's data.
 #
 #   scripts/ipad-install.sh [--team TEAM_ID] [--device NAME_OR_UDID] [--bundle-id ID] [--no-launch]
@@ -12,22 +12,22 @@
 #                Development certificate Xcode made for your Apple ID.
 #   --device     the iPad's or iPhone's name or UDID. Without it, the one connected.
 #   --bundle-id  the app ID to sign as. Another Apple ID can't use
-#                com.yeshandev.kinema, so pass your own, e.g. com.yourname.filora.
+#                com.brionmario.den, so pass your own, e.g. com.yourname.den.
 #   --no-launch  install without opening the app
 #   --classic    for an iPad on iPadOS 15 or 16 (iPad Air 2, iPad mini 4 and others that stop
-#                there): builds the version with Apple's player as ios/build/TheDen-iPadOS15.ipa.
+#                there): builds the version with Apple's player as ios/build/Den-iPadOS15.ipa.
 #                This Xcode can't install on iPadOS 15 or 16, so install the file with a
 #                sideloading app such as Sideloadly or AltStore, which signs it with your Apple ID.
-# The same values can come from FILORA_TEAM, FILORA_IPAD and FILORA_BUNDLE_ID.
+# The same values can come from DEN_TEAM, DEN_IPAD and DEN_BUNDLE_ID.
 #
 # With a free Apple ID the signature lasts 7 days; run the script again before then
 # to renew it. Your library, settings and keys are kept.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
-team="${FILORA_TEAM:-}"
-device="${FILORA_IPAD:-}"
-bundle_id="${FILORA_BUNDLE_ID:-}"
+team="${DEN_TEAM:-}"
+device="${DEN_IPAD:-}"
+bundle_id="${DEN_BUNDLE_ID:-}"
 launch=true
 classic=false
 while [[ $# -gt 0 ]]; do
@@ -52,8 +52,8 @@ if $classic; then
   xcodegen generate >/dev/null
   mkdir -p build
   log="$root/ios/build/ipad-classic.log"
-  echo "Building The Den for iPadOS 15 (the first build takes a few minutes)…"
-  if ! xcodebuild -project Kinema.xcodeproj -scheme KinemaClassic -configuration Release \
+  echo "Building Den for iPadOS 15 (the first build takes a few minutes)…"
+  if ! xcodebuild -project Den.xcodeproj -scheme DenClassic -configuration Release \
       -destination 'generic/platform=iOS' -derivedDataPath build/dd-classic -skipMacroValidation \
       CODE_SIGNING_ALLOWED=NO ${bundle_id:+PRODUCT_BUNDLE_IDENTIFIER="$bundle_id"} build >"$log" 2>&1; then
     grep -E "error:" "$log" | sort -u | head -5 >&2
@@ -61,11 +61,11 @@ if $classic; then
   fi
   stage="$(mktemp -d -t den-ipa)"
   mkdir -p "$stage/Payload"
-  cp -R build/dd-classic/Build/Products/Release-iphoneos/Kinema.app "$stage/Payload/"
-  rm -f build/TheDen-iPadOS15.ipa
-  (cd "$stage" && zip -qry "$root/ios/build/TheDen-iPadOS15.ipa" Payload)
+  cp -R build/dd-classic/Build/Products/Release-iphoneos/Den.app "$stage/Payload/"
+  rm -f build/Den-iPadOS15.ipa
+  (cd "$stage" && zip -qry "$root/ios/build/Den-iPadOS15.ipa" Payload)
   rm -rf "$stage"
-  echo "Built ios/build/TheDen-iPadOS15.ipa."
+  echo "Built ios/build/Den-iPadOS15.ipa."
   echo "Install it with Sideloadly or AltStore: connect the iPad, pick this file and sign in with your Apple ID."
   echo "With a free Apple ID it runs for 7 days; sign it again before then. Your library and settings are kept."
   exit 0
@@ -87,7 +87,7 @@ if [[ -z "$team" ]]; then
 fi
 
 # The iPad, before the slow build, so a missing one fails fast.
-json="$(mktemp -t filora-devices).json"
+json="$(mktemp -t den-devices).json"
 trap 'rm -f "$json"' EXIT
 xcrun devicectl list devices --json-output "$json" >/dev/null 2>&1 || fail "couldn't list devices (xcrun devicectl)"
 read -r udid name < <(python3 -I - "$json" "$device" <<'PY'
@@ -116,7 +116,7 @@ cd "$root/ios"
 xcodegen generate >/dev/null
 log="$root/ios/build/ipad-install.log"
 mkdir -p "$root/ios/build"
-args=(-project Kinema.xcodeproj -scheme Kinema -configuration Release
+args=(-project Den.xcodeproj -scheme Den -configuration Release
   -destination "id=$udid" -derivedDataPath build/dd-device -skipMacroValidation
   -allowProvisioningUpdates DEVELOPMENT_TEAM="$team"
   'OTHER_SWIFT_FLAGS=$(inherited) -Xfrontend -solver-scope-threshold=10000000 -Xfrontend -solver-memory-threshold=2000000000')
@@ -125,13 +125,13 @@ echo "Building and signing (the first build takes a few minutes)…"
 if ! xcodebuild "${args[@]}" build >"$log" 2>&1; then
   grep -E "error:" "$log" | sort -u | head -5 >&2
   if grep -q "is not available\|cannot be registered\|failed to register" "$log"; then
-    echo "ipad-install.sh: that app ID belongs to another team. Pass your own: --bundle-id com.yourname.filora" >&2
+    echo "ipad-install.sh: that app ID belongs to another team. Pass your own: --bundle-id com.yourname.den" >&2
   elif grep -q "No Account for Team\|No signing certificate\|requires a development team" "$log"; then
     echo "ipad-install.sh: Xcode can't sign for team $team. Add your Apple ID in Xcode › Settings › Accounts." >&2
   fi
   fail "build failed; the full log is in $log"
 fi
-app="$root/ios/build/dd-device/Build/Products/Release-iphoneos/Kinema.app"
+app="$root/ios/build/dd-device/Build/Products/Release-iphoneos/Den.app"
 
 echo "Installing…"
 xcrun devicectl device install app --device "$udid" "$app" >/dev/null 2>>"$log" ||
@@ -140,7 +140,7 @@ xcrun devicectl device install app --device "$udid" "$app" >/dev/null 2>>"$log" 
 version="$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Info.plist")"
 app_id="$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$app/Info.plist")"
 expires="$(security cms -D -i "$app/embedded.mobileprovision" 2>/dev/null | plutil -extract ExpirationDate raw - 2>/dev/null || true)"
-echo "Installed The Den $version on $name."
+echo "Installed Den $version on $name."
 [[ -n "$expires" ]] && echo "Signed until $(date -j -f '%Y-%m-%dT%H:%M:%SZ' "$expires" '+%e %B %Y' 2>/dev/null | sed 's/^ //' || echo "$expires"); run this script again before then."
 
 if $launch; then
@@ -148,7 +148,7 @@ if $launch; then
     if [[ "$out" == *"invalid code signature"* || "$out" == *"untrusted"* || "$out" == *"profile has not been explicitly trusted"* ]]; then
       echo "To open it the first time, trust yourself on the device: Settings › General › VPN & Device Management › your Apple ID › Trust."
     else
-      echo "Installed, but couldn't open it (is the device locked?). Open The Den there."
+      echo "Installed, but couldn't open it (is the device locked?). Open Den there."
     fi
   fi
 fi

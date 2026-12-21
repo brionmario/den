@@ -11,3 +11,6 @@ local.properties
 *.jks
 *.keystore
 dist/
+
+# Your own keys and signing settings
+ios/Local.xcconfig
