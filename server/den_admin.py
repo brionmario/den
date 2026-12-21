@@ -25,6 +25,7 @@ SESSION_SECONDS = 12 * 3600
 ITERATIONS = 310_000
 MAX_REPLY = 8 * 1024 * 1024
 DEBRID = ("real_debrid", "all_debrid", "torbox")
+LOCAL = "local"  # Play from the shared folders only.
 ID = r"[A-Za-z0-9_-]{1,64}"
 
 
@@ -203,16 +204,32 @@ class Services:
     CHECKS = {"tmdb": "authentication", "real_debrid": "user", "all_debrid": "v4/user", "torbox": "user/me",
               "opensubtitles": "subtitles?imdb_id=133093&languages=en"}
 
-    def __init__(self, keys, save, bases=None):
+    def __init__(self, keys, save, bases=None, source=None):
         self.keys, self.save = {k: dict(v) for k, v in keys.items() if k in self.NAMES}, save
+        self.source = source if source == LOCAL or source in DEBRID else None  # None until it is chosen.
         self.bases = {**self.BASES, **(bases or {})}
         self.lock = threading.Lock()
         self.opener = urllib.request.build_opener(_NoRedirect)
         self.login = None  # OpenSubtitles: (token, vip, ends at)
 
+    def playing_from(self):
+        """LOCAL, or the online account in use. Until one is chosen: an account that has a key, else the folder."""
+        if self.source is None:
+            return next((d for d in DEBRID if d in self.keys), LOCAL)
+        return self.source if self.source in self.keys else LOCAL
+
+    def choose(self, source):
+        if source != LOCAL and source not in DEBRID:
+            raise ServiceError("Choose where to play from.")
+        if source != LOCAL and source not in self.keys:
+            raise ServiceError(f"Add a {self.NAMES[source]} key first.")
+        self.source = source
+        self.save()
+
     def status(self):
         """For the apps: what works, never a key."""
-        return {"tmdb": "tmdb" in self.keys, "debrid": next((d for d in DEBRID if d in self.keys), None), "opensubtitles": "opensubtitles" in self.keys}
+        source = self.playing_from()
+        return {"tmdb": "tmdb" in self.keys, "debrid": None if source == LOCAL else source, "opensubtitles": "opensubtitles" in self.keys}
 
     def admin(self):
         return {k: {"saved": v.get("saved"), "refused": bool(v.get("refused")), "login": bool(v.get("user"))} for k, v in self.keys.items()}
@@ -264,7 +281,8 @@ class Services:
         if entry.get("user"):
             self._sign_in(entry)
 
-    def set(self, service, key, user="", password=""):
+    def set(self, service, key, user="", password="", use=False):
+        """Keeps a key the service takes. With `use`, everything plays from that account from now on."""
         if service not in self.NAMES:
             raise ServiceError("Choose a service.")
         key = key.strip() if isinstance(key, str) else ""
@@ -277,16 +295,19 @@ class Services:
             entry.update(user=user.strip()[:256], password=password[:256])
         self.check(service, entry)
         with self.lock:
-            if service in DEBRID:  # One debrid account at a time.
-                for other in DEBRID:
-                    self.keys.pop(other, None)
+            now = self.playing_from()
             self.keys[service] = entry
+            if service in DEBRID:
+                # Another account's key changes nothing until it is chosen.
+                self.source = service if use else now
             if service == "opensubtitles" and not entry.get("user"):
                 self.login = None
         self.save()
 
     def remove(self, service):
         with self.lock:
+            if service in DEBRID and self.playing_from() == service:
+                self.source = LOCAL
             gone = self.keys.pop(service, None)
             if service == "opensubtitles":
                 self.login = None
@@ -320,6 +341,8 @@ class Services:
         entry = self.keys.get(service)
         if entry is None:
             return 409, words(f"{self.NAMES[service]} has no key yet. Add one on your computer's admin page."), "application/json"
+        if service in DEBRID and service != self.playing_from():
+            return 409, words(f"{self.NAMES[service]} is turned off. Choose it under Play from on your computer's admin page."), "application/json"
         headers = {"Content-Type": kind} if body is not None and kind else {}
         token = vip = None
         if service == "opensubtitles":
@@ -455,7 +478,7 @@ class Admin:
             counts[item["root"]] = counts.get(item["root"], 0) + 1
         return {
             "name": c.name, "address": s.address(), "port": s.server_port, "nextPort": c.port,
-            "code": code, "codeSeconds": left, "folderOnly": c.only_folder(), "awake": c.awake, "canStayAwake": s.can_stay_awake(),
+            "code": code, "codeSeconds": left, "source": c.services.playing_from(), "awake": c.awake, "canStayAwake": s.can_stay_awake(),
             "folders": [{"path": f, "videos": counts.get(i, 0), "found": Path(f).is_dir()} for i, f in enumerate(c.folders)],
             "checked": s.library.age(), "items": items, "devices": c.devices.list(), "keys": c.services.admin(), "now": int(time.time()),
         }
@@ -520,7 +543,11 @@ class Admin:
         return {}, None
 
     def do_key_save(self, h, data):
-        self.config.services.set(data.get("service"), data.get("key"), data.get("user") or "", data.get("password") or "")
+        self.config.services.set(data.get("service"), data.get("key"), data.get("user") or "", data.get("password") or "", data.get("use") is True)
+        return {}, None
+
+    def do_source(self, h, data):
+        self.config.services.choose(data.get("source"))
         return {}, None
 
     def do_key_remove(self, h, data):
@@ -542,9 +569,8 @@ class Admin:
             if not isinstance(port, int) or isinstance(port, bool) or not 1024 <= port <= 65535:
                 raise ServiceError("Use a port from 1024 to 65535.")
             c.port = port
-        for name, key in (("folder_only", "folderOnly"), ("awake", "awake")):
-            if isinstance(data.get(key), bool):
-                setattr(c, name, data[key])
+        if isinstance(data.get("awake"), bool):
+            c.awake = data["awake"]
         c.save()
         self.server.settings_changed("name" in data, "awake" in data)
         return {}, None

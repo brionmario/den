@@ -134,8 +134,8 @@ struct SourcesScreen: View {
         let prefs = app.settings.state
         if !app.playback.debridReady() {
             Message(
-                "No debrid account yet",
-                body: "Den plays sources through your own debrid account. Add its key on your computer's admin page, then come back.",
+                "This isn't in your folder",
+                body: "Den is playing from your folder only. To play this, choose TorBox, Real-Debrid or AllDebrid under Play from on your computer's admin page.",
                 action: "Open Settings"
             ) { app.openSettings(.keys) }
             .frame(maxHeight: .infinity)

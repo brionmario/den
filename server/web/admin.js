@@ -9,10 +9,14 @@
   var known = load('adminKnown')
   var ICONS = {
     overview: 'M4 11l8-7 8 7v9H4z', library: 'M4 6h6l2 2h8v11H4z', devices: 'M3 5h13v10H3zM7 19h5M18 9h3v10h-3z',
-    keys: 'M14 10a4 4 0 1 0-3.5 4L13 16.5h2.5V19H18v2h3v-3l-7-7z', server: 'M4 5h16v6H4zM4 13h16v6H4zM8 8h.01M8 16h.01', out: 'M10 5H5v14h5M14 8l4 4-4 4M18 12H9'
+    source: 'M4 5h16v14H4zM10 9l5 3-5 3z', keys: 'M14 10a4 4 0 1 0-3.5 4L13 16.5h2.5V19H18v2h3v-3l-7-7z', server: 'M4 5h16v6H4zM4 13h16v6H4zM8 8h.01M8 16h.01', out: 'M10 5H5v14h5M14 8l4 4-4 4M18 12H9'
   }
-  var PAGES = [['overview', 'Overview'], ['library', 'Library'], ['keys', 'API keys'], ['devices', 'Devices'], ['server', 'Server']]
-  var DEBRID = [['torbox', 'TorBox'], ['real_debrid', 'Real-Debrid'], ['all_debrid', 'AllDebrid']]
+  var PAGES = [['overview', 'Overview'], ['library', 'Library'], ['source', 'Play from'], ['keys', 'API keys'], ['devices', 'Devices'], ['server', 'Server']]
+  var ACCOUNTS = [
+    ['torbox', 'TorBox', 'From torbox.app/settings. Your TorBox plan has to include API access.'],
+    ['real_debrid', 'Real-Debrid', 'From real-debrid.com/apitoken.'],
+    ['all_debrid', 'AllDebrid', 'From alldebrid.com/apikeys.']
+  ]
 
   function load (key) { try { return JSON.parse(localStorage.getItem(key)) || {} } catch (e) { return {} } }
   function store (key, value) { try { localStorage.setItem(key, JSON.stringify(value)) } catch (e) {} }
@@ -247,7 +251,7 @@
       state.folders.forEach(function (f) { if (!f.found) need("A folder can't be found", f.path, 'See folders', 'library') })
       if (!state.folders.length) need('No folder is shared', 'Choose the folder your videos are in.', 'Add a folder', 'library')
       if (!state.keys.tmdb) need('TMDB has no key', 'Den works without one; a free key adds cast, Trending and more titles.', 'Add a key', 'keys')
-      Object.keys(state.keys).forEach(function (k) { if (state.keys[k].refused) need(service(k) + ' refused its key', 'What it does in the apps stops until the key is replaced.', 'Replace the key', 'keys') })
+      Object.keys(state.keys).forEach(function (k) { if (state.keys[k].refused) need(service(k) + ' refused its key', 'What it does in the apps stops until the key is replaced.', 'Replace the key', account(k) ? 'source' : 'keys') })
       if (lost.length) need(plural(lost.length, 'title has no match', 'titles have no match'), 'They play, but have no poster or description.', 'Match them', 'library')
       function stat (n, what, more) { return el('div', {}, [el('b', { text: String(n) }), what, el('small', { text: more })]) }
       return [
@@ -285,13 +289,29 @@
       ]
     },
 
+    source: function () {
+      var local = state.source === 'local'
+      return [
+        head('Play from', 'One choice for every device. You can switch back at any time; keys stay saved.'),
+        el('div', { class: 'keys' }, [
+          el('div', { class: 'box' }, [
+            el('div', { class: 'row' }, [
+              el('div', { class: 'grow' }, [el('h2', { text: 'My folder' }), el('p', { class: 'muted', text: 'Only the videos on this computer. Home, Movies, Shows and Search show just what you have.' })]),
+              local ? el('span', { class: 'state ok', text: 'In use' }) : button('Use my folder', function () { act(this, 'source', { source: 'local' }, 'Every device now plays from your folder.') }, 'main')
+            ])
+          ])
+        ].concat(ACCOUNTS.map(function (a) {
+          return keyCard(a[0], a[1], 'Any title, through your ' + a[1] + ' account. Videos in your folder still play from this computer.', a[2])
+        }))),
+        el('p', { class: 'muted', text: 'Apps change the next time they check this computer. Den in a browser always plays from your folder.' })
+      ]
+    },
+
     keys: function () {
-      var debrid = DEBRID.filter(function (d) { return state.keys[d[0]] })[0]
       return [
         head('API keys', 'Add each key once, here. The apps ask this computer, so no key is stored on a phone, tablet or TV.'),
         el('div', { class: 'keys' }, [
           keyCard('tmdb', 'TMDB', 'Cast, Trending, Top rated, more titles and better matches. Optional: posters and details work without it.', 'The API Key or the API Read Access Token from themoviedb.org/settings/api.'),
-          keyCard(debrid ? debrid[0] : null, 'Debrid account', 'Plays titles that are not in your folder. Optional.', '', debrid),
           keyCard('opensubtitles', 'OpenSubtitles', 'Subtitles for videos that have none beside them. Optional.', 'From opensubtitles.com/consumers. With your login too, you can download more each day.')
         ])
       ]
@@ -331,11 +351,10 @@
           state.nextPort !== state.port ? el('p', { class: 'muted', text: 'Port ' + state.nextPort + ' is used after you restart the server. Until then it stays ' + state.port + '.' }) : null,
           el('p', { class: 'error', role: 'alert' })
         ]),
-        el('div', { class: 'box' }, [
-          el('h2', { text: 'For every device' }),
-          toggle('folderOnly', 'Show only my folder', 'Home, Movies, Shows and Search show just what you have.'),
-          state.canStayAwake ? toggle('awake', 'Keep this computer awake', 'It can sleep again when you stop the server.') : null
-        ]),
+        state.canStayAwake ? el('div', { class: 'box' }, [
+          el('h2', { text: 'This computer' }),
+          toggle('awake', 'Keep this computer awake', 'It can sleep again when you stop the server.')
+        ]) : null,
         el('form', { class: 'box', onsubmit: function (e) { e.preventDefault(); act(this, 'password', { current: this.current.value, new: this.fresh.value }, 'The password was changed. Other browsers were signed out.') } }, [
           el('h2', { text: 'Admin password' }),
           el('input', { name: 'user', value: 'admin', autocomplete: 'username', hidden: '' }),
@@ -347,49 +366,50 @@
   }
 
   function service (id) { return { tmdb: 'TMDB', torbox: 'TorBox', real_debrid: 'Real-Debrid', all_debrid: 'AllDebrid', opensubtitles: 'OpenSubtitles' }[id] }
+  function account (id) { return ACCOUNTS.some(function (a) { return a[0] === id }) }
   var replacing = {}
-  function keyCard (id, name, what, where, debrid) {
-    var now = id && state.keys[id]
-    var card = name === 'Debrid account' ? 'debrid' : id
-    var editing = !now || now.refused || replacing[card]
-    var status = !now ? ['Not set', ''] : now.refused ? ['Key refused', ' warn'] : ['Saved', ' ok']
+  function keyCard (id, name, what, where) {
+    var now = state.keys[id]
+    var online = account(id)
+    var used = online && state.source === id
+    var editing = (now && now.refused) || replacing[id] || (!now && !online)
+    var status = !now ? [online ? 'No key' : 'Not set', ''] : now.refused ? ['Key refused', ' warn'] : used ? ['In use', ' ok'] : online ? ['Ready', ''] : ['Saved', ' ok']
     var top = el('div', { class: 'row' }, [
-      el('div', { class: 'grow' }, [el('h2', { text: debrid ? name + ': ' + debrid[1] : name }), el('p', { class: 'muted', text: what })]),
+      el('div', { class: 'grow' }, [el('h2', { text: name }), el('p', { class: 'muted', text: what })]),
       el('span', { class: 'state' + status[1], text: status[0] })
     ])
     var remove = now ? button('Remove', function () {
       var b = this
-      sure('Remove the ' + service(id) + ' key?', 'What it does stops on every device.', 'Remove', function () { replacing[card] = false; act(b, 'key-remove', { service: id }, 'The key was removed.') })
+      sure('Remove the ' + service(id) + ' key?', used ? 'Every device goes back to playing from your folder.' : online ? 'You can add it again later.' : 'What it does stops on every device.', 'Remove', function () { replacing[id] = false; act(b, 'key-remove', { service: id }, 'The key was removed.') })
     }, 'line') : null
+    if (!editing && !now) {
+      top.appendChild(button('Add a key', function () { replacing[id] = true; draw(); root.querySelector('[name=key]').focus() }))
+      return el('div', { class: 'box' }, [top])
+    }
     if (!editing) {
       return el('div', { class: 'box' }, [top, el('div', { class: 'row ends' }, [
         el('p', { class: 'muted grow', text: 'Saved ' + ago(now.saved).replace('Today', 'today').replace('Yesterday', 'yesterday') + (now.login ? ', with your login' : '') + '. It is never shown again.' }),
-        button('Replace', function () { replacing[card] = true; draw() }), remove
+        online && !used ? button('Use ' + name, function () { act(this, 'source', { source: id }, 'Every device now plays from ' + name + '.') }, 'main') : null,
+        button('Replace', function () { replacing[id] = true; draw() }), remove
       ])])
     }
     var secret = { type: 'password', autocomplete: 'off', spellcheck: 'false' }
     return el('form', { class: 'box', onsubmit: function (e) {
       e.preventDefault()
       var f = this
-      var chosen = f.service ? f.service.value : id
-      var data = { service: chosen, key: f.key.value.trim() }
+      var data = { service: id, key: f.key.value.trim(), use: online && !now }
       if (f.login) { data.user = f.login.value.trim(); data.password = f.pass.value }
-      act(f, 'key-save', data, service(chosen) + ' took the key. Saved.').then(function () {
-        if (f.querySelector('.error').textContent === '') { replacing[card] = false; if (state) draw() }
+      act(f, 'key-save', data, name + ' took the key. ' + (data.use ? 'Every device now plays from it.' : 'Saved.')).then(function () {
+        if (f.querySelector('.error').textContent === '') { replacing[id] = false; if (state) draw() }
       })
     } }, [
       top,
       el('div', { class: 'row ends' }, [
-        card === 'debrid' ? el('label', {}, ['Service', el('select', { name: 'service' }, DEBRID.map(function (d) {
-          var o = el('option', { value: d[0], text: d[1] })
-          if (d[0] === id) o.selected = true
-          return o
-        }))]) : null,
         field('API key', Object.assign({ name: 'key' }, secret)),
         id === 'opensubtitles' ? field('User name (optional)', { name: 'login', autocomplete: 'off', autocapitalize: 'none' }) : null,
         id === 'opensubtitles' ? field('Password (optional)', Object.assign({ name: 'pass' }, secret)) : null,
-        button('Check and save', null, 'main'),
-        replacing[card] ? button('Cancel', function () { replacing[card] = false; draw() }, 'line') : remove
+        button(online && !now ? 'Check and use' : 'Check and save', null, 'main'),
+        replacing[id] ? button('Cancel', function () { replacing[id] = false; draw() }, 'line') : remove
       ]),
       where ? el('small', { text: where }) : null,
       el('p', { class: 'error', role: 'alert' })

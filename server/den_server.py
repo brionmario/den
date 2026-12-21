@@ -32,7 +32,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
-from den_admin import Account, Admin, Devices, ServiceError, Services, words
+from den_admin import LOCAL, Account, Admin, Devices, ServiceError, Services, words
 
 VERSION = "1.1.0"
 SERVICE = "_den._tcp"
@@ -88,24 +88,19 @@ class Config:
         self.name = raw.get("name") or socket.gethostname().split(".")[0]
         self.port = int(raw.get("port") or DEFAULT_PORT)
         self.id = raw.get("id") or secrets.token_hex(8)
-        # None until it is set on the admin page.
-        self.folder_only = raw["folderOnly"] if isinstance(raw.get("folderOnly"), bool) else None
         self.awake = raw.get("awake", True) is True
         self.matches = {k: v for k, v in raw.get("matches", {}).items() if isinstance(v, dict) and "match" in v}
         self.devices = Devices(raw.get("devices", []), self.save, raw.get("token"))
         self.account = Account(raw.get("admin", {}), self.save)
-        self.services = Services(raw.get("keys", {}), self.save)
+        # "Show only my folder", from before there was a choice of source, is the same as playing from the folder.
+        self.services = Services(raw.get("keys", {}), self.save, source=raw.get("source") or (LOCAL if raw.get("folderOnly") is True else None))
         self.lock = threading.Lock()
-
-    def only_folder(self):
-        """Until it is set: only the folder, unless a debrid account can play the rest."""
-        return self.services.status()["debrid"] is None if self.folder_only is None else self.folder_only
 
     def save(self):
         with self.lock:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             data = {"folders": self.folders, "name": self.name, "port": self.port, "id": self.id,
-                    "folderOnly": self.folder_only, "awake": self.awake, "matches": dict(self.matches),
+                    "source": self.services.source, "awake": self.awake, "matches": dict(self.matches),
                     "devices": list(self.devices.rows), "admin": self.account.data(), "keys": dict(self.services.keys)}
             tmp = self.path.with_suffix(".tmp")
             # It holds the service keys: readable by this user only.
@@ -367,7 +362,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.json({"items": self.server.items()}, body=body)
         if path == "/api/settings":
             config = self.server.config
-            return self.json({"keys": config.services.status(), "folderOnly": config.only_folder()}, body=body)
+            return self.json({"keys": config.services.status(), "folderOnly": config.services.playing_from() == LOCAL}, body=body)
         m = re.fullmatch(r"/file/([0-9a-f]{24})(?:/[^/]*)?", unquote(path))
         found = m and self.server.library.path(m[1])
         if not found:

@@ -109,9 +109,10 @@ devices. Open the **Admin** address it shows, such as
 | --- | --- |
 | **Overview** | See what is shared, the pairing code, and what needs you. |
 | **Library** | Add or stop sharing folders, and choose the title of a video that wasn't matched. |
-| **API keys** | Add TMDB, a debrid account or OpenSubtitles, once. |
+| **Play from** | Switch every device between your folder, TorBox, Real-Debrid and AllDebrid. |
+| **API keys** | Add TMDB or OpenSubtitles, once. |
 | **Devices** | See what is paired, and remove a device. |
-| **Server** | The name, port and password, and *Show only my folder*. |
+| **Server** | The name, port and password. |
 
 Forgot the password? Stop the server and start it with `--reset-password`.
 
@@ -204,10 +205,15 @@ someone else on the network. Use it on a network you trust.
 
 ## Online sources
 
-Den can also play online titles, through your own Real-Debrid, AllDebrid
-or TorBox account, added on the [admin page](#the-admin-page). It is optional:
-without one, Den plays your folder. **Server › Show only my folder** there
-hides online titles on every device.
+Den can also play online titles, through your own TorBox, Real-Debrid or
+AllDebrid account. It is optional. On the [admin page](#the-admin-page), open
+**Play from**, add the account's key and choose it. Every device follows the
+next time it checks your computer.
+
+You can save a key for each account and switch between them. Choose **My
+folder** to play only your own videos and hide online titles; the keys stay
+saved. Videos in your folder play from your computer whichever you choose.
+Den in a browser always plays from your folder.
 
 ## Android apps
 

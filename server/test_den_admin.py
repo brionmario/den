@@ -103,7 +103,7 @@ class AdminTest(unittest.TestCase):
 
     def test_nothing_without_signing_in(self):
         self.assertEqual(self.state()[0], 401)
-        for name in ("key-save", "folder-add", "settings", "password", "device-remove", "match"):
+        for name in ("key-save", "folder-add", "settings", "source", "password", "device-remove", "match"):
             self.assertEqual(self.admin(name)[0], 401, name)
         # A paired device isn't an admin.
         self.assertEqual(self.admin("state", headers={"Authorization": "Bearer " + self.device, "Cookie": "den=" + self.device}, method="GET")[0], 401)
@@ -222,9 +222,10 @@ class AdminTest(unittest.TestCase):
         self.assertTrue(only())
         self.config.services.keys["torbox"] = {"key": KEY}
         self.assertFalse(only())
-        self.admin("settings", {"folderOnly": True})
+        self.admin("source", {"source": "local"})
         self.assertTrue(only())
-        self.admin("settings", {"name": "Den", "folderOnly": False})
+        self.admin("source", {"source": "torbox"})
+        self.admin("settings", {"name": "Den"})
         body = json.loads(self.ask("GET", "/api/settings", headers={"Authorization": "Bearer " + self.device})[1])
         self.assertFalse(body["folderOnly"])
         self.assertEqual(self.ask("GET", "/api/settings")[0].status, 401)
@@ -246,11 +247,40 @@ class AdminTest(unittest.TestCase):
         self.admin("key-remove", {"service": "tmdb"})
         self.assertNotIn(KEY, self.config.path.read_text())
 
-    def test_one_debrid_account_at_a_time(self):
+    def told(self):
+        body = json.loads(self.ask("GET", "/api/settings", headers={"Authorization": "Bearer " + self.device})[1])
+        return body["keys"]["debrid"], body["folderOnly"]
+
+    def test_switching_where_to_play_from(self):
         self.sign_in()
-        self.admin("key-save", {"service": "torbox", "key": KEY})
+        self.assertEqual((self.state()[1]["source"], self.told()), ("local", (None, True)))
+        self.assertEqual(self.admin("source", {"source": "torbox"})[0], 400)  # No key yet.
+        self.assertEqual(self.admin("source", {"source": "elsewhere"})[0], 400)
+        self.assertEqual(self.admin("source", {"source": ["torbox"]})[0], 400)
+        self.admin("key-save", {"service": "torbox", "key": KEY, "use": True})
+        self.assertEqual(self.told(), ("torbox", False))
+        # Another account's key is kept beside it and changes nothing until it is chosen.
         self.admin("key-save", {"service": "real_debrid", "key": KEY})
-        self.assertEqual(list(self.state()[1]["keys"]), ["real_debrid"])
+        self.assertEqual(self.told(), ("torbox", False))
+        self.assertEqual(self.via("real_debrid/user")[0].status, 409)
+        self.admin("source", {"source": "real_debrid"})
+        self.assertEqual(self.told(), ("real_debrid", False))
+        self.assertEqual((self.via("real_debrid/user")[0].status, self.via("torbox/user/me")[0].status), (200, 409))
+        # Back to the folder: the keys stay, and no app can use them.
+        self.admin("source", {"source": "local"})
+        self.assertEqual(self.told(), (None, True))
+        self.assertEqual(self.via("torbox/user/me")[0].status, 409)
+        self.assertEqual(sorted(self.state()[1]["keys"]), ["real_debrid", "torbox"])
+        self.assertEqual(fs.Config(self.config.path).services.playing_from(), "local")
+        # Removing the key in use goes back to the folder.
+        self.admin("source", {"source": "torbox"})
+        self.admin("key-remove", {"service": "torbox"})
+        self.assertEqual(self.told(), (None, True))
+
+    def test_older_settings_keep_their_meaning(self):
+        for saved, wanted in (({}, "torbox"), ({"folderOnly": True}, "local"), ({"folderOnly": False}, "torbox"), ({"source": "nowhere"}, "torbox")):
+            self.config.path.write_text(json.dumps({"keys": {"torbox": {"key": KEY}}, **saved}))
+            self.assertEqual(fs.Config(self.config.path).services.playing_from(), wanted, saved)
 
     def test_apps_ask_through_the_server(self):
         self.assertEqual(self.via("tmdb/movie/popular")[0].status, 409)

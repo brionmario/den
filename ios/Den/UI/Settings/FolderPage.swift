@@ -219,7 +219,7 @@ private struct FolderConnected: View {
                 } header: {
                     SectionTitle("Managing it")
                 } footer: {
-                    Text("Folders, keys, and whether only your folder is shown are set on your computer's admin page, for every device at once.")
+                    Text("Folders, keys and where to play from are set on your computer's admin page, for every device at once.")
                 }
                 Section {
                     Button("Disconnect", role: .destructive) { leaving = true }

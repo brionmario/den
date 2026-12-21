@@ -120,7 +120,7 @@ private fun FolderConnected(app: DenApp, address: FolderAddress, titles: List<Fo
     }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Label("Managing it")
-        Help("Folders, keys, devices and showing only your folder are on ${address.name}'s admin page: http://${address.host}:${address.port}/admin")
+        Help("Folders, keys, devices and where to play from are on ${address.name}'s admin page: http://${address.host}:${address.port}/admin")
     }
     if (leaving) {
         ConfirmDialog(

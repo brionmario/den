@@ -144,7 +144,7 @@ private fun FolderConnected(app: PhoneApp, address: FolderAddress, titles: List<
         Hint("Your catalog gets the names, to find posters. The videos stay on your home network.")
     }
     Section("Managing it") {
-        Hint("Folders, keys, devices and showing only your folder are on ${address.name}'s admin page: http://${address.host}:${address.port}/admin")
+        Hint("Folders, keys, devices and where to play from are on ${address.name}'s admin page: http://${address.host}:${address.port}/admin")
     }
     if (leaving) {
         AlertDialog(

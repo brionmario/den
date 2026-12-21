@@ -172,8 +172,8 @@ fun SourcesScreen(
     if (!app.playback.debridReady()) {
         LaunchedEffect(Unit) { runCatching { settingsFocus.requestFocus() } }
         Message(
-            "Add a debrid account to play this",
-            "It isn't in your folder. Den plays it through your own debrid account, added on your computer's admin page.",
+            "This isn't in your folder",
+            "Den is playing from your folder only. To play this, choose TorBox, Real-Debrid or AllDebrid under Play from on your computer's admin page.",
             action = "Open Settings",
             onAction = onSettings,
             focus = settingsFocus,
