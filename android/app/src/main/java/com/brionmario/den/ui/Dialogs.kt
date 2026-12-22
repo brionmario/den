@@ -55,6 +55,9 @@ fun ConfirmDialog(
     second: String?,
     onSecond: () -> Unit,
     onDismiss: () -> Unit,
+    wide: Boolean = false,
+    /** Between the words and the answers. */
+    content: @Composable () -> Unit = {},
 ) {
     val firstFocus = remember { FocusRequester() }
     // Only an OK pressed while the dialog is open counts. One still held from the
@@ -69,7 +72,7 @@ fun ConfirmDialog(
                     if (event.type == KeyEventType.KeyDown && event.nativeKeyEvent.repeatCount == 0) pressedHere = true
                     !pressedHere
                 }
-                .width(340.dp)
+                .width(if (wide) 480.dp else 340.dp)
                 .background(Palette.surface, RoundedCornerShape(20.dp))
                 .border(1.dp, Palette.hairline, RoundedCornerShape(20.dp))
                 .padding(24.dp),
@@ -84,6 +87,7 @@ fun ConfirmDialog(
             }
             Text(title, style = MaterialTheme.typography.titleLarge, color = Palette.text, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 4.dp))
             Text(body, style = MaterialTheme.typography.bodySmall, color = Palette.muted, textAlign = TextAlign.Center)
+            content()
             Spacer(Modifier.height(4.dp))
             DialogButton(first, onFirst, Modifier.focusRequester(firstFocus))
             if (second != null) DialogButton(second, onSecond)
@@ -94,7 +98,7 @@ fun ConfirmDialog(
 
 private val OK_KEYS = setOf(Key.DirectionCenter, Key.Enter, Key.NumPadEnter)
 
-/** A full-width pill: outlined at rest, filled with the focus lavender when focused. */
+/** A full-width pill: outlined at rest, filled with the focus white when focused. */
 @Composable
 private fun DialogButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     Button(

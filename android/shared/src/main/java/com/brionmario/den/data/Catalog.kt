@@ -24,6 +24,7 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -43,11 +44,13 @@ class Catalog(
     /** The viewer's own folder: its titles have pages too, and it can stand in for the catalog. */
     private val folder: FolderLibrary,
 ) {
-    /** Only the folder is shown: asked for on the computer, while one is connected. */
+    /** Only the folder plays: asked for on the computer, while one is connected. */
     val folderOnly: Boolean get() = settings.state.value.folderOnly && folder.connected
 
     private val cinemeta = Cinemeta()
     private val tmdb = Tmdb({ folder.via(FolderLibrary.TMDB) })
+    /** TMDB as an open private account may ask it. Inactive for everyone else. */
+    private val openTmdb = Tmdb({ folder.openTmdb() }, adult = true)
     /**
      * What is kept of titles, and the providers it was read from. Each cache holds the last
      * titles opened or rested on: a poster that keeps focus loads its whole title, episodes
@@ -61,7 +64,13 @@ class Catalog(
     }
 
     /** The computer was asked again: a key TMDB had refused may have been replaced there. */
-    fun retryTmdb() = tmdb.retry()
+    fun retryTmdb() {
+        tmdb.retry()
+        openTmdb.retry()
+    }
+
+    /** Who may be asked about a title: an adult one is only for an open account. */
+    private fun asked(ref: TitleRef): List<MetadataSource> = if (ref.adult == true) listOf(openTmdb) else ordered().ifEmpty { listOf(cinemeta) }
 
     @Volatile private var kept = Kept(emptyList())
 
@@ -97,8 +106,7 @@ class Catalog(
 
     /** The cached row, if it is still fresh. Lets a screen draw it on the first frame. */
     fun cachedRow(kind: Kind, genre: Genre? = null): List<TitleRef>? =
-        if (folderOnly) (if (genre == null) folder.titles(kind) else emptyList())
-        else rows[rowKey(kind, genre)]?.takeIf { now() - it.first < ROW_TTL_MS }?.second
+        rows[rowKey(kind, genre)]?.takeIf { now() - it.first < ROW_TTL_MS }?.second
 
     /** Popular titles, or popular titles of one genre. */
     suspend fun row(kind: Kind, genre: Genre? = null): List<TitleRef> {
@@ -118,7 +126,7 @@ class Catalog(
     private fun rowKey(kind: Kind, genre: Genre?) = "$primaryName|$kind|${genre?.name ?: "popular"}"
 
     /** The provider that gives [listing]: the primary if it can, else the first other active one. Null hides the row. */
-    fun listingSource(listing: Listing): String? = if (folderOnly) null else ordered().firstOrNull { it.offers(listing) }?.name
+    fun listingSource(listing: Listing): String? = ordered().firstOrNull { it.offers(listing) }?.name
 
     fun cachedListing(kind: Kind, listing: Listing): List<TitleRef>? =
         listingKey(kind, listing)?.let { key -> rows[key]?.takeIf { now() - it.first < ROW_TTL_MS }?.second }
@@ -145,7 +153,7 @@ class Catalog(
     fun kinds(category: Category): List<Kind> = listOf(Kind.Movie, Kind.Series).filter { browser(category, it) != null }
 
     /** The category tiles to show: those some active provider can list. */
-    fun categories(): List<Category> = if (folderOnly) emptyList() else Category.tiles.filter { kinds(it).isNotEmpty() }
+    fun categories(): List<Category> = Category.tiles.filter { kinds(it).isNotEmpty() }
 
     private fun browseKey(category: Category, kind: Kind, sort: Sort, page: Int) =
         browser(category, kind, sort)?.let { "${it.name}|${category.key}|$kind|${sort.name}|$page" }
@@ -202,7 +210,7 @@ class Catalog(
 
     /** People whose names match [query], for search suggestions; empty without TMDB. */
     suspend fun people(query: String): List<Category.Person> {
-        if (!tmdb.active || folderOnly) return emptyList()
+        if (!tmdb.active) return emptyList()
         val key = query.trim().lowercase()
         synchronized(peopleFound) { peopleFound[key] }?.let { return it }
         return tmdb.people(query).also { synchronized(peopleFound) { peopleFound[key] = it } }
@@ -214,7 +222,7 @@ class Catalog(
      */
     suspend fun genresOf(ref: TitleRef): List<Genre> {
         if (FolderLibrary.isUnmatched(ref)) return emptyList()
-        val names = knownDetail(ref)?.genres ?: ordered().ifEmpty { listOf(cinemeta) }.firstNotNullOfOrNull { s ->
+        val names = knownDetail(ref)?.genres ?: asked(ref).firstNotNullOfOrNull { s ->
             quietly { s.detail(ref, episodes = false) }?.genres?.takeIf { it.isNotEmpty() }
         }
         return names.orEmpty().mapNotNull(Genre::fromName).distinct()
@@ -287,6 +295,12 @@ class Catalog(
         return if (folderOnly) withFolder(query, result) else result
     }
 
+    /** What TMDB finds for an open private account, movies and shows in turn. Never kept. */
+    suspend fun searchOpen(query: String): List<TitleRef> = coroutineScope {
+        val (movies, shows) = listOf(Kind.Movie, Kind.Series).map { async { openTmdb.search(it, query) } }.awaitAll()
+        (0 until maxOf(movies.size, shows.size)).flatMap { listOfNotNull(movies.getOrNull(it), shows.getOrNull(it)) }
+    }
+
     /** A title's page as far as it has loaded: the full detail, else the first provider's answer. */
     fun knownDetail(ref: TitleRef): TitleDetail? =
         if (FolderLibrary.isUnmatched(ref)) folder.detail(ref) else (details[ref.id] ?: loads[ref.id]?.state?.value)?.let(::shaped)
@@ -351,7 +365,7 @@ class Catalog(
             details[ref.id]?.let { return@withLock it }
             // A season counts as loaded only once it has episodes: one that failed to load is
             // asked for again, not taken for an empty season.
-            var part = partial[ref.id] ?: mergeDetail(ordered().ifEmpty { listOf(cinemeta) }, ref, primaryName, seasons = setOf(season))
+            var part = partial[ref.id] ?: mergeDetail(asked(ref), ref, primaryName, seasons = setOf(season))
                 .let { d -> Partial(d, d.episodes.mapTo(HashSet()) { it.season }) }
             suspend fun add(s: Int) {
                 if (s in part.seasons) return
@@ -378,7 +392,7 @@ class Catalog(
     private val partialGates = BoundedCache<String, Mutex>(TITLES_KEPT)
 
     private suspend fun firstWithEpisodes(ref: TitleRef, seasons: Set<Int>): List<EpisodeInfo> {
-        for (p in ordered().ifEmpty { listOf(cinemeta) }) {
+        for (p in asked(ref)) {
             val list = quietly { p.episodes(ref, seasons) }.orEmpty()
             if (list.isNotEmpty()) return list
         }
@@ -406,7 +420,7 @@ class Catalog(
     private suspend fun merged(ref: TitleRef, first: (TitleDetail) -> Unit): TitleDetail {
         // Kept with the providers it was asked of, even if they change while it loads.
         val details = details
-        val merged = mergeDetail(ordered().ifEmpty { listOf(cinemeta) }, ref, primaryName, first = first)
+        val merged = mergeDetail(asked(ref), ref, primaryName, first = first)
         // A show whose episodes didn't load is not kept, so opening it again asks again.
         if (merged.ref.kind != Kind.Series || merged.episodes.isNotEmpty()) {
             details[ref.id] = merged
@@ -416,16 +430,16 @@ class Catalog(
     }
 
     /** Whether cast and More like this can be shown: they come from TMDB. */
-    val extrasActive: Boolean get() = tmdb.active && !folderOnly
+    val extrasActive: Boolean get() = tmdb.active
 
     /** Changes as the computer gets, loses or replaces its TMDB key; screens that ask what TMDB offers read it to update. */
     val tmdbState: StateFlow<KeyState> get() = tmdb.state
 
     /** The main cast, loaded the first time it is asked for and kept for recent titles. */
-    suspend fun cast(ref: TitleRef): List<CastMember> = if (FolderLibrary.isUnmatched(ref)) emptyList() else casts[ref.id] ?: tmdb.cast(ref).also { casts[ref.id] = it }
+    suspend fun cast(ref: TitleRef): List<CastMember> = if (FolderLibrary.isUnmatched(ref)) emptyList() else casts[ref.id] ?: (if (ref.adult == true) openTmdb else tmdb).cast(ref).also { casts[ref.id] = it }
 
     /** Titles like this one, loaded the first time they are asked for and kept for recent titles. */
-    suspend fun similar(ref: TitleRef): List<TitleRef> = if (FolderLibrary.isUnmatched(ref)) emptyList() else similars[ref.id] ?: tmdb.similar(ref).also { similars[ref.id] = it }
+    suspend fun similar(ref: TitleRef): List<TitleRef> = if (FolderLibrary.isUnmatched(ref)) emptyList() else similars[ref.id] ?: (if (ref.adult == true) openTmdb else tmdb).similar(ref).also { similars[ref.id] = it }
 
     companion object {
         const val ROW_TTL_MS = 30 * 60 * 1000L

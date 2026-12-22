@@ -232,6 +232,8 @@ private struct Numeral: Shape {
 struct TitleRows: View {
     let title: String
     let items: [TitleRef]
+    /// Told when one is opened, such as to keep the search that found it.
+    var opened: () -> Void = {}
     @Environment(AppModel.self) private var app
 
     var body: some View {
@@ -242,7 +244,7 @@ struct TitleRows: View {
                     ForEach(items, id: \.id) { item in
                         WithPerceptionTracking {
                             HStack(spacing: 14) {
-                                Button { app.openTitle(item) } label: {
+                                Button { opened(); app.openTitle(item) } label: {
                                     HStack(spacing: 14) {
                                         Palette.surfaceHigh
                                             .overlay {

@@ -39,7 +39,7 @@ public final class Playback: Sendable {
 
     /** Through the paired computer, which holds the account's key. */
     private func client(_ service: DebridService) throws -> DebridClient {
-        guard let via = folder.via(service.id) else { throw ProviderException.computer("\(service.label) has no key yet. Add one on your computer's admin page.") }
+        guard let via = folder.via(service.id) else { throw ProviderException.computer("\(service.label) isn't set up.") }
         let token: @Sendable () -> String? = { via.token }
         switch service {
         case .realDebrid: return RealDebrid(token: token, base: via.base)

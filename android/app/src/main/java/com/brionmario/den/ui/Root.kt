@@ -41,6 +41,8 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
@@ -99,7 +101,7 @@ fun DenRoot(
     val openResume: (TitleRef) -> Unit = { if (settled()) nav.navigate(Routes.resume(Handoff.title(it))) }
     val asks = rememberCoroutineScope()
     // What isn't in the folder, with nothing else to play it from, goes on the computer's request list.
-    val ask: (PlayTarget) -> Boolean = { target -> app.folder.asksInstead.also { if (it) asks.launch { app.folder.request(target.title) } } }
+    val ask: (PlayTarget) -> Boolean = { target -> app.folder.asksInstead.also { if (it) asks.launch { app.asks.ask(target.title) } } }
     val openSources: (PlayTarget) -> Unit = {
         if (settled()) {
             val play = folderRoute(app, it)
@@ -176,12 +178,7 @@ fun DenRoot(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Icon(painterResource(R.drawable.ic_den_mark), contentDescription = null, tint = Color.Unspecified, modifier = Modifier.height(22.dp))
-                        Text(
-                            "Den",
-                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
-                            color = Palette.text,
-                        )
+                        Icon(painterResource(R.drawable.ic_den_mark), contentDescription = "Den", tint = Color.Unspecified, modifier = Modifier.height(32.dp))
                     }
                     IconButton(
                         onClick = { if (settled()) nav.navigate(Routes.SEARCH) },
@@ -192,7 +189,7 @@ fun DenRoot(
                     }
                     TabRow(
                         selectedTabIndex = tab,
-                        // The focused tab takes the same lavender fill as every other focused control.
+                        // The focused tab takes the same white fill as every other focused control.
                         indicator = { positions, rowFocused ->
                             positions.getOrNull(tab)?.let {
                                 TabRowDefaults.PillIndicator(currentTabPosition = it, doesTabRowHaveFocus = rowFocused, activeColor = Palette.focus)
@@ -311,10 +308,7 @@ fun DenRoot(
                         }
                     }
                 },
-                onSettings = {
-                    pendingTab = TopTab.Settings.ordinal
-                    nav.popBackStack(Routes.HOME, inclusive = false)
-                },
+                onBack = { nav.popBackStack() },
             )
         }
         composable(Routes.PLAYER) { entry ->
@@ -386,22 +380,16 @@ fun DenRoot(
     }
 
     // A popup about a request, never over the video.
-    val notice by app.folder.notice.collectAsState()
-    val here by nav.currentBackStackEntryAsState()
-    notice?.takeIf { here?.destination?.route != Routes.PLAYER }?.let { said ->
-        val close = app.folder::closeNotice
-        val ready = said.ready
-        ConfirmDialog(
-            icon = if (ready != null) R.drawable.ic_check else R.drawable.ic_folder,
-            title = said.title,
-            body = said.message,
-            first = if (ready != null) "Open" else "OK",
-            onFirst = { close(); if (ready != null) nav.navigate(Routes.detail(Handoff.title(ready))) },
-            second = if (ready != null) "Not now" else null,
-            onSecond = close,
-            onDismiss = close,
-        )
-    }
+    val notice by app.asks.notice.collectAsState()
+    val here = nav.currentBackStackEntryAsState().value?.destination?.route
+    LaunchedEffect(here) { app.asks.playing = here == Routes.PLAYER }
+    notice?.takeIf { here != Routes.PLAYER }?.let { NoticeDialog(app, it) { title -> nav.navigate(Routes.detail(Handoff.title(title))) } }
+
+    // Follows what was asked for while Den is on screen. When one of these changes the computer is asked again at once.
+    val owner = LocalLifecycleOwner.current
+    val address = app.folder.state.collectAsState().value.address?.id
+    val waiting = app.requests.state.collectAsState().value.waiting.map { it.ref.id }
+    LaunchedEffect(owner, address, waiting, notice?.asked?.id, notice == null) { owner.repeatOnLifecycle(Lifecycle.State.STARTED) { app.asks.follow() } }
 
     // A resume link from a home screen: the Resume screen, then its sources, which start
     // the release played last on their own (or stay up to pick one) and resume where it was.

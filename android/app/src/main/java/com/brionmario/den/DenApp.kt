@@ -22,6 +22,8 @@ import com.brionmario.den.data.Releases
 import com.brionmario.den.data.Updater
 import com.brionmario.den.data.UpdaterHost
 import com.brionmario.den.providers.IntroDb
+import com.brionmario.den.data.Asks
+import com.brionmario.den.data.RequestList
 import com.brionmario.den.providers.OpenSubtitles
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -30,6 +32,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.concurrent.CountDownLatch
 import java.io.File
 
@@ -44,6 +47,9 @@ class DenApp : Application(), SingletonImageLoader.Factory, UpdaterHost {
     lateinit var recentSearches: RecentSearches
     lateinit var playback: Playback
     lateinit var openSubtitles: OpenSubtitles
+    /** What was asked for on this TV that isn't in the folder yet, and what became ready. */
+    lateinit var requests: RequestList
+    lateinit var asks: Asks
     override lateinit var updater: Updater
     val introDb = IntroDb()
 
@@ -71,6 +77,21 @@ class DenApp : Application(), SingletonImageLoader.Factory, UpdaterHost {
         }
         catalog = Catalog(settings, folder)
         recentSearches = RecentSearches(this)
+        requests = RequestList(filesDir)
+        folder.takeEarlierRequests().takeIf { it.isNotEmpty() }?.let { earlier ->
+            requests.belong(folder.state.value.address?.id)
+            earlier.forEach { requests.add(it, by = "") }
+        }
+        asks = Asks(
+            folder, { requests },
+            imdb = { catalog.detail(it).ref.imdbId },
+            look = {
+                withContext(Dispatchers.Default) { folder.refresh(now = true, quiet = true, match = catalog::match) }
+                asks.arrived()
+            },
+            refused = { refreshFolder(now = true) },
+            scope = appScope,
+        )
         updater = Updater(this, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE.toLong(), Releases.APK_NAME, device = "TV")
         playback = Playback(settings, folder)
         openSubtitles = OpenSubtitles(
@@ -98,7 +119,10 @@ class DenApp : Application(), SingletonImageLoader.Factory, UpdaterHost {
 
     /** Reads the folder again in the background; at most every half minute unless [now]. */
     fun refreshFolder(now: Boolean = false) {
-        appScope.launch { folder.refresh(now, catalog::match) }
+        appScope.launch {
+            folder.refresh(now, match = catalog::match)
+            asks.arrived()
+        }
     }
 
     suspend fun connectFolder(host: String, port: Int, code: String) {

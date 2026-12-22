@@ -110,7 +110,7 @@ fun SourcesScreen(
     app: DenApp,
     target: PlayTarget,
     onPlay: (PlayRequest) -> Unit,
-    onSettings: () -> Unit,
+    onBack: () -> Unit,
     autoPlay: Boolean = false,
     listOnly: Boolean = false,
     switched: Switched? = null,
@@ -173,9 +173,9 @@ fun SourcesScreen(
         LaunchedEffect(Unit) { runCatching { settingsFocus.requestFocus() } }
         Message(
             "This isn't in your folder",
-            "Den is playing from your folder only. To play this, choose TorBox, Real-Debrid or AllDebrid under Play from on your computer's admin page.",
-            action = "Open Settings",
-            onAction = onSettings,
+            "Den is playing from your folder only.",
+            action = "Back",
+            onAction = onBack,
             focus = settingsFocus,
         )
         return
@@ -618,7 +618,7 @@ private fun Preparing(app: DenApp, target: PlayTarget, status: String, note: Str
     }
 }
 
-/** A thin track with a violet segment sliding across it, for waits of unknown length. */
+/** A thin track with a light segment sliding across it, for waits of unknown length. */
 @Composable
 private fun LoadingBar() {
     val width = 220.dp
@@ -820,7 +820,7 @@ private fun SourceRow(app: DenApp, s: StreamCandidate, quality: String, inAccoun
         info.tracker,
     )
     var focused by remember { mutableStateOf(false) }
-    // On the lavender focus fill, badges and the accent need darker shades to stay readable.
+    // On the white focus fill, badges and the accent need darker shades to stay readable.
     val tagBg = if (focused) Palette.text else Palette.surfaceHigh
     val tagFg = if (focused) Palette.surfaceHigh else Color(0xFFC9CCD4)
     Surface(

@@ -95,7 +95,6 @@ private const val SITE = "https://github.com/brionmario/den"
 /** The settings pages, each one job. */
 private enum class Group(val label: String, val icon: Int) {
     Folder("My folder", R.drawable.ic_folder),
-    Keys("Accounts and keys", R.drawable.ic_key),
     Playback("Playback", R.drawable.ic_play),
     Subtitles("Subtitles and audio", R.drawable.ic_captions),
     Theme("Theme", R.drawable.ic_palette),
@@ -106,8 +105,7 @@ private enum class Group(val label: String, val icon: Int) {
 
 /**
  * Settings: a list of pages, as Android's own settings are; each opens on its own.
- * [startOn] opens one page at once by name, such as "keys" when a title had no account
- * to play with; Back then leaves Settings.
+ * [startOn] opens one page at once by name, such as "folder"; Back then leaves Settings.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -137,7 +135,6 @@ fun SettingsScreen(app: PhoneApp, onBack: () -> Unit, startOn: String? = null) {
                     Group.entries.forEach { g ->
                         val summary = when (g) {
                             Group.Folder -> folder.address?.name ?: "Play videos from your computer"
-                            Group.Keys -> if (folder.address == null) "Kept on your computer" else "Kept on ${folder.address?.name}"
                             Group.Playback -> prefs.playMode.label
                             Group.Subtitles -> prefs.subtitleLanguages.joinToString(", ") { languageName(it) ?: it }
                             Group.Theme -> profiles.current.theme.label
@@ -149,7 +146,6 @@ fun SettingsScreen(app: PhoneApp, onBack: () -> Unit, startOn: String? = null) {
                     }
                 }
                 Group.Folder -> FolderGroup(app)
-                Group.Keys -> KeysGroup(app)
                 Group.Playback -> PlaybackGroup(app)
                 Group.Subtitles -> SubtitlesGroup(app)
                 Group.Theme -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -241,7 +237,7 @@ private fun ChoiceRowCompact(label: String, detail: String?, selected: Boolean, 
 }
 
 @Composable
-internal fun SwitchRow(title: String, body: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+internal fun SwitchRow(title: String, body: String?, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable { onChange(!checked) }.padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -249,42 +245,9 @@ internal fun SwitchRow(title: String, body: String, checked: Boolean, onChange: 
     ) {
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.bodyLarge, color = Palette.text)
-            Text(body, style = MaterialTheme.typography.bodySmall, color = Palette.muted)
+            body?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Palette.muted) }
         }
         Switch(checked = checked, onCheckedChange = onChange)
-    }
-}
-
-/** Every key is on the computer, added on its admin page: this only says what is there. */
-@Composable
-private fun KeysGroup(app: PhoneApp) {
-    val folder by app.folder.state.collectAsState()
-    val status by app.folder.status.collectAsState()
-    val keys = folder.settings.keys
-    val address = folder.address
-    if (address == null) {
-        Intro("Keys are kept on the computer that shares your folder, so you add each one once. Connect to it in My folder first.")
-        return
-    }
-    Intro("Keys are kept on ${address.name} and never on this phone. To add or change one, open http://${address.host}:${address.port}/admin in a browser.")
-    Column(Modifier.fillMaxWidth().background(Palette.surface, RoundedCornerShape(12.dp)).padding(vertical = 8.dp)) {
-        KeyRow(folder.settings.service?.label ?: "Debrid account", "Plays what isn't in your folder", folder.settings.service != null)
-        KeyRow("TMDB", "Cast, Trending, Top rated and better matches", keys.tmdb)
-        KeyRow("OpenSubtitles", "Subtitles for videos that have none beside them", keys.opensubtitles)
-    }
-    (status as? FolderStatus.Failed)?.let { Text(it.message, style = MaterialTheme.typography.bodyMedium, color = Palette.error) }
-    OutlinedButton(onClick = { app.refreshFolder(now = true) }, enabled = status != FolderStatus.Loading) { Text(if (status == FolderStatus.Loading) "Checking…" else "Check again") }
-    Hint("This product uses the TMDB API but is not endorsed or certified by TMDB.")
-}
-
-@Composable
-private fun KeyRow(name: String, what: String, set: Boolean) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Column(Modifier.weight(1f)) {
-            Text(name, style = MaterialTheme.typography.bodyLarge, color = Palette.text)
-            Text(what, style = MaterialTheme.typography.bodySmall, color = Palette.muted)
-        }
-        Text(if (set) "Added" else "Not added", style = MaterialTheme.typography.bodyMedium, color = if (set) Palette.ok else Palette.muted)
     }
 }
 

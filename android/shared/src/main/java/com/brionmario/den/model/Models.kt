@@ -122,6 +122,8 @@ data class TitleRef(
     val released: String? = null,
     /** The score the list gave (IMDb from Cinemeta, TMDB's own from TMDB). Not saved. */
     @Transient val score: Score? = null,
+    /** TMDB marks it as adult; only a private account that may have it, while it is open, sees it. Null when it isn't. */
+    val adult: Boolean? = null,
 ) {
     val imdbId: String? get() = id.takeIf { IMDB.matches(it) }
 

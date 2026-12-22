@@ -16,7 +16,7 @@ class ProfilesTest {
     @Test
     fun startsWithOneProfileWhoseFilesAreWhereTheyAlwaysWere() {
         val store = ProfileStore(tmp.root)
-        assertEquals(listOf("Me"), store.state.value.profiles.map { it.name })
+        assertEquals(listOf("Guest"), store.state.value.profiles.map { it.name })
         assertEquals(tmp.root, store.folder(ProfileStore.FIRST_ID))
     }
 
@@ -25,13 +25,19 @@ class ProfilesTest {
         val store = ProfileStore(tmp.root)
         val draft = store.draft()
         assertNotEquals(store.state.value.current.avatar, draft.avatar)
-        assertNotEquals(store.state.value.current.theme, draft.theme)
-        store.save(draft.with(name = "  Sam  "))
+        assertEquals(AppTheme.Ink, draft.theme)
+        store.save(draft.with(name = "  Sam  ", theme = AppTheme.Velvet))
         store.select(draft.id)
         val again = ProfileStore(tmp.root).state.value
         assertEquals("Sam", again.current.name)
-        assertEquals(draft.theme, again.current.theme)
+        assertEquals(AppTheme.Velvet, again.current.theme)
         assertNotEquals(tmp.root, store.folder(draft.id))
+    }
+
+    @Test
+    fun aNewProfileChoosesBetweenFiveAccentsStartingWithInk() {
+        assertEquals(5, AppTheme.accents.distinct().size)
+        assertEquals(AppTheme.Ink, AppTheme.accents.first())
     }
 
     @Test
@@ -67,7 +73,32 @@ class ProfilesTest {
         assertEquals(Avatar.Bear, p.avatar)
         assertEquals(AppTheme.Ink, p.theme)
         file.writeText("not json")
-        assertEquals("Me", ProfileStore(tmp.root).state.value.current.name)
+        assertEquals("Guest", ProfileStore(tmp.root).state.value.current.name)
+    }
+
+    @Test
+    fun theFirstOneIsTheGuestAlsoWhereItHadTheOldName() {
+        File(tmp.root, "profiles.json").writeText("""{"profiles":[{"id":"main","name":"Me","avatar":"Owl"}],"currentId":"main"}""")
+        assertEquals("Guest" to Avatar.Owl, ProfileStore(tmp.root).state.value.current.let { it.name to it.avatar })
+    }
+
+    @Test
+    fun theComputersListTakesOverAndWhatWasntSentStays() {
+        val store = ProfileStore(tmp.root)
+        val sam = store.draft().with(name = "Sam").also(store::save)
+        store.select(sam.id)
+        assertTrue(store.state.value.unsent.isEmpty())
+        store.become(mapOf("main" to "main", sam.id to "s1"), "pc")
+        assertEquals(listOf("main", "s1") to "s1", store.state.value.run { profiles.map { it.id } to currentId })
+        val guest = Profile("main", "Guest", Avatar.Bear, AppTheme.Ink)
+        val s1 = Profile("s1", "Sam", Avatar.Fox, AppTheme.Ink)
+        assertTrue(store.adopt(Everyone(listOf(guest, s1), emptyMap())).isEmpty())
+        store.save(s1.with(name = "Samu"))
+        store.adopt(Everyone(listOf(guest, s1), emptyMap()))
+        assertEquals("Samu", ProfileStore(tmp.root).state.value.current.name)
+        store.sent(store.state.value.unsent.single())
+        assertEquals(listOf("s1"), store.adopt(Everyone(listOf(guest), emptyMap())))
+        assertEquals("main", store.state.value.currentId)
     }
 
     @Test

@@ -12,16 +12,18 @@ accepts.
 | `android/shared` | What the TV and phone apps share: everything below except screens. Unit tested. |
 | `android/app/.../ui` | The TV app: Compose for TV screens. `Theme.kt` holds `Palette` and `Spacing`. |
 | `android/phone/.../ui` | The phone app: Material 3 touch screens, with its own `Palette` and `Spacing` in `Theme.kt`. `Palette` follows the profile's theme. |
-| `android/shared/.../data/Profiles.kt`, `AppTheme.kt` | Who is watching, and the themes. The phone app uses them, with the same names and colours as iOS; `PhoneApp.use` swaps the library. The TV app has neither yet. |
+| `android/shared/.../data/Profiles.kt`, `Kept.kt`, `AppTheme.kt` | Who is watching, what each keeps on every device, and the themes. The phone app uses them, with the same names, animals and colours as iOS and the web version; `PhoneApp.use` swaps the `KeptStore`. The TV app has neither yet. |
 | `android/shared/.../providers` | One class per service (catalogs, stream addons, debrid, IntroDB). |
 | `android/shared/.../data` | Catalog, playback resolver, library, settings, the pass to the computer, `Http`. |
 | `android/shared/.../model` | Plain rules in Kotlin, such as `SkipRule`. Unit tested. |
 | `android/shared/.../core` | Rules adapted from Den: file choice, ranking, episode order, track labels. No network. |
 | `ios/DenKit/.../AppTheme.swift` | The iPad and iPhone app's colour themes. Screens read them through `Palette` in `ios/Den/UI/Theme.swift`, never as fixed colours. |
-| `ios/DenKit/.../Profiles.swift` | Who is watching. Each profile has its own `Library`, `RecentSearches` and theme; `AppModel.use` swaps them. The folder and the other settings are shared by all. |
+| `ios/DenKit/.../Profiles.swift`, `Kept.swift` | Who is watching, and what each keeps on every device. Each profile has its own `KeptStore` (`Library`, `RecentSearches`, `RequestList`, `Account`) and theme; `AppModel.use` swaps them. The folder and the other settings are shared by all. `ios/Den/UI/Animals.swift` draws the animals. |
 | `ios/Den/UI/Glass.swift` | `glass(_:)`: Liquid Glass on iOS 26, material before it. Use it for controls that float over pictures, not for rows of content. |
-| `server/` | The folder server: shares folders of videos with the apps. Standard library only. `den_server.py` has the library, pairing and files; `den_admin.py` the admin account, devices, service keys and `/admin/api`. |
-| `server/web/` | Den in a browser, served at `/`. Plain files with no build step, written for iPadOS 15's Safari: no newer syntax. `names.js` has the rules of `FolderName.swift` and `FolderName.kt`; change the three together. |
+| `server/` | The folder server: shares folders of videos with the apps. Standard library only. `den_server.py` has the library, pairing and files; `den_admin.py` the admin account, devices, profiles, service keys and `/admin/api`; `den_kept.py` what each profile keeps, a file each in `profiles/` beside the settings; `den_provider.py` runs a provider from `store/providers/`, which gets titles from elsewhere; `den_log.py` keeps the last 500 things that happened, in memory, for the Logs page, and takes keys and web addresses out of what scripts print; `den_worker.py` runs a script for each request: `den_find.py`, which looks for the title on this computer, or the owner's own. |
+| `web/` | Den in a browser, and its admin pages under `app/admin/`: Next.js, exported as plain files to `web/out/`, which the folder server serves at `/`. It has to run on iPadOS 15's Safari. `npm run dev` there sends its calls to a folder server on this computer (`DEN_SERVER` for another). |
+| `web/lib/profiles.tsx`, `kept.ts`, `themes.ts` | Who is watching in a browser, and what each keeps on every device. `Shell.tsx` shows `Who` until someone is chosen, for as long as the tab is open, and `DenProvider` starts afresh for each profile. The Guest's `localStorage` keys are the plain names; each other one's start with `profile:<id>:` (`keyFor`). The animals, their colours, the themes and the five accents a new profile chooses from (`ACCENTS`) are those of the apps: change them together. An avatar never takes the theme's colours. `server/web/` has no profiles. |
+| `server/web/` | The earlier browser and admin pages, served until `web/` is built. Plain files, no newer syntax. `names.js` and `web/lib/names.ts` have the rules of `FolderName.swift` and `FolderName.kt`; change the four together. |
 | `android/shared/.../data/Folder*.kt` | The folder on Android: finding the server, pairing, the library and what plays. Both apps use it. |
 | `site/` | The website (GitHub Pages): home, features, guide, roadmap. |
 | `scripts/` | `tv-install.sh`, `ipad-install.sh`, `release.sh`, `make-gif.swift`. |
@@ -93,8 +95,66 @@ has no focus handling to keep.
 - `GET /api/settings` tells the apps which services have a key, never the key,
   and whether only the folder is shown. The apps take both over as they are.
 - `POST /api/requests` puts a title that isn't in the folder on a list that only the
-  admin page shows. It holds the title, which devices asked and when. Search asks the
-  viewer's catalog for the words typed, in folder mode too.
+  admin page shows. It holds the title, which devices asked (by ID, and the profile if one is sent) and when. `den_worker.py`
+  runs `den_find.py` for each, or the owner's script with `--on-request`: values go in
+  `DEN_` environment variables, never in a command line. The admin page can't set or
+  see the script's path, since anyone with that password could then run a program here.
+  `GET /api/requests` gives a paired device the queue to poll: each title's state, progress
+  and whether this device, or the profile in `?profile=` on any device, asked for it, with the ID only then, and never who else did or what the script printed.
+  A title that isn't on the computer goes to the movie store chosen on the admin's Library page: a provider, one of the
+  folders in `server/store/providers/`: `default`, or one of the owner's in `custom/`, with its code in `provider.py`, its picture in `image.png` and the packages it needs in `requirements.txt`, which `den_provider.py --install` puts in its own `packages/`. `den_provider.py` runs it in a process of its own with the title, category, page, year and
+  ID, never who asked, and saves what it gets in the shared folder. It also gets the format and
+  sizes from Downloads on the Library page (`want` in the settings, in GB; `ask` has bytes), and only the maximum is
+  enforced, in `save()`. A list from `run()` means it can't decide: `den_worker.py` marks the request `choose`,
+  `GET /api/requests` gives `choices` (a key, name and size, never the provider's own ID) to those who asked, and
+  `POST /api/requests/choose` with `{id, key}` runs it again with `ask["choice"]`. The admin's Requests page can answer for
+  anyone (`request-choose`). The answer is kept until the title is here, the store is changed or the request is removed.
+  Removing a request ends its run: `Requests.remove` calls `Worker.drop`, which stops the process, and nothing more is started or announced for it.
+  A choice that isn't the title asked for (`another()` in `den_provider.py`; `other` in the answer) is saved under its own name, and its files
+  settle whether it is a movie or a show (`really()`). The request then has `became`, the path of its first file, so the apps can say
+  that one is ready. Its folder can have no IMDb ID, so `Accounts.passes` records who has it before anything is saved: otherwise a private account's would be on everyone's list. `atOnce` in
+  the settings (1 to 10, 2 at first) is how many requests run at a time, each in its own thread, process and work folder.
+  What it prints goes to Logs through `den_log.Output`,
+  and the comment in `default/provider.py` has the rules for that: change them together. The admin page picks one by name and can't add one,
+  for the same reason as the script. Git ignores all of them but `default`, since they can hold a key. `den_find.py` never goes online, and has
+  the name rules of `names.js`; change them together.
+  `/api/requests/ready` clears only the asker's own part. Every app polls while it is open. The bell (`web/components/Bell.tsx`, `RequestScreens.swift`, the phone's `ui/Requests.kt`) shows
+  that queue for what this profile asked for, and what became ready, which is kept with the profile. `RequestList` in Swift and Kotlin has
+  the rules and words of the web version: change the three together. The TV has the popup and an *Asked for* row, but no bell. Search asks the
+  viewer's catalog for the words typed, and Home, Movies and Shows load its rows, in
+  folder mode too.
+- The computer has the only list of profiles, and an account is one of them, by its ID. `main` is the Guest: always there, for
+  anyone, never removed. `GET /api/profiles` gives them all, with their switches (`history`, `share`, `searches`) and whether each is `private`;
+  `POST /api/profile` adds or changes one, and `/api/profile/remove` takes it away with what it kept. Only the owner can remove a private one (`account-remove`).
+  A private one is on every device's list like any other.
+  A device that had profiles of its own joins once: `POST /api/profiles` sends them and gets `ids`, which of the computer's each one is
+  (the first one, *Me* or *Guest*, is the Guest unless it was private; others go by name; a private one never joins one that isn't), `/api/profiles/moved` says the device uses those from now on,
+  and it then sends what each kept. An app that wasn't updated goes on with the first call and its own IDs. The first start with older settings merges the accounts
+  the same way (`_gather`) and leaves them as they were in `config.before-shared-profiles.json`.
+- What a profile keeps is records, `{key, at, value}`, in `den_kept.py`: `list:`, `place:`, `seen:`, `hidden:`, `asked:` and `news:` with a title's or an episode's ID, and
+  `searches`. The one with the newest `at` wins; `value: null` takes it away. `POST /api/sync` sends the ones changed here and gets those changed elsewhere since `cursor`, which
+  only the server reads. It gives a locked private account's device its watchlist only, without titles from TMDB, but takes everything.
+  `kept.ts`, `Kept.swift` and `Kept.kt` turn what each app stores into the same records and back, and remember a mark of what was sent; their tests have the same cases: change the three together.
+  A title the catalog doesn't know has an ID made from its name, written the same by all three (`folder|movie|…`).
+  Places are never taken away, and the oldest that leave a full history leave it on that device only. The apps share every 30 seconds, about 2 seconds after a change (14 while a video plays) and when they leave the screen; a browser every 15, and 1.5 after one.
+  Without a computer the apps keep their own profiles, starting with the Guest.
+  `adult` is set on the admin page. TMDB's lists and searches go out with `include_adult=true` only when `X-Den-Open` came from a
+  private account with `adult` on, else `false`, whatever the app sent (`adult_query`). `GET /api/settings` says
+  `adult` to such an open account only, never to a locked one, and only with a TMDB key. The web version then asks TMDB too
+  (`tmdb.ts`, `tmdb` in `den.tsx`); otherwise it uses Cinemeta alone. The iPhone, iPad and phone apps add *More from TMDB* to Search. A title from there has `tmdb`, and shows only while the account
+  is open. Without an IMDb ID it can't be asked for, since `Accounts` hides what is fetched by that ID.
+  `Accounts` in `den_admin.py` keeps them, and who asked for each title. `/api/library?profile=` leaves out titles
+  that only private accounts, or ones that don't share, asked for; without a profile, as the TV app calls it, all of those.
+  `Accounts.shared` holds the ones of a private account that the owner lets everyone see. Someone whose profile was
+  removed no longer counts as having asked, unless nobody else did.
+  A device says which profile it is, so only a private account's password protects anything: it has its own hash and
+  limit on wrong tries. `/api/private/open` gives a token for 12 hours, sent in the `X-Den-Open` header, and without it the
+  server leaves out that account's own titles too. The server gives last watched, searches and requests only with that token. Those already on the device are
+  hidden by it until then (`showing` in `den.tsx`, `Account` in Swift and Kotlin), so someone who can read its storage can find them.
+  The apps keep the token in memory only, so closing the app locks the account.
+  An app shows only *More options* at the end of a private profile (`More.tsx`, `MoreOptions` in the apps): never say there what it is for, or let
+  an answer to anyone else say that a private account has or waits for a title. What only a private account has stays hidden when it is
+  removed. The TV app has no profiles, so none of this.
 - The admin page is closed until `admin`/`admin` is replaced: keys, folders and
   devices answer 401 before that. Five wrong passwords close sign-in for a minute.
 - Each paired device has its own pass, kept by the server as a hash, so one can

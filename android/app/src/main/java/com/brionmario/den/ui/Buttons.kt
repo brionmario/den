@@ -21,7 +21,7 @@ import androidx.tv.material3.SelectableChipScale
  * button eats the whole gap.
  */
 
-/** How much a focused button or chip grows. The lavender fill shows focus; this only adds a little lift. */
+/** How much a focused button or chip grows. The white fill shows focus; this only adds a little lift. */
 const val FOCUS_GROWTH = 1.04f
 
 @Composable

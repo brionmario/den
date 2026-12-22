@@ -22,14 +22,17 @@ public final class Catalog: Sendable {
     private let settings: Settings
     private let cinemeta: Cinemeta
     private let tmdb: Tmdb
+    /** TMDB as an open private account may ask it. Inactive for everyone else. */
+    private let openTmdb: Tmdb
     // Each title's page, kept for the last titles opened or rested on, so a long
     // session of browsing doesn't keep every title it passed over.
     private let details = BoundedCache<String, TitleDetail>(max: Catalog.TITLES_KEPT)
 
-    public init(settings: Settings, cinemeta: Cinemeta = Cinemeta(), tmdb via: @escaping @Sendable () -> Via?) {
+    public init(settings: Settings, cinemeta: Cinemeta = Cinemeta(), tmdb via: @escaping @Sendable () -> Via?, open: @escaping @Sendable () -> Via? = { nil }) {
         self.settings = settings
         self.cinemeta = cinemeta
         tmdb = Tmdb(via: via)
+        openTmdb = Tmdb(adult: true, via: open)
     }
 
     private func source(_ p: MetadataProvider) -> MetadataSource {
@@ -213,7 +216,7 @@ public final class Catalog: Sendable {
     public func genresOf(_ ref: TitleRef) async throws -> [Genre] {
         var names = knownDetail(ref)?.genres
         if names == nil {
-            for s in orderedOrCinemeta() {
+            for s in asked(ref) {
                 if let g = try await quiet({ try await s.detail(ref, episodes: false) })??.genres, !g.isEmpty {
                     names = g
                     break
@@ -249,6 +252,17 @@ public final class Catalog: Sendable {
         searches[searchKey(query)] = Stamped(at: uptimeMs(), value: result)
         return result
     }
+
+    /** What TMDB finds for an open private account, movies and shows in turn. Never kept. */
+    public func searchOpen(_ query: String) async throws -> [TitleRef] {
+        async let movies = openTmdb.search(kind: .movie, query: query)
+        async let series = openTmdb.search(kind: .series, query: query)
+        let (m, s) = try await (movies, series)
+        return (0..<max(m.count, s.count)).flatMap { i in [m, s].compactMap { $0.indices.contains(i) ? $0[i] : nil } }
+    }
+
+    /** Who may be asked about a title: an adult one is only for an open account. */
+    private func asked(_ ref: TitleRef) -> [MetadataSource] { ref.adult == true ? [openTmdb] : orderedOrCinemeta() }
 
     /**
      * The title a file in the viewer's folder is, or nil when that isn't certain. A provider
@@ -366,7 +380,7 @@ public final class Catalog: Sendable {
             } else {
                 // A season counts as loaded only once it has episodes: one that failed to load is
                 // asked for again, not taken for an empty season.
-                let d = try await mergeDetail(orderedOrCinemeta(), ref, primaryName: primaryName, seasons: [season])
+                let d = try await mergeDetail(asked(ref), ref, primaryName: primaryName, seasons: [season])
                 part = Partial(d, Set(d.episodes.map(\.season)))
             }
             func add(_ s: Int) async throws {
@@ -396,7 +410,7 @@ public final class Catalog: Sendable {
     }
 
     private func firstWithEpisodes(_ ref: TitleRef, _ seasons: Set<Int>) async throws -> [EpisodeInfo] {
-        for p in orderedOrCinemeta() {
+        for p in asked(ref) {
             let list = try await quiet { try await p.episodes(ref, seasons: seasons) } ?? []
             if !list.isEmpty { return list }
         }
@@ -447,7 +461,7 @@ public final class Catalog: Sendable {
     }
 
     private func merged(_ ref: TitleRef, _ first: @Sendable (TitleDetail) -> Void) async throws -> TitleDetail {
-        let merged = try await mergeDetail(orderedOrCinemeta(), ref, primaryName: primaryName, first: first)
+        let merged = try await mergeDetail(asked(ref), ref, primaryName: primaryName, first: first)
         // A show whose episodes didn't load is not kept, so opening it again asks again.
         if merged.ref.kind != .series || !merged.episodes.isEmpty {
             details[ref.id] = merged
@@ -457,7 +471,10 @@ public final class Catalog: Sendable {
     }
 
     /** The computer was asked again: its TMDB key may be new, or replaced. */
-    public func retryTmdb() { tmdb.retry() }
+    public func retryTmdb() {
+        tmdb.retry()
+        openTmdb.retry()
+    }
 
     /** Whether cast and More like this can be shown: they come from TMDB. */
     public var extrasActive: Bool { tmdb.active }
@@ -468,7 +485,7 @@ public final class Catalog: Sendable {
     /** The main cast, loaded the first time it is asked for and kept for recent titles. */
     public func cast(_ ref: TitleRef) async throws -> [CastMember] {
         if let known = casts[ref.id] { return known }
-        let list = try await tmdb.cast(ref)
+        let list = try await (ref.adult == true ? openTmdb : tmdb).cast(ref)
         casts[ref.id] = list
         return list
     }
@@ -476,7 +493,7 @@ public final class Catalog: Sendable {
     /** Titles like this one, loaded the first time they are asked for and kept for recent titles. */
     public func similar(_ ref: TitleRef) async throws -> [TitleRef] {
         if let known = similars[ref.id] { return known }
-        let list = try await tmdb.similar(ref)
+        let list = try await (ref.adult == true ? openTmdb : tmdb).similar(ref)
         similars[ref.id] = list
         return list
     }

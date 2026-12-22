@@ -10,7 +10,7 @@ private let INTRODB_NOTE =
 
 /// The pages one tap into Settings.
 enum SettingsPage: Hashable {
-    case theme, folder, keys, subtitles, catalog, about
+    case theme, folder, subtitles, catalog, about
 }
 
 /// Settings as a sheet over every tab, with its own stack of pages.
@@ -27,7 +27,6 @@ struct SettingsSheet: View {
                     switch page {
                     case .theme: ThemePage()
                     case .folder: FolderPage()
-                    case .keys: KeysPage()
                     case .subtitles: SubtitlesPage()
                     case .catalog: CatalogPage()
                     case .about: AboutPage()
@@ -69,9 +68,6 @@ private struct SettingsHome: View {
                         } label: {
                             IconLabel("folder") { TwoLines("My folder", app.folder.state.address?.name ?? "Play videos from your own computer") }
                         }
-                    }
-                    PathLink(value: SettingsPage.keys) {
-                        IconLabel("key") { TwoLines("Accounts and keys", "Kept on \(app.folder.state.address?.name ?? "your computer")") }
                     }
                 } header: {
                     SectionTitle("Your videos")
@@ -282,54 +278,6 @@ private struct ChoicePage<Option: Hashable>: View {
             }
             .settingsPage(title)
         }
-    }
-}
-
-/// Every key is on the computer, added on its admin page: this only says what is there.
-private struct KeysPage: View {
-    @Environment(AppModel.self) private var app
-
-    var body: some View {
-        WithPerceptionTracking {
-            let keys = app.folder.state.settings.keys
-            SettingsForm {
-                if let at = app.folder.state.address {
-                    Section {
-                        row(app.folder.state.settings.service?.label ?? "Debrid account", "Plays what isn't in your folder", app.folder.debrid != nil)
-                        row("TMDB", "Cast, Trending, Top rated and better matches", keys.tmdb)
-                        row("OpenSubtitles", "Subtitles for videos that have none beside them", keys.opensubtitles)
-                    } header: {
-                        SectionTitle("On \(at.name)")
-                    } footer: {
-                        Text("Keys are kept on \(at.name) and never on this device. This product uses the TMDB API but is not endorsed or certified by TMDB.")
-                    }
-                    Section {
-                        if let admin = at.admin { Link(destination: admin) { Text("Open the admin page") } }
-                        Button(app.folderStatus == .loading ? "Checking…" : "Check again") { Task { await app.refreshFolder(now: true) } }
-                            .disabled(app.folderStatus == .loading)
-                    } footer: {
-                        if case .failed(let message) = app.folderStatus { Text(message).foregroundStyle(Palette.error) }
-                        else { Text("Add or change a key on the admin page, from this device or the computer.") }
-                    }
-                } else {
-                    Section {
-                        PathLink(value: SettingsPage.folder) { Text("Connect to your computer") }
-                    } footer: {
-                        Text("Keys are kept on the computer that shares your folder, so you add each one once.")
-                    }
-                }
-            }
-            .settingsPage("Accounts and keys")
-        }
-    }
-
-    private func row(_ name: String, _ what: String, _ set: Bool) -> some View {
-        HStack(spacing: 12) {
-            TwoLines(name, what)
-            Spacer(minLength: 8)
-            Text(set ? "Added" : "Not added").foregroundStyle(set ? Palette.ok : Palette.muted).fixedSize()
-        }
-        .accessibilityElement(children: .combine)
     }
 }
 

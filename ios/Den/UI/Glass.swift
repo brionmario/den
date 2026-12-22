@@ -28,24 +28,3 @@ struct GlassChip: ViewModifier {
         }
     }
 }
-
-/// A profile's animal on a tile in that profile's own colours.
-struct AvatarTile: View {
-    let profile: Profile
-    let size: CGFloat
-
-    var body: some View {
-        WithPerceptionTracking {
-            let c = profile.theme.colors
-            Image(systemName: profile.avatar.symbol)
-                .font(.system(size: size * 0.46, weight: .semibold))
-                .foregroundStyle(Color(hex: c.accent))
-                .frame(width: size, height: size)
-                .background(
-                    LinearGradient(colors: [Color(hex: c.mid), Color(hex: c.wall)], startPoint: .topLeading, endPoint: .bottomTrailing),
-                    in: RoundedRectangle(cornerRadius: size * 0.26)
-                )
-                .accessibilityHidden(true)
-        }
-    }
-}

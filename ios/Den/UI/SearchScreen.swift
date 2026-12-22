@@ -18,6 +18,8 @@ struct SearchScreen: View {
     @State private var busy = false
     @State private var filter: Kind?
     @State private var suggested: [TitleRef] = []
+    /// TMDB found something for an open private account.
+    @State private var more = false
 
     private var text: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var searching: Bool { text.count >= 2 }
@@ -46,20 +48,7 @@ struct SearchScreen: View {
                             }
                             .padding(.horizontal, Spacing.page)
                         }
-                        VStack(alignment: .leading, spacing: 10) {
-                            ShelfTitle("Browse by category")
-                            ScrollView(.horizontal, showsIndicators: false) {
-                                HStack(spacing: 8) {
-                                    ForEach(categories, id: \.key) { c in
-                                        WithPerceptionTracking {
-                                            Button { app.open(.category(c, nil)) } label: { Text(c.label).modifier(GlassChip()) }.buttonStyle(.plain)
-                                        }
-                                    }
-                                }
-                                .padding(.horizontal, Spacing.page)
-                            }
-                            .compatScrollClipDisabled()
-                        }
+                        CategoryRow(categories: categories)
                         if !suggested.isEmpty { TitleRows(title: "Popular right now", items: suggested) }
                     } else {
                         if !list.isEmpty {
@@ -68,10 +57,13 @@ struct SearchScreen: View {
                         }
                         ChipPicker(options: [Kind?.none, .movie, .series], selection: $filter) { $0.map(kindLabel) ?? "All" }
                             .padding(.horizontal, Spacing.page)
+                        MoreFromTmdb(text: text, known: merged ?? [], found: $more) { keep() }
                         let shown = merged?.filter { filter == nil || $0.kind == filter }
                         if let shown {
                             if shown.isEmpty && (merged ?? []).isEmpty {
+                                if !more {
                                 Message("No titles match \"\(text)\"", body: "Check the spelling, or try a category or a person.")
+                                }
                             } else if shown.isEmpty {
                                 Message("No \(filter == .movie ? "movies" : "shows") match \"\(text)\"", body: "Try All.")
                             } else {
@@ -169,6 +161,81 @@ struct SearchScreen: View {
     private func resultCaption(_ t: TitleRef) -> String {
         let kind: String? = t.kind == .series ? "Show" : (t.score == nil ? "Movie" : nil)
         return [t.year.map { String($0.prefix(4)) }, kind, t.score?.label].compactMap { $0 }.joined(separator: " · ")
+    }
+}
+
+/// Every category, in a row that scrolls.
+struct CategoryRow: View {
+    let categories: [Category]
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        WithPerceptionTracking {
+            VStack(alignment: .leading, spacing: 10) {
+                ShelfTitle("Browse by category")
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(categories, id: \.key) { c in
+                            WithPerceptionTracking {
+                                Button { app.open(.category(c, nil)) } label: { Text(c.label).modifier(GlassChip()) }.buttonStyle(.plain)
+                            }
+                        }
+                    }
+                    .padding(.horizontal, Spacing.page)
+                }
+                .compatScrollClipDisabled()
+            }
+        }
+    }
+}
+
+/// What TMDB finds beyond the results and the folder, for a private account that may have it, while it is open.
+struct MoreFromTmdb: View {
+    let text: String
+    let known: [TitleRef]
+    @Binding var found: Bool
+    let opened: () -> Void
+    @Environment(AppModel.self) private var app
+    @State private var items: [TitleRef] = []
+    @State private var failed = false
+    @State private var tries = 0
+
+    var body: some View {
+        WithPerceptionTracking {
+            let adult = app.account.state.adult
+            let ids = Set(known.map(\.id))
+            let extra = adult ? items.filter { !ids.contains($0.id) && !app.folder.has($0) } : []
+            VStack(alignment: .leading, spacing: 10) {
+                if !extra.isEmpty {
+                    TitleRows(title: "More from TMDB", items: extra, opened: opened)
+                    Text("This product uses the TMDB API but is not endorsed or certified by TMDB.")
+                        .font(.caption).foregroundStyle(Palette.muted).padding(.horizontal, Spacing.page)
+                } else if adult, failed {
+                    HStack {
+                        Text("TMDB couldn't be searched.").foregroundStyle(Palette.muted)
+                        Button("Try again") { tries += 1 }
+                    }
+                    .font(.subheadline).padding(.horizontal, Spacing.page)
+                }
+            }
+            .task(id: "\(text)|\(adult)|\(tries)") { await search(adult) }
+            .task(id: extra.isEmpty) { found = !extra.isEmpty }
+        }
+    }
+
+    private func search(_ adult: Bool) async {
+        failed = false
+        guard adult, text.count >= 2 else { items = []; return }
+        try? await sleep(seconds: 0.35)
+        guard !Task.isCancelled else { return }
+        do {
+            let hits = try await app.catalog.searchOpen(text)
+            if !Task.isCancelled { items = hits }
+        } catch {
+            guard !Task.isCancelled else { return }
+            items = []
+            failed = true
+        }
     }
 }
 

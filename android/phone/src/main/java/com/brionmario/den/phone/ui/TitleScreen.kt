@@ -60,6 +60,7 @@ import androidx.core.net.toUri
 import coil3.compose.AsyncImage
 import com.brionmario.den.core.SeasonCount
 import com.brionmario.den.core.defaultSeason
+import com.brionmario.den.data.FolderLibrary
 import com.brionmario.den.data.LibraryData
 import com.brionmario.den.data.continuePoint
 import com.brionmario.den.data.episodeLabel
@@ -144,6 +145,7 @@ private fun TitleBody(
     val inFolder = remember(folder, title.id) { folder.titles.any { it.ref.id == title.id } }
     val online = title.imdbId != null && app.playback.debridReady()
     val context = LocalContext.current
+    val marks = app.account.state.collectAsState().value.marks
     val inLibrary = library.titles.any { it.title.id == title.id }
     val seasons = d.seasons
     val counts = remember(d) { seasons.map { s -> SeasonCount(s.toUInt(), d.episodesIn(s).size.toUInt()) } }
@@ -222,7 +224,7 @@ private fun TitleBody(
                             Text(primaryLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         WatchlistButton(inLibrary, Modifier.weight(1f)) { app.library.toggle(title) }
-                        if (title.kind == Kind.Movie) {
+                        if (title.kind == Kind.Movie && marks) {
                             val watched = library.entry(title.id)?.watched == true
                             FilledTonalIconToggleButton(checked = watched, onCheckedChange = { app.library.setWatched(title.id, null, null, it) }, modifier = Modifier.size(48.dp)) {
                                 AppIcon(R.drawable.ic_watched, contentDescription = "Watched")
@@ -253,7 +255,8 @@ private fun TitleBody(
                         modifier = Modifier.clickable { storyOpen = !storyOpen },
                     )
                 }
-                if (title.imdbId == null && !inFolder && !notOut) {
+                if (folder.address != null && !notOut) WhereLine(app, title, inFolder, canAsk = primary != null)
+                if (title.imdbId == null && !inFolder && !notOut && !app.folder.asksInstead) {
                     Text("No IMDb ID is known for this title, so sources can't be looked up.", color = Palette.muted, style = MaterialTheme.typography.bodySmall)
                 }
             }
@@ -278,13 +281,13 @@ private fun TitleBody(
                     title, e, library,
                     current = e.season == primary?.season && e.episode == primary.episode,
                     onPlay = { onPlay(PlayTarget(title, e.season, e.episode), false) },
-                    onToggleWatched = {
+                    onToggleWatched = if (!marks) null else ({
                         val watched = library.entry(title.id, e.season, e.episode)?.watched == true
                         app.library.setWatched(title.id, e.season, e.episode, !watched)
-                    },
+                    }),
                 )
             }
-            item(key = "hint") {
+            if (marks) item(key = "hint") {
                 Text("Press and hold an episode to mark it watched or not.", color = Palette.muted, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = Spacing.page, vertical = 8.dp))
             }
         }
@@ -295,6 +298,23 @@ private fun TitleBody(
         item(key = "credit") {
             Text("Data from " + d.sources.joinToString(" and "), color = Palette.muted, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = Spacing.page, vertical = 16.dp))
         }
+    }
+}
+
+/** Whether the title is in the folder, else how it is coming along or that it can be asked for. */
+@Composable
+private fun WhereLine(app: PhoneApp, title: TitleRef, inFolder: Boolean, canAsk: Boolean) {
+    val requests by app.requests.state.collectAsState()
+    val words = when {
+        inFolder -> "In your folder"
+        // An account plays what the folder hasn't got.
+        !app.folder.asksInstead -> return
+        else -> requests.waiting.firstOrNull { FolderLibrary.same(it.ref, title) }?.let { requests.stage(it.ref.id).line(", ") }
+            ?: if (canAsk) "Not in your folder. Press Play to ask for it." else "Not in your folder"
+    }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        AppIcon(if (inFolder) R.drawable.ic_check else R.drawable.ic_folder, contentDescription = null, size = 16.dp, tint = Palette.muted)
+        Text(words, style = MaterialTheme.typography.bodySmall, color = Palette.muted)
     }
 }
 
@@ -315,7 +335,7 @@ private fun PageAction(icon: Int, label: String, onClick: () -> Unit) {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun EpisodeRow(title: TitleRef, e: EpisodeInfo, library: LibraryData, current: Boolean, onPlay: () -> Unit, onToggleWatched: () -> Unit) {
+private fun EpisodeRow(title: TitleRef, e: EpisodeInfo, library: LibraryData, current: Boolean, onPlay: () -> Unit, onToggleWatched: (() -> Unit)?) {
     val p = library.entry(title.id, e.season, e.episode)
     val watched = p?.watched == true
     val fraction = p?.takeIf { !it.watched && it.positionMs > 0 }?.durationMs?.takeIf { it > 0 }?.let { (p.positionMs.toFloat() / it).coerceIn(0f, 1f) }

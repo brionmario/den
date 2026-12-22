@@ -39,7 +39,7 @@ class Playback(private val settings: Settings, private val folder: FolderLibrary
 
     /** Through the paired computer, which holds the account's key. */
     private fun client(service: DebridService): DebridClient {
-        val via = folder.via(service.id) ?: throw ProviderException.Computer("${service.label} has no key yet. Add one on your computer's admin page.")
+        val via = folder.via(service.id) ?: throw ProviderException.Computer("${service.label} isn't set up.")
         return when (service) {
             DebridService.RealDebrid -> RealDebrid({ via.token }, via.base, Http.folder)
             DebridService.AllDebrid -> AllDebrid({ via.token }, via.base, Http.folder)

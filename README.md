@@ -50,7 +50,7 @@
 - **Your folder as a theatre.** Home opens on a tall picture card that colours
   the page around it, with *Continue watching* and what you added last below.
 - **A profile each.** *Who's watching?* gives everyone their own watchlist,
-  history and theme. A profile has no password.
+  history and theme, the same on their phone, tablet and browser. A profile has no password.
 - **Made for iOS.** Liquid Glass on iOS and iPadOS 26, and the system's blur
   before that.
 - **Posters and details, never a guess.** Each file is matched to its title by
@@ -108,14 +108,54 @@ devices. Open the **Admin** address it shows, such as
 | Page | What you do there |
 | --- | --- |
 | **Overview** | See what is shared, the pairing code, and what needs you. |
-| **Library** | Add or stop sharing folders, and choose the title of a video that wasn't matched. |
-| **Play from** | Switch every device between your folder, TorBox, Real-Debrid and AllDebrid. |
-| **Requests** | See the titles someone tried to play that aren't in your folder. |
+| **Library** | Add or stop sharing folders, choose a movie store and what it should download, and choose the title of a video that wasn't matched. **Play from** switches every device between your folder, TorBox, Real-Debrid and AllDebrid; with an account in use, the folder and store fold away under it. |
+| **Requests** | See the titles someone tried to play that aren't in your folder, and remove one, which also stops it when Den is getting it. See how [your script](#run-a-script-for-each-request) did, if you use one. |
+| **Logs** | Watch what the computer does for each request as it happens: where it looked, which store it asked, how far a download is and what went wrong. |
 | **API keys** | Add TMDB or OpenSubtitles, once. |
 | **Devices** | See what is paired, and remove a device. |
+| **Accounts** | Set what each profile saves and shares, make one [private](#private-accounts), or remove it from every device. |
 | **Server** | The name, port and password. |
 
 Forgot the password? Stop the server and start it with `--reset-password`.
+
+### Private accounts
+
+An account is a profile, the same one on every device. **Guest** is always there, for anyone.
+**Accounts** lists them all, with these switches, on at first:
+
+| Switch | When it's off |
+| --- | --- |
+| **Save last watched** | Den doesn't keep the place in a video or show *Continue watching*. |
+| **Share downloads** | What this account asks for shows up only for this account. |
+| **Save searches** | Search doesn't show the last few searches. |
+
+Turning one off hides what was already kept; it doesn't delete it.
+
+A fourth switch, **Adult**, is off at first. With it on, a [private account](#private-accounts)
+also gets titles from TMDB, adult ones included, while it is unlocked with its password:
+Search lists them first, under *More from TMDB*, and each has its page. Home, Movies and Shows stay the same. It needs a [TMDB key](#add-tmdb), and does nothing for an account that isn't
+private. When the account locks they are gone again, also from its watchlist. One that isn't on IMDb
+can be looked at but not asked for: Den couldn't keep it from everyone else's list.
+
+**Make private** gives an account a password. What it asks for then shows up for nobody
+else, and the account itself shows its downloads, last watched and searches only after
+the password: in Den, open **Edit profile**, turn on *More options* at the end and type
+it. Each of the three can then be shown or hidden. They hide again when *More options* is
+turned off, someone else is chosen, the tab or app is closed, or after 12 hours. *More options* is
+the only sign that an account is private.
+
+- Its card on **Accounts** lists the titles in your folder, its own first. Nobody else sees one it
+  asked for until you turn on *Shared* beside it. Turn that off for any other title to keep it for
+  this account only, such as one that came before Den kept track of who asked.
+- If someone else asks for the same title, they see it too.
+- It is in *Who's watching?* on every device, and looks like any other profile there. Unlocking
+  it on one device doesn't unlock it on another. Only you can remove it, on **Accounts**.
+- The watchlist isn't hidden, except for titles from TMDB.
+- The admin page always shows every title, request and log.
+
+The browser and the iPhone, iPad and Android phone apps share the profiles. The TV app has no
+profiles, and never shows a title that is hidden from others. An account that isn't private has no password, so its
+switches keep things tidy rather than secret.
 
 ### Add TMDB
 
@@ -162,12 +202,22 @@ not MKV. With a free Apple ID it has to be installed again every 7 days.
    full screen from its own icon, and may ask for the code once more.
 
 It plays what the browser can: MP4 with H.264 video is safe, and Safari doesn't
-play MKV. Your place in each video is kept in that browser.
+play MKV.
+
+Den asks *Who's watching?* first, and nothing opens until you choose. Each profile
+has its own watchlist, places, searches, requests and theme. Your computer keeps them, so they are
+the same in every browser and in the iPhone, iPad and Android phone apps: stop on one and go on with
+another. **Guest** is there from the start, and can't be removed. A new profile picks a
+name, an animal and one of five accent colours. Removing one removes it everywhere. It asks
+again in a new tab, and your picture at the top right changes profile.
 
 ## Themes
 
-Tap your picture at the top right, then **Theme**, and choose one. The whole
-app changes at once, and each profile keeps its own.
+Tap your picture at the top right, then **Theme** (**Edit profile** in a browser),
+and choose one. The whole
+app changes at once, and each profile keeps its own. A new profile starts in Ink, or picks
+Violet, Aurora, Velvet or Ember as its accent colour; the rest are here once it is made.
+The animals keep their own colours in every theme.
 
 | Theme | Colours |
 | --- | --- |
@@ -196,6 +246,8 @@ easy to read.
 | `--choose` | | Choose the folder again. Also on the admin page. |
 | `--name NAME` | `DEN_NAME` | The name shown in Den. |
 | `--port PORT` | `DEN_PORT` | The port; 8642 by default. |
+| `--on-request SCRIPT` | `DEN_ON_REQUEST` | [Run this for each request](#run-a-script-for-each-request) instead of looking on this computer. `off` for nothing, `find` to look again. |
+| | `DEN_LOOK_IN` | [Where to look for a title that is asked for](#what-happens-to-a-request). Set it each time. |
 | `--reset` | | Forget every paired device. |
 | `--reset-password` | | Set the admin password back to `admin`. |
 | `--allow-sleep` | | Let a Mac sleep while sharing. |
@@ -207,8 +259,8 @@ someone else on the network. Use it on a network you trust.
 ## Online sources
 
 Den can also play online titles, through your own TorBox, Real-Debrid or
-AllDebrid account. It is optional. On the [admin page](#the-admin-page), open
-**Play from**, add the account's key and choose it. Every device follows the
+AllDebrid account. It is optional. On the [admin page](#the-admin-page), under
+**Library › Play from**, add the account's key and choose it. Every device follows the
 next time it checks your computer.
 
 You can save a key for each account and switch between them. Choose **My
@@ -218,11 +270,191 @@ Den in a browser always plays from your folder.
 
 ### Requests
 
-While Den plays from **My folder**, Search also finds titles you don't have,
-marked *Not in your folder*. Pressing Play on one adds it to the **Requests**
-page of the admin page and says so. Den doesn't fetch anything: add the file to
-your folder yourself. The request then clears, and the device that asked says
-*Ready to watch* the next time it checks your computer.
+While Den plays from **My folder**, Home, Movies and Shows still list titles to
+browse, with your own videos first, and Search marks what you don't have *Not in
+your folder*. Pressing Play on one of those adds it to the **Requests** page of
+the admin page and says so. Den then looks for the title
+[on your computer](#what-happens-to-a-request) and copies it into your folder. If
+it isn't there, add the file yourself. The request then clears, and
+the device that asked says *Ready to watch* the next time it checks your
+computer. When several devices ask for the same title it is on the list once,
+with everyone who asked, and each of them is told.
+
+In a browser and in the phone and tablet apps, the bell at the top right lists what your profile asked for, on any device: how
+far each title is, any that need a choice, and those that became ready. The number on it
+counts what is new. *Asked for* in **My Den** has the same titles, and a title's page says
+whether it is in your folder. The TV app has no bell: its *Asked for* row is on Home.
+
+Den in a browser can also show a notification when a title is ready and you are
+in another tab: press **Notify me** in the popup or under the bell. Browsers allow that only on
+the computer itself (`http://localhost:8642`) or over HTTPS. On other devices the
+popup waits in the page. The apps say it in a popup while they are open, and never over a video.
+While that popup is open it shows the three steps: *Find it*, *Get it*
+and *Ready*.
+
+### What happens to a request
+
+1. **Den looks on your computer**: in Downloads, Movies (or Videos) and connected
+   drives. A match is copied into your folder, with the subtitles beside it. The
+   original stays where it is.
+2. **If it isn't there, Den gets it from your movie store**, when you have chosen one under
+   **Library › Movie store** on the admin page. Without one the request waits.
+3. **Den looks again** after 10 minutes, then less and less often, up to every 6
+   hours. **Look again** does it at once.
+
+Removing a request on the admin page stops it, also halfway through a download.
+
+A film's name needs its year, such as `Dune (2021).mkv` or `Dune.2021.1080p.mkv`,
+or its IMDb ID. Without either, Den says it found the file but doesn't guess. For
+a show it copies every episode it finds.
+
+Discs you copied yourself often come out as `title_t03.mkv`, which doesn't say which episode it
+is. Den says it found them, but not which is which. Rename each like `Show S01E02.mkv`, or
+`Show/Season 1/02.mkv`, and press **Look again**. Check the order: a disc doesn't always keep it.
+
+To look somewhere else, set `DEN_LOOK_IN` to the folders when you start the
+server, with `:` between them (`;` on Windows). A Mac may ask whether Terminal can
+read Downloads or a drive. To turn all of this off, start the server once with
+`--on-request off`; `--on-request find` turns it on again.
+
+Any paired device can ask for a title, so it can have a matching video copied into
+the folder you share. Turn this off if those places hold videos you wouldn't share.
+
+**Movie stores** are called providers, and each has its own folder. Yours go in `custom`:
+
+```
+server/store/providers/
+  default/                 comes with Den and finds nothing: a start for your own
+  custom/                  yours, one folder each
+    my_store/
+      provider.py
+      requirements.txt     the packages it needs, if any
+      image.png            its picture, if you want one
+```
+
+1. Copy the `default` folder into `custom` under a new name, such as `my_store`. Git
+   ignores everything in there, so your endpoint and its key can be in it.
+2. Fill in `process(ask)` and `download(ask, found)` in its `provider.py`. The comment at the top has the steps, and
+   how to try it; you can point a coding agent at it. `process` finds the title and gives back a dict for
+   the one that matches, a list of them when it can't decide, or `None` when there is none. `download` gets it, and gives
+   back the path of the file or folder:
+
+   ```python
+   def process(ask):
+       # ask: query, category ("movie" or "series"), page (1), year, id, work,
+       # format, size_from, size_to, size_max (in bytes), choice
+       print("Asking the store.")  # Shown under Logs.
+       with urllib.request.urlopen("https://store.example/search?" + urllib.parse.urlencode({"q": ask["query"]}), timeout=30) as answer:
+           films = json.load(answer)  # [{"id": "8841", "name": "Metropolis, 1080p, MKV", "size": 4200000000}, ...]
+       if ask["choice"]:  # Someone picked this one from the list.
+           films = [f for f in films if f["id"] == ask["choice"]] or films
+       return films[0] if len(films) == 1 else films or None
+
+   def download(ask, found):
+       film = pathlib.Path(ask["work"], "film.mkv")
+       with urllib.request.urlopen("https://store.example/film/" + found["id"], timeout=30) as answer, open(film, "wb") as f:
+           shutil.copyfileobj(answer, f)
+       return film
+   ```
+
+3. If it needs Python packages, list them in its `requirements.txt` and install them. They
+   go in the provider's own folder, and Den never installs any by itself:
+
+   ```bash
+   python3 server/den_provider.py --install my_store
+   ```
+
+4. To give it a picture, add an `image.png` (or `.jpg`, `.webp`). Wide ones fit best.
+5. Choose it under **Library › Movie store**. It is asked at once for what is missing.
+
+Den names what it gets after the title and saves it in your folder, with its subtitles.
+From a folder it takes the film, or every episode named like `S01E02`. `ask["work"]` is
+an empty folder on the same disk, deleted afterwards; a file from anywhere else is
+copied and left where it is.
+
+**Downloads**, below the stores in Library, sets how many requests run at once and the file format and size to
+prefer, and a maximum size, for each movie or episode. The provider gets these in `ask`,
+and has to follow them itself when it picks a file: one written before they were added
+ignores them. Den only holds it to the maximum, and never saves a file over it.
+
+When a provider can't decide, it returns a list. Den leaves out those over the maximum
+and asks whoever wanted the title to choose, in the popup or with a notification.
+**Requests** on the admin page says *Waiting for a choice* and has **Choose** too. The provider then
+runs again with the answer in `ask["choice"]`, which is kept if the download fails.
+
+When the store has nothing that matches exactly, the list can have what comes closest. What is
+picked is then a title of its own: a movie or a show, going by its files, saved under its own name
+and not that of the title asked for. A show keeps every numbered episode. Whoever asked is told
+that one is ready, and the request clears. If what was picked can't be used, such as a show without
+episode numbers, Den asks the store again instead of downloading it twice. A choice can say what it is with
+`title`, `year`, `category` and `exact`, and how many `episodes` it has, since the maximum size is for each;
+otherwise Den goes by its name, so have that start with the title and year.
+
+What a provider prints is shown under **Logs** as it happens, so have it print each step,
+and why when it finds nothing. A percentage, such as `42%`, moves the progress bar. Never
+print a key: Den takes out the ones it recognises, but not all. Logs keeps
+the newest 300 lines of each run and clears older ones.
+
+A provider is never told who asked. If it fails, **Requests** says on which line, and Den
+asks it again the next time it looks.
+
+A provider runs as you, and any paired device can set it off, so use only ones you
+trust. They can be added only on the computer: the admin page just chooses one.
+
+### Run a script for each request
+
+A script of your own can take the place of Den's search. What it does is up to
+you: send yourself a message, or fetch the film from another computer.
+
+1. Write the script. Den sets these for it:
+
+   | Variable | What |
+   | --- | --- |
+   | `DEN_TITLE` | The title, such as `Night Train` |
+   | `DEN_YEAR` | The year, or empty |
+   | `DEN_KIND` | `movie` or `series` |
+   | `DEN_ID` | The catalog's ID, such as `tt0111161` |
+   | `DEN_FOLDER` | The first folder you share |
+
+   This one keeps a list:
+
+   ```sh
+   #!/bin/sh
+   echo "$DEN_TITLE ($DEN_YEAR)" >> "$HOME/den-requests.txt"
+   ```
+
+2. Let it run: `chmod +x ~/on-request.sh`.
+3. Start the server with it once. It is remembered after that:
+
+   ```sh
+   python3 server/den_server.py --on-request ~/on-request.sh
+   ```
+
+Requests run two at a time, oldest first, starting with any already on the list. Change
+how many under **Library**, **Downloads**, from 1 to 10. Your script then runs more than
+once at the same time, so choose 1 if it can't.
+If the script ends with an error it is tried again after 1 minute and then after
+10. After that **Requests** shows *Failed* with the last line the script printed,
+and a **Try again** button. A run is stopped after 6 hours. If you stop the
+server during a run, that request runs again next time. Removing a request
+doesn't stop a run that has started.
+
+**Show how far it is.** Print a percentage now and then, such as `42%`. Den shows
+the latest one in the popup on the device that asked, with about how long is left, and on
+**Requests**. The popup goes from *Find it* to *Get it* at the first percentage, even 0%, and
+to *Ready* at 100%. Tools like `rsync --progress` print one already.
+
+**Not there yet?** End with exit code 75. Den asks your movie store if you chose one,
+and runs the script again later instead of showing *Failed*.
+
+*Script finished* means only that the script ended well. The request clears when
+the video is in your folder. If the script copies a large file, copy it under a
+name that isn't a video's, such as `Film (2019).part`, and rename it at the end,
+so nobody plays half of it.
+
+The script runs as you, and any paired device can set it off. Keep the quotes
+around `"$DEN_TITLE"`: the text comes from the device. The script can be chosen
+only on the computer, never on the admin page.
 
 ## Android apps
 
@@ -230,7 +462,7 @@ Both play from your folder: open **Settings › My folder**, pick your computer 
 type the code.
 
 **Phone.** Den for Android follows Material 3, with the same profiles, My Den
-and themes as the iPhone app. There is no download of it so far: build it, with Java 17 and the Android SDK, and install it
+and themes as the iPhone app, shared through your computer. There is no download of it so far: build it, with Java 17 and the Android SDK, and install it
 on a phone that has USB debugging on.
 
 ```sh
@@ -255,7 +487,8 @@ cd ios && xcodegen generate && open Den.xcodeproj   # the app
 
 (cd ios/DenKit && swift test)     # rules and services
 (cd server && python3 -m unittest)   # the folder server
-node --test server/web/names.test.js # file names, in the browser version
+node --test server/web/names.test.js # file names, on the admin page
+cd web && npm ci && npm test && npm run build # Den in a browser, which the server then serves
 ```
 
 Conventions are in [docs/development.md](docs/development.md).

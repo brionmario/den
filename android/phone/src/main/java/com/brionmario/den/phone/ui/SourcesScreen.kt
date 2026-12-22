@@ -94,7 +94,6 @@ fun SourcesScreen(
     app: PhoneApp,
     target: PlayTarget,
     onPlay: (PlayRequest) -> Unit,
-    onSettings: () -> Unit,
     onBack: () -> Unit,
     autoPlay: Boolean = false,
     fromStart: Boolean = false,
@@ -137,9 +136,9 @@ fun SourcesScreen(
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center) {
             Message(
                 "This isn't in your folder",
-                "Den is playing from your folder only. To play this, choose TorBox, Real-Debrid or AllDebrid under Play from on your computer's admin page.",
-                action = "Open Settings",
-                onAction = onSettings,
+                "Den is playing from your folder only.",
+                action = "Back",
+                onAction = onBack,
             )
         }
         return

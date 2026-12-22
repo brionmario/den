@@ -56,37 +56,6 @@ internal fun folderCount(titles: List<FolderTitle>): String {
     ).joinToString(" · ").ifEmpty { "No videos yet" }
 }
 
-/** The folder's movies or shows, newest first. */
-@Composable
-internal fun FolderGrid(app: PhoneApp, kind: Kind, open: (TitleRef) -> Unit) {
-    val folder by app.folder.state.collectAsState()
-    val library by app.library.state.collectAsState()
-    val titles = folder.titles.map { it.ref }.filter { it.kind == kind }
-    if (titles.isEmpty()) {
-        FolderEmpty(app, if (kind == Kind.Movie) "No movies in your folder" else "No shows in your folder")
-        return
-    }
-    LazyVerticalGrid(
-        columns = GridCells.Adaptive(minSize = 104.dp),
-        contentPadding = PaddingValues(start = Spacing.page, end = Spacing.page, top = 8.dp, bottom = 24.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-        modifier = Modifier.fillMaxSize(),
-    ) {
-        items(titles, key = { it.id }) { t -> PosterCard(t, onClick = { open(t) }, info = resumeInfo(library, t)) }
-    }
-}
-
-/** Nothing to show from the folder: still looking, the reason it failed, or how to add something. */
-@Composable
-internal fun FolderEmpty(app: PhoneApp, title: String) {
-    when (val status = app.folder.status.collectAsState().value) {
-        FolderStatus.Loading -> Loading("Looking in your folder…")
-        is FolderStatus.Failed -> Message("Can't open your folder", status.message, "Try again") { app.refreshFolder(now = true) }
-        FolderStatus.Idle -> Message(title, "Add videos to the folder on your computer, then look again.", "Look again") { app.refreshFolder(now = true) }
-    }
-}
-
 /** Says the folder can't be reached, above titles that were read earlier. Nothing while all is well. */
 @Composable
 internal fun FolderNotice(app: PhoneApp) {
@@ -142,9 +111,6 @@ private fun FolderConnected(app: PhoneApp, address: FolderAddress, titles: List<
     Section("Naming your videos") {
         Hint("Movies: Tears of Steel (2012).mp4\nShows: Show name/Season 1/Show name S01E02.mkv\nSubtitles: the video's name, then .en.srt")
         Hint("Your catalog gets the names, to find posters. The videos stay on your home network.")
-    }
-    Section("Managing it") {
-        Hint("Folders, keys, devices and where to play from are on ${address.name}'s admin page: http://${address.host}:${address.port}/admin")
     }
     if (leaving) {
         AlertDialog(

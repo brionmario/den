@@ -12,10 +12,10 @@ struct MyDenScreen: View {
             let library = app.library.state
             let profile = app.profiles.state.current
             let own = Set(app.folder.titles().map(\.id))
-            let here: (TitleRef) -> Bool = { !app.folderOnly || own.contains($0.id) }
-            let continuing = library.continueWatching().filter(here)
-            let saved = library.titles.map(\.title).filter(here)
-            let watched = library.historyTitles(limit: 20).filter(here)
+            let continuing = library.continueWatching().filter { !app.folderOnly || own.contains($0.id) }
+            let saved = library.titles.map(\.title)
+            let watched = library.historyTitles(limit: 20)
+            let asked = app.requests.asked.map(\.ref)
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: Spacing.section) {
                     FolderCard()
@@ -24,17 +24,20 @@ struct MyDenScreen: View {
                         Shelf(title: "Watchlist", items: saved, open: app.openTitle, info: { resumeInfo(library, $0) },
                               more: { app.open(.library(history: false)) }) { WatchlistMenu(title: $0) }
                     }
+                    if !asked.isEmpty {
+                        Shelf(title: "Asked for", items: asked.reversed(), open: app.openTitle) { WatchlistMenu(title: $0) }
+                    }
                     if !watched.isEmpty {
                         Shelf(title: "Recently watched", items: watched, open: app.openTitle,
                               more: { app.open(.library(history: true)) }) { WatchlistMenu(title: $0) }
                     }
-                    if continuing.isEmpty && saved.isEmpty && watched.isEmpty {
+                    if continuing.isEmpty && saved.isEmpty && watched.isEmpty && asked.isEmpty {
                         Message("Make it yours", body: "Titles you add to your watchlist, and what you watch, are kept here.", action: "Find something") { app.tab = .home }
                     }
                 }
                 .padding(.vertical, 12)
             }
-            .navigationTitle(profile.name == "Me" ? "My Den" : "\(profile.name)'s Den")
+            .navigationTitle(profile.name == ProfileStore.guest ? "My Den" : "\(profile.name)'s Den")
         }
     }
 }

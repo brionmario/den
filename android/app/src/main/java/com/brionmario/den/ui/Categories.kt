@@ -98,7 +98,7 @@ fun CategoryScreen(app: DenApp, category: Category, firstKind: Kind?, open: (Tit
     var kind by rememberSaveable { mutableStateOf(firstKind?.takeIf { it in kinds } ?: kinds.firstOrNull()) }
     val k = kind?.takeIf { it in kinds } ?: kinds.firstOrNull()
     if (k == null) {
-        Message("Nothing to show", "${category.label} needs TMDB. Add a TMDB key on your computer's admin page.")
+        Message("Nothing to show", "${category.label} isn't available right now.")
         return
     }
     val sorts = remember(category, k, prefs.providers) { app.catalog.sorts(category, k) }

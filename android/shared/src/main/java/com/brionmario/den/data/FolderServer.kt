@@ -6,7 +6,9 @@ import com.brionmario.den.model.Kind
 import com.brionmario.den.model.TitleRef
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -83,7 +85,12 @@ data class FolderFile(
 
 /** What the computer can do for the apps with the keys it holds, and what it decides for every device. */
 @Serializable
-data class ServerSettings(val keys: Keys = Keys(), val folderOnly: Boolean = true) {
+data class ServerSettings(
+    val keys: Keys = Keys(),
+    val folderOnly: Boolean = true,
+    /** Said to an open private account that may have adult titles, and to nobody else. */
+    val adult: Boolean? = null,
+) {
     @Serializable
     data class Keys(val tmdb: Boolean = false, val debrid: String? = null, val opensubtitles: Boolean = false)
 
@@ -91,7 +98,21 @@ data class ServerSettings(val keys: Keys = Keys(), val folderOnly: Boolean = tru
 }
 
 /** The way to a service through the paired computer, which adds the key. [token] is the app's pass to the computer. */
-class Via(val base: HttpUrl, val token: String)
+class Via(
+    val base: HttpUrl,
+    val token: String,
+    /** What a private account's password opened, for what only it may have. */
+    val open: String? = null,
+)
+
+/** What the computer said to a title asked for. */
+enum class RequestAnswer {
+    Added,
+    /** On the list already. */
+    Waiting,
+    /** In the folder already. */
+    Here,
+}
 
 /** Talks to one folder server: its name, pairing, the list, and links to files. */
 object FolderServer {
@@ -138,13 +159,16 @@ object FolderServer {
     }
 
     @Serializable
-    private class Answer(val items: List<FolderFile>)
+    internal class Answer(val items: List<FolderFile>, val open: Boolean = true)
+
+    @Serializable
+    private class Queue(val worker: Boolean, val requests: List<QueuedRequest>)
 
     /** Null from a server that is too old to hold keys. */
-    suspend fun settings(at: FolderAddress, token: String): ServerSettings? {
+    suspend fun settings(at: FolderAddress, token: String, pass: String? = null): ServerSettings? {
         val base = at.base ?: throw ProviderException.Network()
         val request = Request.Builder().url(base.newBuilder().addPathSegments("api/settings").build())
-            .apply { headers(token).forEach { (k, v) -> header(k, v) } }.build()
+            .apply { headers(token, pass).forEach { (k, v) -> header(k, v) } }.build()
         val reply = Http.execute(request, SERVICE, 64 * 1024, Http.folder)
         return when (reply.code) {
             200 -> try { json.decodeFromString(ServerSettings.serializer(), reply.body) } catch (e: IllegalArgumentException) { throw ProviderException.Malformed(SERVICE) }
@@ -154,56 +178,148 @@ object FolderServer {
         }
     }
 
-    /** Puts a title that isn't in the folder on the computer's request list. False when it was there already. */
-    suspend fun request(at: FolderAddress, token: String, ref: TitleRef): Boolean {
-        val reply = post(at, "api/requests", token, buildJsonObject {
+    /** Puts a title that isn't in the folder on the computer's request list. [profile] is who asks, when they have a name, and [viewer] their account. */
+    suspend fun request(at: FolderAddress, token: String, ref: TitleRef, profile: String = "", viewer: String = "", pass: String? = null): RequestAnswer {
+        val body = accepted(post(at, "api/requests", token, buildJsonObject {
             put("id", ref.id)
             put("kind", if (ref.kind == Kind.Movie) "movie" else "series")
             put("name", ref.name)
             ref.year?.take(4)?.toIntOrNull()?.let { put("year", it) }
+            put("profile", profile)
+            put("account", viewer)
+        }, pass))
+        return when {
+            body["here"].bool() == true -> RequestAnswer.Here
+            body["added"].bool() ?: true -> RequestAnswer.Added
+            else -> RequestAnswer.Waiting
+        }
+    }
+
+    /** These have arrived in the folder, so [profile]'s part of them leaves the request list. */
+    suspend fun ready(at: FolderAddress, token: String, ids: List<String>, profile: String = "", viewer: String = "") {
+        post(at, "api/requests/ready", token, buildJsonObject { putJsonArray("ids") { ids.forEach { add(it) } }; put("profile", profile); put("account", viewer) })
+    }
+
+    /** Says which of a title's choices to get. */
+    suspend fun choose(at: FolderAddress, token: String, id: String, key: String, viewer: String = "", pass: String? = null) {
+        accepted(post(at, "api/requests/choose", token, buildJsonObject { put("id", id); put("key", key); put("account", viewer) }, pass))
+    }
+
+    /** The request list, oldest first. Null when nothing on the computer works through it, or it is too old to say. */
+    suspend fun queue(at: FolderAddress, token: String, viewer: String = "", pass: String? = null): List<QueuedRequest>? {
+        val base = at.base ?: throw ProviderException.Network()
+        val url = base.newBuilder().addPathSegments("api/requests").apply { if (viewer.isNotEmpty()) addQueryParameter("profile", viewer) }.build()
+        val request = Request.Builder().url(url)
+            .apply { headers(token, pass).forEach { (k, v) -> header(k, v) } }.build()
+        val reply = Http.execute(request, SERVICE, 1024 * 1024, Http.folder)
+        return when (reply.code) {
+            200 -> read(Queue.serializer(), reply).let { if (it.worker) it.requests else null }
+            404 -> null
+            401 -> throw ProviderException.CredentialRejected(SERVICE)
+            else -> throw ProviderException.Service(SERVICE, "error ${reply.code}")
+        }
+    }
+
+    private fun about(p: Profile) = buildJsonObject { put("id", p.id); put("name", p.name); put("avatar", p.avatar.name); put("theme", p.theme.label) }
+
+    /** Which of the computer's profiles each of this device's own is, and what it may do. */
+    @Serializable
+    internal class Joined(val ids: Map<String, String>, val accounts: Map<String, Account.Rules>)
+
+    /** This device's own profiles join the computer's. [locked] are the private ones. */
+    internal suspend fun join(at: FolderAddress, token: String, profiles: List<Profile>, locked: Set<String>): Joined {
+        val reply = post(at, "api/profiles", token, buildJsonObject {
+            putJsonArray("profiles") { profiles.forEach { p -> add(JsonObject(about(p) + ("private" to JsonPrimitive(p.id in locked)))) } }
         })
+        accepted(reply)
+        return read(Joined.serializer(), reply)
+    }
+
+    /** This device uses the computer's profiles from now on. */
+    suspend fun moved(at: FolderAddress, token: String): Everyone {
+        val reply = post(at, "api/profiles/moved", token, buildJsonObject {})
+        accepted(reply)
+        return read(Everyone.serializer(), reply)
+    }
+
+    /** Adds or changes a profile, or removes one. Null when the computer won't have it. */
+    suspend fun send(at: FolderAddress, token: String, one: ProfilesData.Unsent): Everyone? {
+        val reply = post(at, if (one.profile == null) "api/profile/remove" else "api/profile", token, one.profile?.let(::about) ?: buildJsonObject { put("id", one.id) })
+        if (reply.code == 400) return null
+        accepted(reply)
+        return read(Everyone.serializer(), reply)
+    }
+
+    /** What a profile keeps, as the computer answers with it. */
+    internal class Shared(val cursor: String, val records: List<SharedRecord>, val everyone: Everyone)
+
+    @Serializable
+    private class Answered(val cursor: String, val records: List<JsonElement>)
+
+    internal suspend fun sync(at: FolderAddress, token: String, viewer: String, pass: String?, cursor: String, records: List<SharedRecord>): Shared {
+        val reply = post(at, "api/sync", token, buildJsonObject {
+            put("profile", viewer)
+            put("cursor", cursor)
+            put("records", json.encodeToJsonElement(ListSerializer(SharedRecord.serializer()), records))
+        }, pass, maxBytes = 32L * 1024 * 1024)
+        accepted(reply)
+        val answer = read(Answered.serializer(), reply)
+        // A record this version can't read is left out.
+        return Shared(answer.cursor, answer.records.mapNotNull { runCatching { json.decodeFromJsonElement(SharedRecord.serializer(), it) }.getOrNull() }, read(Everyone.serializer(), reply))
+    }
+
+    /** Opens a private account with its password. Gives what goes with each call until it is closed. */
+    suspend fun open(at: FolderAddress, token: String, viewer: String, password: String): String =
+        accepted(post(at, "api/private/open", token, buildJsonObject { put("profile", viewer); put("password", password) }))["token"].text()
+            ?.takeIf(::headerSafe) ?: throw ProviderException.Malformed(SERVICE)
+
+    suspend fun close(at: FolderAddress, token: String, viewer: String, pass: String) {
+        post(at, "api/private/close", token, buildJsonObject { put("profile", viewer); put("token", pass) })
+    }
+
+    private fun <T> read(serializer: kotlinx.serialization.KSerializer<T>, reply: Http.Reply): T =
+        try { json.decodeFromString(serializer, reply.body) } catch (e: IllegalArgumentException) { throw ProviderException.Malformed(SERVICE) }
+
+    /** What the computer answered, or its problem in words. */
+    private fun accepted(reply: Http.Reply): JsonElement? {
         val body = runCatching { json.parseToJsonElement(reply.body) }.getOrNull()
         return when (reply.code) {
-            200 -> body["added"].bool() ?: true
+            200 -> body
             401 -> throw ProviderException.CredentialRejected(SERVICE)
             404 -> throw PlaybackException("Den Server on your computer is too old for requests. Update it, then try again.")
             else -> throw PlaybackException(body["error"].text() ?: "Your computer answered with error ${reply.code}.")
         }
     }
 
-    /** These have arrived in the folder, so they leave the request list. */
-    suspend fun ready(at: FolderAddress, token: String, ids: List<String>) {
-        post(at, "api/requests/ready", token, buildJsonObject { putJsonArray("ids") { ids.forEach { add(it) } } })
-    }
-
-    private suspend fun post(at: FolderAddress, path: String, token: String, body: JsonObject): Http.Reply {
+    private suspend fun post(at: FolderAddress, path: String, token: String, body: JsonObject, pass: String? = null, maxBytes: Long = 256L * 1024): Http.Reply {
         val base = at.base ?: throw ProviderException.Network()
         val request = Request.Builder().url(base.newBuilder().addPathSegments(path).build())
-            .apply { headers(token).forEach { (k, v) -> header(k, v) } }
+            .apply { headers(token, pass).forEach { (k, v) -> header(k, v) } }
             .post(body.toString().toRequestBody(JSON_TYPE)).build()
-        return Http.execute(request, SERVICE, 64 * 1024, Http.folder)
+        return Http.execute(request, SERVICE, maxBytes, Http.folder)
     }
 
     /** Where the computer passes calls to [service] on, with its key added. */
-    fun via(at: FolderAddress, token: String, service: String): Via? =
-        at.base?.newBuilder()?.addPathSegment("via")?.addPathSegment(service)?.addPathSegment("")?.build()?.let { Via(it, token) }
+    fun via(at: FolderAddress, token: String, service: String, open: String? = null): Via? =
+        at.base?.newBuilder()?.addPathSegment("via")?.addPathSegment(service)?.addPathSegment("")?.build()?.let { Via(it, token, open) }
 
-    suspend fun files(at: FolderAddress, token: String): List<FolderFile> {
+    /** What [viewer], a profile on this device, may see. Its `open`: whether [pass] still opens their private account. */
+    internal suspend fun files(at: FolderAddress, token: String, viewer: String = "", pass: String? = null): Answer {
         val base = at.base ?: throw ProviderException.Network()
-        val request = Request.Builder().url(base.newBuilder().addPathSegments("api/library").build())
-            .apply { headers(token).forEach { (k, v) -> header(k, v) } }.build()
+        val url = base.newBuilder().addPathSegments("api/library").apply { if (viewer.isNotEmpty()) addQueryParameter("profile", viewer) }.build()
+        val request = Request.Builder().url(url).apply { headers(token, pass).forEach { (k, v) -> header(k, v) } }.build()
         val reply = Http.execute(request, SERVICE, 32L * 1024 * 1024, Http.folder)
-        when (reply.code) {
-            200 -> {}
+        return when (reply.code) {
+            200 -> read(Answer.serializer(), reply)
             401 -> throw ProviderException.CredentialRejected(SERVICE)
             else -> throw ProviderException.Service(SERVICE, "error ${reply.code}")
         }
-        return try {
-            json.decodeFromString(Answer.serializer(), reply.body).items
-        } catch (e: IllegalArgumentException) {
-            throw ProviderException.Malformed(SERVICE)
-        }
     }
+
+    private fun headerSafe(text: String) = text.all { it in '!'..'~' }
+
+    internal fun headers(token: String, open: String?): Map<String, String> =
+        if (open != null && headerSafe(open)) headers(token) + ("X-Den-Open" to open) else headers(token)
 
     /** Sent with every request; kept out of links, so a link alone opens nothing. */
     fun headers(token: String): Map<String, String> = mapOf("Authorization" to "Bearer $token")

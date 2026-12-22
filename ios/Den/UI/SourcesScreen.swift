@@ -135,9 +135,8 @@ struct SourcesScreen: View {
         if !app.playback.debridReady() {
             Message(
                 "This isn't in your folder",
-                body: "Den is playing from your folder only. To play this, choose TorBox, Real-Debrid or AllDebrid under Play from on your computer's admin page.",
-                action: "Open Settings"
-            ) { app.openSettings(.keys) }
+                body: "Den is playing from your folder only."
+            )
             .frame(maxHeight: .infinity)
         } else {
             ScrollView {

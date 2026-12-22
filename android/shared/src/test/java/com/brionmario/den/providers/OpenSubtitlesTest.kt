@@ -116,7 +116,7 @@ class OpenSubtitlesFlowTest {
         reply(502, """{"error":"upstream"}""")
         assertTrue(words().contains("error 502"))
         reply(401)
-        assertTrue(words().contains("admin page"))
+        assertTrue(words().contains("refused Den's key"))
         assertFalse(OpenSubtitles({ null }).ready)
     }
 

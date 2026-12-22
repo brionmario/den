@@ -1,10 +1,12 @@
 package com.brionmario.den.providers
 
 import com.brionmario.den.data.BoundedCache
+import com.brionmario.den.data.FolderServer
 import com.brionmario.den.data.Http
 import com.brionmario.den.data.ProviderException
 import com.brionmario.den.data.Via
 import com.brionmario.den.data.arr
+import com.brionmario.den.data.bool
 import com.brionmario.den.data.get
 import com.brionmario.den.data.long
 import com.brionmario.den.data.str
@@ -47,6 +49,8 @@ class Tmdb(
     /** The way there through the paired computer, or null when it has no key. */
     private val via: () -> Via?,
     private val using: OkHttpClient = Http.folder,
+    /** For an open private account: adult titles stay in the lists, marked. Else a stray one is left out. */
+    private val adult: Boolean = false,
 ) : MetadataSource {
     override val name = "TMDB"
     private val _state = MutableStateFlow(now())
@@ -66,7 +70,7 @@ class Tmdb(
             query.forEach { (k, v) -> addQueryParameter(k, v) }
         }.build()
         val request = Request.Builder().url(url)
-            .header("Authorization", "Bearer ${via.token}")
+            .apply { FolderServer.headers(via.token, via.open).forEach { (k, v) -> header(k, v) } }
             .header("Accept", "application/json")
             .build()
         return try {
@@ -120,6 +124,8 @@ class Tmdb(
 
     private fun ref(r: JsonElement, kind: Kind): TitleRef? {
         val id = r["id"].long()?.takeIf { it > 0 } ?: return null
+        val grown = r["adult"].bool() == true
+        if (grown && !adult) return null
         val title = (if (kind == Kind.Movie) r["title"] else r["name"]).text() ?: return null
         val date = (if (kind == Kind.Movie) r["release_date"] else r["first_air_date"]).text()
         return TitleRef(
@@ -131,6 +137,7 @@ class Tmdb(
             released = date,
             // TMDB lists a score of 0 for a title nobody has voted on.
             score = r["vote_average"].toString().toDoubleOrNull()?.takeIf { it > 0 && it <= 10 && (r["vote_count"].long() ?: 1) > 0 }?.let { Score(it, "TMDB") },
+            adult = if (grown) true else null,
         )
     }
 

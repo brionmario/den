@@ -474,7 +474,7 @@ fun PlayerScreen(
         scope.launch {
             search = try {
                 if (!app.openSubtitles.ready) {
-                    SubtitleSearch.Failed("Add an OpenSubtitles key on your computer's admin page to search for subtitles.", settings = true)
+                    SubtitleSearch.Failed("Subtitle search isn't set up.", settings = true)
                 } else {
                     val languages = app.settings.state.value.subtitleLanguages
                     val at = target.title.imdbId?.let {

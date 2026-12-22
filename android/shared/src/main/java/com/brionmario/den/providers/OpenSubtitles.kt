@@ -85,7 +85,7 @@ class OpenSubtitles(
     }
 
     private suspend fun send(path: String, build: (HttpUrl) -> Request.Builder): String {
-        val via = via() ?: throw ProviderException.Computer("OpenSubtitles has no key yet. Add one on your computer's admin page.")
+        val via = via() ?: throw ProviderException.Computer("OpenSubtitles isn't set up.")
         gate.withLock {
             val wait = lastRequest + spacingMs - System.currentTimeMillis()
             if (wait > 0) delay(wait)

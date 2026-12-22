@@ -223,6 +223,8 @@ public struct TitleRef: Sendable, Hashable, Codable {
     public var released: String?
     /// The score the list gave (IMDb from Cinemeta, TMDB's own from TMDB). Not saved.
     public var score: Score?
+    /// TMDB marks it as an adult title. Only an open private account has these, and they show only while it is open.
+    public var adult: Bool?
 
     public init(
         id: String, kind: Kind, name: String, poster: String? = nil, year: String? = nil,
@@ -237,7 +239,7 @@ public struct TitleRef: Sendable, Hashable, Codable {
         self.score = score
     }
 
-    private enum CodingKeys: String, CodingKey { case id, kind, name, poster, year, released }
+    private enum CodingKeys: String, CodingKey { case id, kind, name, poster, year, released, adult }
 
     public var imdbId: String? { TitleRef.isImdb(id) ? id : nil }
 

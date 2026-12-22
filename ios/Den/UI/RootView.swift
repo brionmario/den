@@ -13,17 +13,25 @@ struct RootView: View {
         WithPerceptionTracking {
             // The bindings below are read by SwiftUI later, outside this tracking; reading them
             // here too redraws the view when they change, which iPadOS 15 needs.
-            let _ = (app.tab, app.settingsOpen, app.playing?.id, app.notice)
+            let _ = (app.tab, app.settingsOpen, app.playing?.id, app.editing?.id)
+            // Under Settings, the player, the bell's panel or "Who's watching?" it waits until they have closed.
+            let notice = app.playing == nil && !app.settingsOpen && !app.newsUp && !app.choosingProfile && app.editing == nil ? app.notice : nil
             ZStack {
                 tabs(Binding(get: { app.tab }, set: { app.tab = $0 }))
                     // Another profile starts every page afresh.
                     .id(app.profiles.state.currentId)
-                    .accessibilityHidden(app.choosingProfile)
+                    .accessibilityHidden(app.choosingProfile || notice != nil)
                 if app.choosingProfile { WhoScreen().transition(.opacity) }
+                if let notice { NoticeCard(notice: notice).transition(.opacity) }
             }
             .animation(.easeOut(duration: 0.25), value: app.choosingProfile)
+            .animation(.easeOut(duration: 0.2), value: notice)
             .tint(Palette.accent)
             .task(id: scenePhase) { if scenePhase == .active { await app.refreshFolder() } }
+            .task(id: Following(app, active: scenePhase == .active)) { if scenePhase == .active { await app.followRequests() } }
+            .task(id: Telling(app, active: scenePhase == .active)) { if scenePhase == .active { await app.followAccount() } }
+            .compatOnChange(of: scenePhase) { if $0 == .background { app.leave() } }
+            .sheet(item: Binding(get: { app.editing }, set: { app.editing = $0 })) { p in WithPerceptionTracking { ProfileEditor(profile: p) } }
             .sheet(isPresented: Binding(get: { app.settingsOpen }, set: { app.settingsOpen = $0 })) {
                 WithPerceptionTracking {
                     SettingsSheet()
@@ -34,18 +42,6 @@ struct RootView: View {
             .fullScreenCover(item: Binding(get: { app.playing }, set: { app.playing = $0 }), onDismiss: { app.playerGone() }) { request in
                 PlayerScreen(request: request)
             }
-            // Under Settings, the player or "Who's watching?" it waits until they have closed.
-            .alert(app.notice?.title ?? "", isPresented: Binding(
-                get: { app.notice != nil && app.playing == nil && !app.settingsOpen && !app.choosingProfile },
-                set: { if !$0 { app.notice = nil } }
-            ), presenting: app.notice) { notice in
-                if let ready = notice.ready {
-                    Button("Open") { app.openTitle(ready) }
-                    Button("Not now", role: .cancel) {}
-                } else {
-                    Button("OK", role: .cancel) {}
-                }
-            } message: { Text($0.message) }
         }
     }
 
@@ -77,7 +73,12 @@ struct RootView: View {
             let path = app.paths[tab] ?? []
             PathStack(path: Binding(get: { path }, set: { app.paths[tab] = $0 }), destination: destination) {
                 page(tab)
-                    .bareToolbarItem(.compatTrailing) { ProfileButton(needsSetup: needsSetup) }
+                    .bareToolbarItem(.compatTrailing) {
+                        HStack(spacing: 4) {
+                            if !needsSetup { BellButton() }
+                            ProfileButton(needsSetup: needsSetup)
+                        }
+                    }
                     .background(Palette.background.ignoresSafeArea())
             }
         }
@@ -89,8 +90,8 @@ struct RootView: View {
     @ViewBuilder private func page(_ tab: AppTab) -> some View {
         switch tab {
         case .home: HomeScreen()
-        case .movies: if app.folderOnly { FolderGrid(kind: .movie) } else { BrowseScreen(kind: .movie) }
-        case .shows: if app.folderOnly { FolderGrid(kind: .series) } else { BrowseScreen(kind: .series) }
+        case .movies: BrowseScreen(kind: .movie)
+        case .shows: BrowseScreen(kind: .series)
         case .myDen: MyDenScreen()
         case .search: if app.folderOnly { FolderSearch() } else { SearchScreen() }
         }
@@ -110,6 +111,38 @@ struct RootView: View {
         // A page that takes another's place in the stack, as the next episode's sources do,
         // starts afresh instead of carrying on with what the page before it had loaded.
         .id(route)
+    }
+}
+
+/// What the request list is followed for. When it changes, the computer is asked again at once.
+private struct Following: Equatable {
+    let active: Bool
+    let profile: String
+    let computer: String?
+    let waiting: [String]
+    let open: String?
+    let quiet: Bool
+
+    @MainActor init(_ app: AppModel, active: Bool) {
+        self.active = active
+        profile = app.profiles.state.currentId
+        computer = app.folder.state.address?.id
+        waiting = app.requests.asked.map(\.ref.id)
+        open = app.notice?.asked?.id
+        quiet = app.notice == nil
+    }
+}
+
+/// Who shares what they keep with which computer. When it changes, they do so at once.
+private struct Telling: Equatable {
+    let active: Bool
+    let current: String
+    let computer: String?
+
+    @MainActor init(_ app: AppModel, active: Bool) {
+        self.active = active
+        current = app.profiles.state.currentId
+        computer = app.folder.connected ? app.folder.state.address?.id : nil
     }
 }
 

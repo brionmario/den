@@ -48,6 +48,9 @@ class ServerTest(unittest.TestCase):
         args = fs.parse_args(["--folder", str(self.media), "--config", str(base / "c" / "config.json"), "--name", "Test"])
         self.config = fs.configure(args, {})
         self.config.port = 0
+        # A build on this computer doesn't change what is tested.
+        was, fs.APP = fs.APP, base / "none"
+        self.addCleanup(setattr, fs, "APP", was)
         self.token = self.config.devices.add("Test", "Test app")
         self.server = fs.Server(self.config, fs.Pairing("123456"), "127.0.0.1")
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
@@ -131,6 +134,38 @@ class ServerTest(unittest.TestCase):
             self.assertEqual(self.ask("GET", path, token=False)[0].status, 200, path)
         for path in ("/web/../den_server.py", "/web/names.test.js", "/web/"):
             self.assertEqual(self.ask("GET", path)[0].status, 404, path)
+
+    def test_serves_the_built_app(self):
+        out = Path(self.tmp.name) / "out"
+        (out / "_next" / "static").mkdir(parents=True)
+        (out / "index.html").write_text('<script src="/_next/static/a.js"></script><script>go()</script>New Den')
+        (out / "movies.html").write_text("Movies")
+        (out / "movies.txt").write_text("data")
+        (out / "_next" / "static" / "a.js").write_text("a")
+        (Path(self.tmp.name) / "outside.html").write_text("no")
+        os.symlink(Path(self.tmp.name) / "outside.html", out / "link.html")
+        was, fs.APP = fs.APP, out
+        self.addCleanup(setattr, fs, "APP", was)
+        r, data = self.ask("GET", "/", token=False)
+        self.assertIn(b"New Den", data)
+        policy = r.getheader("Content-Security-Policy")
+        self.assertEqual(policy.count("'sha256-"), 1)
+        self.assertNotIn("script-src 'self' 'unsafe-inline'", policy)
+        self.assertEqual(self.ask("GET", "/movies?genre=Action", token=False)[1], b"Movies")
+        self.assertEqual(self.ask("GET", "/movies.txt", token=False)[1], b"data")
+        self.assertIn("immutable", self.ask("GET", "/_next/static/a.js", token=False)[0].getheader("Cache-Control"))
+        for path in ("/../outside.html", "/%2e%2e/outside.html", "/link", "/nothing", "/_next", "/%00"):
+            self.assertEqual(self.ask("GET", path)[0].status, 404, path)
+        self.assertIn(b"admin.js", self.ask("GET", "/admin", token=False)[1])  # Until the build has its own.
+        (out / "admin").mkdir()
+        (out / "admin.html").write_text("Overview")
+        (out / "admin" / "library.html").write_text("Library")
+        (out / "admin" / "api").mkdir()
+        (out / "admin" / "api" / "state.html").write_text("no")
+        for path, page in (("/admin", b"Overview"), ("/admin/", b"Overview"), ("/admin/library", b"Library")):
+            self.assertEqual(self.ask("GET", path, token=False)[1], page)
+        self.assertEqual(self.ask("GET", "/admin/api/state", token=False)[0].status, 401)
+        self.assertEqual(self.ask("GET", "/api/library", token=False)[0].status, 401)
 
     def test_wrong_codes_close_pairing(self):
         for _ in range(5):

@@ -52,40 +52,11 @@ private fun folderCount(titles: List<FolderTitle>): String {
     ).joinToString("  ·  ").ifEmpty { "No videos yet" }
 }
 
-/** The folder's movies or shows, newest first. Focus stays on the tab until Down. */
+/** Why the folder couldn't be opened, and a way to try again. */
 @Composable
-internal fun FolderGrid(app: DenApp, kind: Kind, open: (TitleRef) -> Unit) {
-    val folder by app.folder.state.collectAsState()
-    val library by app.library.state.collectAsState()
-    var openedId by rememberSaveable { mutableStateOf<String?>(null) }
-    val titles = folder.titles.map { it.ref }.filter { it.kind == kind }
-    if (titles.isEmpty()) {
-        FolderEmpty(app, if (kind == Kind.Movie) "No movies in your folder" else "No shows in your folder")
-        return
-    }
-    val page = Page(titles, more = false)
-    androidx.compose.runtime.key(titles) {
-        TitleGrid(
-            cached = { page },
-            load = { page },
-            failed = "Can't open your folder",
-            empty = "",
-            openedId = openedId,
-            onOpen = { openedId = it.id; open(it) },
-            info = { resumeInfo(library, it) },
-            takeFocus = false,
-        )
-    }
-}
-
-/** Nothing to show from the folder: still looking, the reason it failed, or how to add something. */
-@Composable
-internal fun FolderEmpty(app: DenApp, title: String) {
-    when (val status = app.folder.status.collectAsState().value) {
-        FolderStatus.Loading -> Message("Looking in your folder…")
-        is FolderStatus.Failed -> Message("Can't open your folder", status.message, "Try again", { app.refreshFolder(now = true) })
-        FolderStatus.Idle -> Message(title, "Add videos to the folder on your computer, then look again.", "Look again", { app.refreshFolder(now = true) })
-    }
+internal fun FolderFailed(app: DenApp) {
+    val status = app.folder.status.collectAsState().value as? FolderStatus.Failed ?: return
+    Message("Can't open your folder", status.message, "Try again", { app.refreshFolder(now = true) }, takeFocus = false)
 }
 
 /** Settings › My folder: connects the folder a computer shares at home, then says what is in it. */
@@ -117,10 +88,6 @@ private fun FolderConnected(app: DenApp, address: FolderAddress, titles: List<Fo
         Label("Naming your videos")
         Help("Movies: Tears of Steel (2012).mp4\nShows: Show name/Season 1/Show name S01E02.mkv\nSubtitles: the video's name, then .en.srt")
         Help("Your catalog gets the names, to find posters. The videos stay on your home network.")
-    }
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Label("Managing it")
-        Help("Folders, keys, devices and where to play from are on ${address.name}'s admin page: http://${address.host}:${address.port}/admin")
     }
     if (leaving) {
         ConfirmDialog(

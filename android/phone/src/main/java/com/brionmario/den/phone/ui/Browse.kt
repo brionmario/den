@@ -106,10 +106,7 @@ internal fun CatalogCredit(app: PhoneApp) {
 fun BrowseScreen(app: PhoneApp, kind: Kind, open: (TitleRef) -> Unit, listState: LazyListState) {
     val noun = if (kind == Kind.Movie) "movies" else "shows"
     val folder by app.folder.state.collectAsState()
-    if (app.settings.state.collectAsState().value.folderOnly && folder.address != null) {
-        FolderGrid(app, kind, open)
-        return
-    }
+    val own = remember(folder, kind) { folder.titles.map { it.ref }.filter { it.kind == kind } }
     val genres = remember(kind) { Genre.rows(kind) }
     val prefs by app.settings.state.collectAsState()
     val tmdbState by app.catalog.tmdbState.collectAsState()
@@ -134,6 +131,7 @@ fun BrowseScreen(app: PhoneApp, kind: Kind, open: (TitleRef) -> Unit, listState:
     if (!filtering) {
         LazyColumn(state = listState, contentPadding = PaddingValues(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(Spacing.section), modifier = Modifier.fillMaxSize()) {
             item(key = "filters") { bar() }
+            if (own.isNotEmpty()) item(key = "folder") { Shelf("In your folder", own, open, info = { resumeInfo(library, it) }) }
             item(key = "popular") { CatalogShelf(app, "Popular $noun", kind, null, open, onLoaded = { list -> popularIds = list.map { it.id }.toSet() }) }
             if (trending) item(key = "trending") { CatalogShelf(app, "Trending $noun", kind, null, open, listing = Listing.Trending) }
             if (topRated) item(key = "top") { CatalogShelf(app, "Top rated $noun", kind, null, open, listing = Listing.TopRated) }
@@ -149,7 +147,7 @@ fun BrowseScreen(app: PhoneApp, kind: Kind, open: (TitleRef) -> Unit, listState:
         Text(summary, style = MaterialTheme.typography.bodySmall, color = Palette.muted, modifier = Modifier.padding(horizontal = Spacing.page, vertical = 8.dp))
         if (sort == null) {
             val why = filters.genre?.takeIf { it !in app.catalog.genres(kind) }?.let { "There is no ${it.label} genre for $noun here." }
-                ?: "These filters need TMDB. Add a TMDB key on your computer's admin page."
+                ?: "These filters aren't available right now."
             Message("Nothing to show", why, "Clear filters", ::clear)
         } else {
             key(kind, filtersKey, sort) {
@@ -225,7 +223,7 @@ private fun FilterBar(
         null -> emptyList()
     }
     panel?.let { facet -> ChoiceSheet(facet.title, groups, onDismiss = { panel = null }) }
-    locked?.let { facet -> TmdbSheet(facet, refused = tmdbState == com.brionmario.den.providers.KeyState.Refused, onDismiss = { locked = null }) }
+    locked?.let { facet -> TmdbSheet(facet, onDismiss = { locked = null }) }
 }
 
 /** A filter that needs TMDB, with a lock where its arrow would be. */
@@ -236,15 +234,14 @@ private fun LockedChip(label: String, onClick: () -> Unit) {
         onClick = onClick,
         label = { Text(label, color = Palette.muted) },
         leadingIcon = { AppIcon(R.drawable.ic_lock, contentDescription = null, size = 16.dp, tint = Palette.muted) },
-        modifier = Modifier.heightIn(min = 40.dp).semantics { stateDescription = "Needs a TMDB key" },
+        modifier = Modifier.heightIn(min = 40.dp).semantics { stateDescription = "Not available" },
     )
 }
 
-/** Why a locked filter is locked, and the way to Settings to unlock it. */
+/** Why a locked filter is locked. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun TmdbSheet(facet: Facet, refused: Boolean, onDismiss: () -> Unit) {
-    val openSettings = LocalOpenSettings.current
+private fun TmdbSheet(facet: Facet, onDismiss: () -> Unit) {
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Palette.surface) {
         Column(
             Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 24.dp, end = 24.dp, bottom = 16.dp),
@@ -252,15 +249,11 @@ private fun TmdbSheet(facet: Facet, refused: Boolean, onDismiss: () -> Unit) {
         ) {
             Text("Filter by ${facet.title.lowercase()}", style = MaterialTheme.typography.titleMedium, color = Palette.text)
             Text(
-                if (refused) "TMDB didn't accept the key. Replace it on your computer's admin page to filter by year, rating and language."
-                else "Year, rating and language filters come from TMDB. Add a free TMDB key on your computer's admin page to use them.",
+                "Only genres can be chosen right now. Year, rating and language come from TMDB, which isn't set up.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = Palette.muted,
             )
-            Button(onClick = { onDismiss(); openSettings("catalog") }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                Text(if (refused) "Check TMDB key" else "Add TMDB key")
-            }
-            TextButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Not now") }
+            Button(onClick = onDismiss, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("OK") }
         }
     }
 }
@@ -325,7 +318,7 @@ fun CategoryScreen(app: PhoneApp, category: Category, firstKind: Kind?, open: (T
     var kind by rememberSaveable { mutableStateOf(firstKind?.takeIf { it in kinds } ?: kinds.firstOrNull()) }
     val k = kind?.takeIf { it in kinds } ?: kinds.firstOrNull()
     if (k == null) {
-        Message("Nothing to show", "${category.label} needs TMDB. Add a TMDB key on your computer's admin page.")
+        Message("Nothing to show", "${category.label} isn't available right now.")
         return
     }
     val sorts = remember(category, k, prefs.providers) { app.catalog.sorts(category, k) }
@@ -389,7 +382,7 @@ private fun FindPage(app: PhoneApp, start: Filters, firstKind: Kind?, open: (Tit
         Text(listOfNotNull(filters.summary, count).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = Palette.muted, modifier = Modifier.padding(horizontal = Spacing.page, vertical = 8.dp))
         if (sort == null) {
             val why = filters.genre?.takeIf { it !in genres }?.let { "There is no ${it.label} genre for $noun here." }
-                ?: "These filters need TMDB. Add a TMDB key on your computer's admin page."
+                ?: "These filters aren't available right now."
             Message("Nothing to show", why)
         } else {
             key(kind, filtersKey, sort) {

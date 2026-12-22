@@ -1,0 +1,195 @@
+"""Run from server/: python3 -m unittest"""
+import importlib
+import importlib.util
+import io
+import json
+import subprocess
+import tempfile
+import unittest
+import zipfile
+from contextlib import redirect_stdout
+from pathlib import Path
+from unittest import mock
+
+import den_provider
+from den_find import NOT_YET, Problem
+
+
+class ProviderTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.base = Path(tmp.name).resolve()
+        self.folder, self.providers = self.base / "Den", self.base / "providers"
+        self.folder.mkdir()
+        self.providers.mkdir()
+
+    def run_one(self, body, kind="movie", title="Dune", year=2021, **more):
+        (self.providers / "custom" / "mine").mkdir(parents=True, exist_ok=True)
+        (self.providers / "custom" / "mine" / "provider.py").write_text("from pathlib import Path\n\ndef run(ask, save):\n    work = Path(ask['work'])\n" + "".join(f"    {line}\n" for line in body))
+        with redirect_stdout(io.StringIO()):
+            return den_provider.main("mine", {"DEN_TITLE": title, "DEN_YEAR": str(year), "DEN_KIND": kind, "DEN_ID": "tt1160419", "DEN_FOLDER": str(self.folder), **more}, self.providers)
+
+    def files(self):
+        return sorted(f.relative_to(self.folder).as_posix() for f in self.folder.rglob("*") if f.is_file())
+
+    def test_the_one_that_comes_with_den_finds_nothing(self):
+        self.assertEqual(den_provider.names()[0], "default")
+        with redirect_stdout(io.StringIO()):
+            self.assertEqual(den_provider.main("default", {"DEN_TITLE": "Dune", "DEN_KIND": "movie", "DEN_ID": "tt1", "DEN_FOLDER": str(self.folder)}), NOT_YET)
+        self.assertEqual(self.files(), [])
+
+    def test_one_made_from_it_downloads_a_match_and_asks_about_several(self):
+        mine = self.providers / "custom" / "mine"
+        mine.mkdir(parents=True)
+        (mine / "provider.py").write_text((den_provider.home("default") / "provider.py").read_text("utf-8") + """
+def process(ask):
+    store = [{"id": n, "name": "Dune " + n, "size": size} for n, size in (("a", 5), ("b", 6), ("c", 99))] + [{"id": "d", "name": "Dune d"}]
+    if ask["query"] != "Dune":
+        return None
+    return next((f for f in store if f["id"] == ask["choice"]), store)
+
+def download(ask, found):
+    path = os.path.join(ask["work"], "a.mkv")
+    with open(path, "w") as f:
+        f.write(found["id"])
+    return path
+
+import os
+""", "utf-8")
+        asked = self.base / "choices.json"
+
+        def run(**more):
+            with redirect_stdout(io.StringIO()):
+                return den_provider.main("mine", {"DEN_TITLE": "Dune", "DEN_KIND": "movie", "DEN_ID": "tt1", "DEN_FOLDER": str(self.folder), "DEN_SIZE_MOST": "50", "DEN_CHOICES": str(asked), **more}, self.providers)
+
+        self.assertEqual((run(DEN_TITLE="Other"), asked.exists()), (NOT_YET, False))
+        self.assertEqual((run(), self.files()), (NOT_YET, []))
+        self.assertEqual([(c["id"], c["size"]) for c in json.loads(asked.read_text())], [("a", 5), ("b", 6), ("d", None)])  # Not the one over the maximum.
+        self.assertEqual(run(DEN_CHOICE="b"), 0)
+        self.assertEqual((self.folder / self.files()[0]).read_text(), "b")
+
+    def test_the_film_in_a_folder(self):
+        self.assertEqual(self.run_one([
+            "d = work / 'got'; d.mkdir()", "(d / 'a.mkv').write_bytes(b'x' * 50)", "(d / 'a.en.srt').write_text('hi')",
+            "(d / 'a-sample.mkv').write_bytes(b'x' * 99)", "(d / 'read me.txt').write_text('no')", "save(d)"]), 0)
+        self.assertEqual(self.files(), ["Dune (2021) {imdb-tt1160419}/Dune (2021) {imdb-tt1160419}.en.srt", "Dune (2021) {imdb-tt1160419}/Dune (2021) {imdb-tt1160419}.mkv"])
+
+    def test_every_episode_in_a_folder(self):
+        self.run_one(["d = work / 'got'; d.mkdir()", "[(d / f'Other.Name.S01E0{n}.mkv').write_bytes(b'x') for n in (1, 2)]", "save(str(d))"], "series", "Show", 2010)
+        self.assertEqual(self.files(), [f"Show (2010) {{imdb-tt1160419}}/Season 01/Show S01E0{n}.mkv" for n in (1, 2)])
+
+    def test_one_over_the_maximum_is_not_saved(self):
+        film = ["(work / 'a.mkv').write_bytes(b'x' * 50)", "(work / 'bonus.mkv').write_bytes(b'x')", "save(work)"]
+        with self.assertRaisesRegex(Problem, "larger than your maximum"):  # Nor the bonus in its place.
+            self.run_one(film, DEN_SIZE_MOST="49")
+        self.assertEqual(self.files(), [])
+        self.assertEqual(self.run_one(film, DEN_SIZE_MOST="50"), 0)
+        self.run_one(["[(work / f'S01E0{n}.mkv').write_bytes(b'x' * n) for n in (1, 2, 3)]", "save(work)"], "series", "Show", 2010, DEN_SIZE_MOST="2")
+        self.assertEqual([f[-10:] for f in self.files() if "Show" in f], ["S01E01.mkv", "S01E02.mkv"])
+
+    def test_a_choice_is_the_title_asked_for_or_another(self):
+        def other(name, asked="Dune", kind="movie", made=2021, **more):
+            it = den_provider.another({"name": name, **more}, asked, kind, made, "tt1160419")
+            return "unsure" if it and it.get("unsure") else it and (it["title"], it["kind"], it["year"])
+        for name in ("Dune (2021), 1080p, MKV", "Dune.2021.2160p.mkv", "Dune, restored", "Dune", "Dune 2020", "Anything {imdb-tt1160419}"):
+            self.assertIsNone(other(name), name)
+        self.assertEqual(other("Dune Part Two (2024) 1080p"), ("Dune Part Two", None, 2024))
+        self.assertEqual([other(n) for n in ("Large", "1080p, MKV", "Arrival, 1080p")], ["unsure"] * 3)
+        self.assertEqual(other("Dune (1984).mkv"), ("Dune", None, 1984))
+        self.assertEqual(other("Dune S01 1080p"), ("Dune", "series", None))
+        self.assertIsNone(other("The.Wire.S04.1080p", "The Wire", "series", 2002))
+        self.assertIsNone(other("The Wire Season 4 (2006)", "The Wire", "series", 2002))
+        self.assertEqual(other("Fargo (1996)", "Fargo", "series", 2014), ("Fargo", None, 1996))
+        self.assertIsNone(other("Dune Part Two", exact=True))
+        self.assertEqual(other("Dune", exact=False, title="Dune World", category="series", year=2000), ("Dune World", "series", 2000))
+
+    def picked(self, body, own=None, kind="movie", title="Fargo", **more):
+        """Picks one from the list. Without den_worker.py nobody answers, so there is no DEN_RESULT."""
+        return self.run_one(body, kind, title, 2014, DEN_CHOICE="one", DEN_OWN=json.dumps(own) if own else "", **more)
+
+    EPISODES = ["[(work / f'Fargo.S01E0{n}.mkv').write_bytes(b'x' * n) for n in (1, 2)]", "save(work)"]
+
+    def test_another_title_is_saved_under_its_own_name(self):
+        self.picked(["(work / 'a.mkv').write_bytes(b'x')", "save(work / 'a.mkv')"], {"title": "Arrival", "kind": None, "year": 2016, "imdb": ""})
+        self.assertEqual(self.files(), ["Arrival (2016)/Arrival (2016).mkv"])
+
+    def test_a_show_picked_for_a_film_keeps_every_episode(self):
+        self.picked(self.EPISODES, {"title": "The Wire", "kind": None, "year": None, "imdb": "tt0306414"})
+        self.assertEqual(self.files(), [f"The Wire {{imdb-tt0306414}}/Season 01/The Wire S01E0{n}.mkv" for n in (1, 2)])
+
+    def test_the_files_say_what_it_is_when_the_name_does_not(self):
+        self.picked(self.EPISODES)
+        self.assertEqual(self.files(), [f"Fargo/Season 01/Fargo S01E0{n}.mkv" for n in (1, 2)])  # Without the film's year and ID.
+        self.picked(["(work / 'Fargo.1996.mkv').write_bytes(b'x')", "save(work / 'Fargo.1996.mkv')"], kind="series")
+        self.assertIn("Fargo (1996)/Fargo (1996).mkv", self.files())
+
+    def test_a_name_that_says_too_little_leaves_it_to_the_file(self):
+        unsure = {"title": "Large", "kind": None, "year": None, "imdb": "", "unsure": True}
+        for file in ("Arrival.2016.1080p.mkv", "x8841.mkv"):
+            self.picked([f"(work / {file!r}).write_bytes(b'x')", f"save(work / {file!r})"], unsure)
+        self.assertEqual(self.files(), ["Arrival (2016)/Arrival (2016).mkv", "Fargo (2014) {imdb-tt1160419}/Fargo (2014) {imdb-tt1160419}.mkv"])
+
+    def test_a_film_with_numbered_extras_is_a_film(self):
+        self.picked(["(work / 'a.mkv').write_bytes(b'x' * 9)", "(work / 'Making of S01E01.mkv').write_bytes(b'x')", "(work / 'Making of S01E02.mkv').write_bytes(b'x')", "save(work)"])
+        self.assertEqual(self.files(), ["Fargo (2014) {imdb-tt1160419}/Fargo (2014) {imdb-tt1160419}.mkv"])
+
+    def test_episodes_are_never_saved_as_a_film_nobody_picked(self):
+        with self.assertRaisesRegex(Problem, "several episodes, not a movie"):
+            self.run_one(self.EPISODES)
+        self.assertEqual(self.files(), [])
+
+    def test_the_maximum_is_for_each_episode_of_a_pack(self):
+        asked = self.base / "choices.json"
+        self.run_one(["return [{'id': n, 'name': n, 'size': 20, **more} for n, more in (('Fargo S01', {}), ('Fargo S02', {'episodes': 10}), ('Fargo S03', {'episodes': 2}), ('Fargo (2014)', {}))]"],
+                     title="Fargo", year=2014, DEN_SIZE_MOST="5", DEN_CHOICES=str(asked))
+        self.assertEqual([c["id"] for c in json.loads(asked.read_text())], ["Fargo S01", "Fargo S02"])
+
+    def test_its_folder_can_hold_more_code(self):
+        (self.providers / "custom" / "mine").mkdir(parents=True)
+        (self.providers / "custom" / "mine" / "made_up_helper.py").write_text("SIZE = 7\n")
+        self.run_one(["import made_up_helper", "(work / 'a.mkv').write_bytes(b'x' * made_up_helper.SIZE)", "save(work)"])
+        self.assertEqual((self.folder / self.files()[0]).stat().st_size, 7)
+
+    @unittest.skipUnless(importlib.util.find_spec("pip"), "pip isn't here")
+    def test_its_own_packages(self):
+        body = ["import made_up_package", "(work / 'a.mkv').write_bytes(b'x' * made_up_package.SIZE)", "save(work)"]
+        with self.assertRaisesRegex(Problem, "needs the package made_up_package.*--install mine"):
+            self.run_one(body)
+        home = self.providers / "custom" / "mine"
+        with zipfile.ZipFile(home / "made_up_package-1.0-py3-none-any.whl", "w") as wheel:  # Made here, so nothing is downloaded.
+            wheel.writestr("made_up_package.py", "SIZE = 9\n")
+            wheel.writestr("made_up_package-1.0.dist-info/METADATA", "Metadata-Version: 2.1\nName: made_up_package\nVersion: 1.0\n")
+            wheel.writestr("made_up_package-1.0.dist-info/WHEEL", "Wheel-Version: 1.0\nGenerator: den\nRoot-Is-Purelib: true\nTag: py3-none-any\n")
+            wheel.writestr("made_up_package-1.0.dist-info/RECORD", "")
+        (home / "requirements.txt").write_text("# What it needs\n./made_up_package-1.0-py3-none-any.whl\n")
+        quiet, run = {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}, subprocess.run
+        with redirect_stdout(io.StringIO()), mock.patch.object(subprocess, "run", lambda *a, **k: run(*a, **k, **quiet)):
+            den_provider.install("mine", self.providers)
+            importlib.invalidate_caches()  # Den runs each provider in a new process.
+            self.run_one(body)
+            self.assertEqual((self.folder / self.files()[0]).stat().st_size, 9)
+            (home / "requirements.txt").write_text("./gone-1.0-py3-none-any.whl\n")
+            with self.assertRaisesRegex(Problem, "couldn't be installed"):
+                den_provider.install("mine", self.providers)
+        self.assertTrue((home / "packages" / "made_up_package.py").is_file())  # Those that worked stay.
+        self.assertFalse((home / "packages.new").exists())
+
+    def test_a_file_from_elsewhere_is_copied_not_moved(self):
+        film = self.base / "film.mkv"
+        film.write_bytes(b"x")
+        self.run_one([f"save({str(film)!r})"])
+        self.assertTrue(film.exists())
+        self.assertEqual(len(self.files()), 1)
+
+    def test_what_goes_wrong_is_said_without_its_words(self):
+        for body, said in ((["save(work / 'gone.mkv')"], "gave a file that isn't there"), (["save(work)"], "gave no video"),
+                           (["raise OSError('s3cret')"], r"failed \(OSError, line 5\)"), (["return ("], "failed \\(SyntaxError")):
+            with self.assertRaisesRegex(Problem, said) as e:
+                self.run_one(body)
+            self.assertNotIn("s3cret", str(e.exception))
+            self.assertEqual(list(self.folder.iterdir()), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

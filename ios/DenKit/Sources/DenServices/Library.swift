@@ -222,36 +222,94 @@ public func parseProgressKey(_ key: String) -> ProgressKeyParts {
     return ProgressKeyParts(String(decoding: chars[0..<start], as: UTF8.self), season, episode)
 }
 
+/** What of a profile's library is kept and shown: the owner's switches, and whether a private account is open. */
+public struct LibraryLimits: Sendable, Equatable {
+    /** The place in a video and what was watched are kept. */
+    public var keep = true
+    /** They show. */
+    public var history = true
+    /** Titles TMDB marks as adult show, on the watchlist too. */
+    public var adult = false
+
+    public init(keep: Bool = true, history: Bool = true, adult: Bool = false) {
+        self.keep = keep
+        self.history = history
+        self.adult = adult
+    }
+
+    func shown(_ all: LibraryData) -> LibraryData {
+        var d = keep && history ? all : LibraryData(titles: all.titles, historyStarted: all.historyStarted)
+        guard !adult else { return d }
+        let hidden = Set((d.titles.map(\.title) + d.recent + d.history.map(\.title)).filter { $0.adult == true }.map(\.id))
+        guard !hidden.isEmpty else { return d }
+        d.titles.removeAll { hidden.contains($0.title.id) }
+        d.recent.removeAll { hidden.contains($0.id) }
+        d.history.removeAll { hidden.contains($0.title.id) }
+        return d
+    }
+}
+
 /**
  * The personal library: membership, watched state and resume points, in one
  * JSON file in Application Support. Writes are serialized and atomic, off the main thread.
  */
 public final class Library: Perceptible, @unchecked Sendable {
     private let file: URL?
-    private let storage: Locked<LibraryData>
+    /** What is kept, and what of it shows. */
+    private struct Both {
+        var data: LibraryData { didSet { shown = limits.shown(data) } }
+        var limits = LibraryLimits() { didSet { if limits != oldValue { shown = limits.shown(data) } } }
+        private(set) var shown: LibraryData
+
+        init(_ data: LibraryData) {
+            self.data = data
+            shown = LibraryLimits().shown(data)
+        }
+    }
+    private let storage: Locked<Both>
     private let registrar = PerceptionRegistrar()
     private let writes = DispatchQueue(label: "com.brionmario.den.library", qos: .utility)
     private let pendingWrite = Locked(false)
+    private let changed = Locked(0)
+    /** False when there was no file, or it couldn't be read. */
+    let wasRead: Bool
 
     /** [dir] nil keeps the library in memory only. */
     public init(dir: URL?) {
         file = dir?.appendingPathComponent("library.json")
-        var data = Self.load(file)
+        let saved = Self.load(file)
+        wasRead = saved != nil
+        var data = saved ?? LibraryData()
         if !data.historyStarted {
             data.history = data.seededHistory()
             data.historyStarted = true
         }
-        storage = Locked(data)
+        storage = Locked(Both(data))
     }
 
     public var state: LibraryData {
         registrar.access(self, keyPath: \.state)
-        return storage.current
+        return storage.current.shown
     }
 
-    private static func load(_ file: URL?) -> LibraryData {
-        guard let file else { return LibraryData() }
-        guard let bytes = try? Data(contentsOf: file) else { return LibraryData() }
+    /** What the owner lets this profile keep, and what of it shows now. Nothing kept is deleted by it. */
+    public func limit(_ limits: LibraryLimits) {
+        guard storage.current.limits != limits else { return }
+        registrar.withMutation(of: self, keyPath: \.state) { storage.withLock { $0.limits = limits } }
+    }
+
+    private var keeps: Bool { storage.current.limits.keep }
+
+    /** All that is kept, also what doesn't show. */
+    var everything: LibraryData { storage.current.data }
+    /** Goes up with each change. */
+    var revision: Int { changed.current }
+
+    /** What the computer had joined this. */
+    func take(_ data: LibraryData) { change { $0 = data } }
+
+    private static func load(_ file: URL?) -> LibraryData? {
+        guard let file, let bytes = try? Data(contentsOf: file) else { return nil }
         do {
             return try JSONDecoder().decode(LibraryData.self, from: bytes)
         } catch {
@@ -259,14 +317,15 @@ public final class Library: Perceptible, @unchecked Sendable {
             let copy = file.appendingPathExtension("unreadable")
             try? FileManager.default.removeItem(at: copy)
             try? FileManager.default.copyItem(at: file, to: copy)
-            return LibraryData()
+            return nil
         }
     }
 
     private func change(_ transform: (inout LibraryData) -> Void) {
         registrar.withMutation(of: self, keyPath: \.state) {
-            storage.withLock { transform(&$0) }
+            storage.withLock { transform(&$0.data) }
         }
+        changed.withLock { $0 += 1 }
         guard let file else { return }
         // Several changes in a row are written once, with the latest state.
         let scheduled = pendingWrite.withLock { pending -> Bool in
@@ -277,7 +336,7 @@ public final class Library: Perceptible, @unchecked Sendable {
         guard scheduled else { return }
         writes.async { [storage, pendingWrite] in
             pendingWrite.withLock { $0 = false }
-            let snapshot = storage.current
+            let snapshot = storage.current.data
             guard let bytes = try? JSONEncoder().encode(snapshot) else { return }
             try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
             try? bytes.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
@@ -302,12 +361,14 @@ public final class Library: Perceptible, @unchecked Sendable {
     }
 
     public func touch(_ title: TitleRef) {
+        guard keeps else { return }
         change { data in
             data.recent = Array(([title] + data.recent.filter { $0.id != title.id }).prefix(30))
         }
     }
 
     public func record(_ title: TitleRef, season: Int?, episode: Int?, positionMs: Int, durationMs: Int?, watched: Bool) {
+        guard keeps else { return }
         change { data in
             let key = progressKey(title.id, season: season, episode: episode)
             let before = data.progress[key]
@@ -346,12 +407,14 @@ public final class Library: Perceptible, @unchecked Sendable {
     }
 
     public func setWatched(_ id: String, season: Int?, episode: Int?, watched: Bool) {
+        guard keeps else { return }
         change { data in
             data.progress[progressKey(id, season: season, episode: episode)] = WatchProgress(positionMs: 0, durationMs: nil, watched: watched, updatedAt: wallMs())
         }
     }
 
     public func rememberRelease(_ titleId: String, _ release: SavedRelease) {
+        guard keeps else { return }
         change { $0.lastRelease[titleId] = release }
     }
 

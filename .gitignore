@@ -15,5 +15,14 @@ dist/
 # Your own keys and signing settings
 ios/Local.xcconfig
 
+# Your own providers can hold an address or a key
+server/store/providers/*
+!server/store/providers/default/
+!server/store/providers/custom/
+server/store/providers/*/packages*/
+
 # Python's compiled files
 __pycache__/
+
+# Claude Code settings for this computer only
+.claude/settings.local.json

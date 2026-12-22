@@ -76,7 +76,7 @@ public final class OpenSubtitles: Sendable {
     }
 
     private func send(_ path: String, _ post: Data? = nil) async throws -> String {
-        guard let via = via() else { throw ProviderException.computer("OpenSubtitles has no key yet. Add one on your computer's admin page.") }
+        guard let via = via() else { throw ProviderException.computer("OpenSubtitles isn't set up.") }
         guard isHeaderSafe(via.token), let url = URL(string: via.base + path) else { throw ProviderException.credentialRejected(service: Self.NAME) }
         await gate.lock()
         let wait = lastRequest.current + spacingMs - wallMs()

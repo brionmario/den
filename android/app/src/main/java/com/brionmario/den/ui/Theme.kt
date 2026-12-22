@@ -6,32 +6,32 @@ import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.darkColorScheme
 
-/** Den's Midnight Violet. Surfaces stay dark and neutral; violet marks focus, choices and primary actions. */
+/** Den's Ink, the look every app starts with. White marks what the D-pad is on; a light grey marks choices, progress and main buttons at rest, so the two stay apart. */
 object Palette {
-    val background = Color(0xFF101116)
-    val surface = Color(0xFF1C1D27)
-    val surfaceHigh = Color(0xFF252633)
-    val text = Color(0xFFF2F0F8)
-    val muted = Color(0xFF92929F)
-    val accent = Color(0xFF8175E8)
-    val onAccent = Color(0xFF101116)
-    /** Lavender: the focus fill and violet text that must read on a light fill. */
-    val accentHigh = Color(0xFFC5BDFB)
-    /** What the D-pad is on: a lavender fill with dark content. */
+    val background = Color(0xFF08080A)
+    val surface = Color(0xFF1C1C20)
+    val surfaceHigh = Color(0xFF2A2A2F)
+    val text = Color(0xFFF7F7F8)
+    val muted = Color(0xFFA9A9AE)
+    val accent = Color(0xFFC4C4CA)
+    val onAccent = Color(0xFF08080A)
+    /** White: the focus fill. */
+    val accentHigh = Color(0xFFFFFFFF)
+    /** What the D-pad is on: a white fill with dark content. */
     val focus = accentHigh
-    val onFocus = Color(0xFF101116)
-    /** Violet that reads on the [focus] fill. */
-    val accentOnFocus = Color(0xFF4A3FB0)
-    /** A faint violet wash behind accent text. */
-    val accentWash = Color(0xFF26233F)
+    val onFocus = Color(0xFF08080A)
+    /** The accent on the [focus] fill. */
+    val accentOnFocus = Color(0xFF3A3A40)
+    /** A faint wash behind accent text. */
+    val accentWash = Color(0xFF2C2C32)
     val error = Color(0xFFFF8A80)
     val ok = Color(0xFF7BD88F)
     /** A panel on the background (settings detail). */
-    val panel = Color(0xFF16171F)
+    val panel = Color(0xFF131316)
     /** A card inside a panel. */
-    val raised = Color(0xFF20212C)
-    val outline = Color(0xFF30313D)
-    val hairline = Color(0xFF282934)
+    val raised = Color(0xFF1F1F23)
+    val outline = Color(0xFF46464D)
+    val hairline = Color(0xFF36363C)
 }
 
 /**
@@ -54,6 +54,11 @@ fun DenTheme(content: @Composable () -> Unit) {
             onPrimary = Palette.onAccent,
             secondary = Palette.accent,
             onSecondary = Palette.onAccent,
+            // The selected tab, while focus is elsewhere.
+            primaryContainer = Palette.surfaceHigh,
+            onPrimaryContainer = Palette.text,
+            secondaryContainer = Palette.surfaceHigh,
+            onSecondaryContainer = Palette.text,
             background = Palette.background,
             onBackground = Palette.text,
             surface = Palette.surface,

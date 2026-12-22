@@ -19,7 +19,6 @@ struct HomeScreen: View {
     private var featured: [TitleRef] {
         let own = app.folder.titles()
         let pictured = own.filter { !FolderLibrary.isUnmatched($0) }
-        if app.folderOnly { return Array((pictured.isEmpty ? own : pictured).prefix(6)) }
         var seen = Set<String>()
         return Array((pictured.prefix(3) + popular).filter { seen.insert("\($0.kind)|\(FolderName.key($0.name))").inserted }.prefix(7))
     }
@@ -31,8 +30,9 @@ struct HomeScreen: View {
             let only = app.folderOnly
             let own = app.folder.titles()
             let ownIds = Set(own.map(\.id))
+            // What isn't in the folder can't be carried on with while Den plays only from there.
             let continuing = library.continueWatching().filter { !only || ownIds.contains($0.id) }
-            let saved = library.titles.map(\.title).filter { !only || ownIds.contains($0.id) }
+            let saved = library.titles.map(\.title)
             let featured = self.featured
             // Trending and Top rated need a provider that has them (TMDB); without one they are left out.
             let trending = app.catalog.listingSource(.trending) != nil
@@ -45,51 +45,37 @@ struct HomeScreen: View {
 
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: Spacing.section) {
-                    if !only && !categories.isEmpty { CategoryChips(categories: categories) }
+                    if !categories.isEmpty { CategoryChips(categories: categories) }
                     if !featured.isEmpty { FeaturedBanner(items: featured, height: bannerHeight, shown: $shown) }
                     FolderNotice()
-                    if only && own.isEmpty { FolderEmpty(what: "videos") }
                     ContinueShelf(items: continuing)
                     if !own.isEmpty {
                         WideShelf(title: "Recently added to your folder", items: Array(own.prefix(20)), open: app.openTitle, info: { resumeInfo(library, $0) }) { WatchlistMenu(title: $0) }
                     }
-                    if only {
-                        ForEach([Kind.movie, .series], id: \.self) { kind in
-                            WithPerceptionTracking {
-                                let list = app.folder.titles(kind)
-                                if !list.isEmpty {
-                                    Shelf(title: kindLabel(kind), items: Array(list.prefix(30)), open: app.openTitle, info: { resumeInfo(library, $0) },
-                                          more: { app.tab = kind == .movie ? .movies : .shows }) { WatchlistMenu(title: $0) }
-                                }
-                            }
-                        }
-                    }
                     if !saved.isEmpty {
                         Shelf(title: "Watchlist", items: saved, open: app.openTitle, info: { resumeInfo(library, $0) }) { WatchlistMenu(title: $0) }
                     }
-                    if !only {
-                        if trending {
-                            CatalogShelf(title: "Top 10 shows this week", kind: .series, listing: .trending, ranked: true)
-                            CatalogShelf(title: "Top 10 movies this week", kind: .movie, listing: .trending, ranked: true)
-                        }
-                        if let last = watched.first, app.catalog.extrasActive {
-                            SimilarShelf(title: last).id("because-\(last.id)")
-                        }
-                        CatalogShelf(title: trending ? "Popular shows" : "Top 10 shows", kind: .series, ranked: !trending, onLoaded: { popularShows = Set($0.map(\.id)) })
-                        if let row = genreRows.first {
-                            CatalogShelf(title: row.title, kind: row.kind, genre: row.genre, exclude: alreadyPopular(row.kind)).id("taste-\(row.genre)-\(row.kind)")
-                        }
-                        CatalogShelf(title: trending ? "Popular movies" : "Top 10 movies", kind: .movie, ranked: !trending, onLoaded: { popularMovies = Set($0.map(\.id)) })
-                        if genreRows.count > 1 {
-                            let row = genreRows[1]
-                            CatalogShelf(title: row.title, kind: row.kind, genre: row.genre, exclude: alreadyPopular(row.kind)).id("taste-\(row.genre)-\(row.kind)")
-                        }
-                        if topRated {
-                            CatalogShelf(title: "Top rated shows", kind: .series, listing: .topRated)
-                            CatalogShelf(title: "Top rated movies", kind: .movie, listing: .topRated)
-                        }
-                        CatalogCredit()
+                    if trending {
+                        CatalogShelf(title: "Top 10 shows this week", kind: .series, listing: .trending, ranked: true)
+                        CatalogShelf(title: "Top 10 movies this week", kind: .movie, listing: .trending, ranked: true)
                     }
+                    if let last = watched.first, app.catalog.extrasActive {
+                        SimilarShelf(title: last).id("because-\(last.id)")
+                    }
+                    CatalogShelf(title: trending ? "Popular shows" : "Top 10 shows", kind: .series, ranked: !trending, onLoaded: { popularShows = Set($0.map(\.id)) })
+                    if let row = genreRows.first {
+                        CatalogShelf(title: row.title, kind: row.kind, genre: row.genre, exclude: alreadyPopular(row.kind)).id("taste-\(row.genre)-\(row.kind)")
+                    }
+                    CatalogShelf(title: trending ? "Popular movies" : "Top 10 movies", kind: .movie, ranked: !trending, onLoaded: { popularMovies = Set($0.map(\.id)) })
+                    if genreRows.count > 1 {
+                        let row = genreRows[1]
+                        CatalogShelf(title: row.title, kind: row.kind, genre: row.genre, exclude: alreadyPopular(row.kind)).id("taste-\(row.genre)-\(row.kind)")
+                    }
+                    if topRated {
+                        CatalogShelf(title: "Top rated shows", kind: .series, listing: .topRated)
+                        CatalogShelf(title: "Top rated movies", kind: .movie, listing: .topRated)
+                    }
+                    CatalogCredit()
                 }
                 .padding(.top, 8)
                 .padding(.bottom, 16)
@@ -101,8 +87,7 @@ struct HomeScreen: View {
             .navigationTitle("")
             .navigationBarTitleDisplayMode(.inline)
             .bareToolbarItem(.compatLeading) { HomeLogo() }
-            .task(id: "\(only)|\(app.catalog.primaryName)") {
-                guard !only else { return }
+            .task(id: app.catalog.primaryName) {
                 async let shows = try? app.catalog.row(.series)
                 async let movies = try? app.catalog.row(.movie)
                 let (s, m) = await (shows ?? [], movies ?? [])

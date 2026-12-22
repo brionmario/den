@@ -37,6 +37,7 @@ fun MyDenScreen(app: PhoneApp, open: (TitleRef) -> Unit, play: (TitleRef) -> Uni
     val continuing = remember(library) { app.library.continueWatching(library).isNotEmpty() }
     val saved = remember(library.titles) { app.library.titles().take(ROW) }
     val watched = remember(library.history) { library.historyTitles().take(ROW) }
+    val asked = app.requests.state.collectAsState().value.waiting.map { it.ref }.asReversed()
     // Shows need their episode lists to say whether a new one is out; they load in the background.
     val details = remember { mutableStateMapOf<String, TitleDetail>() }
     LaunchedEffect(saved.map { it.id }) {
@@ -50,7 +51,7 @@ fun MyDenScreen(app: PhoneApp, open: (TitleRef) -> Unit, play: (TitleRef) -> Uni
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                AvatarDisc(profile.avatar, profile.theme, 56.dp)
+                AvatarDisc(profile.avatar, 56.dp)
                 Column {
                     Text(profile.name, style = MaterialTheme.typography.titleLarge, color = Palette.text)
                     Text("Switch profile", style = MaterialTheme.typography.bodyMedium, color = Palette.muted)
@@ -60,8 +61,9 @@ fun MyDenScreen(app: PhoneApp, open: (TitleRef) -> Unit, play: (TitleRef) -> Uni
         item(key = "folder") { FolderCard(app) }
         if (continuing) item(key = "continue") { ContinueShelf(app, open, play) }
         if (saved.isNotEmpty()) item(key = "saved") { Shelf("Watchlist", saved, open, info = { watchlistInfo(library, it, details[it.id], now) }, onMore = { openLibrary(false) }) }
+        if (asked.isNotEmpty()) item(key = "asked") { Shelf("Asked for", asked, open) }
         if (watched.isNotEmpty()) item(key = "watched") { Shelf("Recently watched", watched, open, info = { resumeInfo(library, it) }, onMore = { openLibrary(true) }) }
-        if (saved.isEmpty() && watched.isEmpty()) item(key = "empty") {
+        if (saved.isEmpty() && watched.isEmpty() && asked.isEmpty()) item(key = "empty") {
             Message("Nothing here yet", "What you save to your watchlist and what you watch shows up here.", action = "Find something", onAction = onBrowse)
         }
     }

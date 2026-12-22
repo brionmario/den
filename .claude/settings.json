@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "permissions": {
+    "ask": [
+      "Bash(git push)",
+      "Bash(git push *)"
+    ],
+    "deny": [
+      "Read(./ios/Local.xcconfig)",
+      "Edit(./ios/Local.xcconfig)",
+      "Read(~/.config/den-server/**)",
+      "Edit(~/.config/den-server/**)",
+      "Read(./server/store/providers/custom/**)",
+      "Edit(./server/store/providers/custom/**)"
+    ]
+  }
+}

@@ -211,20 +211,11 @@ private struct FolderConnected: View {
                     }
                     if case .failed(let message) = app.folderStatus { Text(message).font(.footnote).foregroundStyle(Palette.muted) }
                     Button("Look for new videos") { Task { await app.refreshFolder(now: true) } }.disabled(app.folderStatus == .loading)
-                } footer: {
-                    Text("To share a different folder, change it on the admin page.")
-                }
-                Section {
-                    if let admin = app.folder.state.address?.admin { Link(destination: admin) { Text("Open the admin page") } }
-                } header: {
-                    SectionTitle("Managing it")
-                } footer: {
-                    Text("Folders, keys and where to play from are set on your computer's admin page, for every device at once.")
                 }
                 Section {
                     Button("Disconnect", role: .destructive) { leaving = true }
                 } footer: {
-                    Text("Names like \"Film (2019).mkv\" and \"Show S01E02.mkv\" get their poster and details: the title is looked up in your catalog. A name that can't be matched for certain is shown as it is. To settle one, choose its title on the admin page.")
+                    Text("Names like \"Film (2019).mkv\" and \"Show S01E02.mkv\" get their poster and details: the title is looked up in your catalog. A name that can't be matched for certain is shown as it is.")
                 }
             }
             .settingsPage("My folder")

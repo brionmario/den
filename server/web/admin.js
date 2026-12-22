@@ -9,9 +9,9 @@
   var known = load('adminKnown')
   var ICONS = {
     overview: 'M4 11l8-7 8 7v9H4z', library: 'M4 6h6l2 2h8v11H4z', devices: 'M3 5h13v10H3zM7 19h5M18 9h3v10h-3z',
-    source: 'M4 5h16v14H4zM10 9l5 3-5 3z', requests: 'M6 4h12v16l-6-4-6 4z', keys: 'M14 10a4 4 0 1 0-3.5 4L13 16.5h2.5V19H18v2h3v-3l-7-7z', server: 'M4 5h16v6H4zM4 13h16v6H4zM8 8h.01M8 16h.01', out: 'M10 5H5v14h5M14 8l4 4-4 4M18 12H9'
+    source: 'M4 5h16v14H4zM10 9l5 3-5 3z', requests: 'M6 4h12v16l-6-4-6 4z', logs: 'M4 6h16M4 10h10M4 14h16M4 18h10', keys: 'M14 10a4 4 0 1 0-3.5 4L13 16.5h2.5V19H18v2h3v-3l-7-7z', server: 'M4 5h16v6H4zM4 13h16v6H4zM8 8h.01M8 16h.01', out: 'M10 5H5v14h5M14 8l4 4-4 4M18 12H9'
   }
-  var PAGES = [['overview', 'Overview'], ['library', 'Library'], ['source', 'Play from'], ['requests', 'Requests'], ['keys', 'API keys'], ['devices', 'Devices'], ['server', 'Server']]
+  var PAGES = [['overview', 'Overview'], ['library', 'Library'], ['requests', 'Requests'], ['keys', 'API keys'], ['devices', 'Devices'], ['logs', 'Logs'], ['server', 'Server']]
   var ACCOUNTS = [
     ['torbox', 'TorBox', 'From torbox.app/settings. Your TorBox plan has to include API access.'],
     ['real_debrid', 'Real-Debrid', 'From real-debrid.com/apitoken.'],
@@ -193,7 +193,8 @@
   // ---- Pages
   function busy () {
     if (document.querySelector('.sheet')) return true
-    return Array.prototype.some.call(root.querySelectorAll('main input:not([type=checkbox])'), function (i) { return i === document.activeElement || i.value !== i.defaultValue })
+    return Array.prototype.some.call(root.querySelectorAll('main input:not([type=checkbox])'), function (i) { return i === document.activeElement || i.value !== i.defaultValue }) ||
+      Array.prototype.some.call(root.querySelectorAll('main option'), function (o) { return o.selected !== o.defaultSelected })
   }
   function route () {
     var r = location.hash.slice(2)
@@ -260,12 +261,14 @@
       var watching = state.devices.filter(function (d) { return d.watching }).length
       var lost = unmatched()
       var needs = []
-      function need (title, text, label, to) { needs.push(el('div', { class: 'row item' }, [two(title, text), button(label, function () { location.hash = '#/' + to })])) }
+      function need (title, text, label, to) { needs.push(el('div', { class: 'row item' }, [two(title, text), button(label, function () { unfolded = unfolded || to === 'library'; location.hash = '#/' + to })])) }
       state.folders.forEach(function (f) { if (!f.found) need("A folder can't be found", f.path, 'See folders', 'library') })
       if (!state.folders.length) need('No folder is shared', 'Choose the folder your videos are in.', 'Add a folder', 'library')
       if (!state.keys.tmdb) need('TMDB has no key', 'Den works without one; a free key adds cast, Trending and more titles.', 'Add a key', 'keys')
-      Object.keys(state.keys).forEach(function (k) { if (state.keys[k].refused) need(service(k) + ' refused its key', 'What it does in the apps stops until the key is replaced.', 'Replace the key', account(k) ? 'source' : 'keys') })
-      if (state.requests.length) need(plural(state.requests.length, 'title was', 'titles were') + ' requested', "Someone tried to play what isn't in your folder.", 'See requests', 'requests')
+      Object.keys(state.keys).forEach(function (k) { if (state.keys[k].refused) need(service(k) + ' refused its key', 'What it does in the apps stops until the key is replaced.', 'Replace the key', account(k) ? 'library' : 'keys') })
+      var failed = state.requests.filter(function (r) { return r.state === 'failed' }).length
+      if (state.worker && failed) need(plural(failed, 'request') + ' failed', "They couldn't be added to your folder.", 'See requests', 'requests')
+      if (!state.worker && state.requests.length) need(plural(state.requests.length, 'title was', 'titles were') + ' requested', "Someone tried to play what isn't in your folder.", 'See requests', 'requests')
       if (lost.length) need(plural(lost.length, 'title has no match', 'titles have no match'), 'They play, but have no poster or description.', 'Match them', 'library')
       function stat (n, what, more) { return el('div', {}, [el('b', { text: String(n) }), what, el('small', { text: more })]) }
       return [
@@ -284,8 +287,7 @@
       var lost = unmatched()
       var chosen = groups().filter(function (t) { return t.chosen })
       var checked = state.checked === null ? 'Not yet' : state.checked < 60 ? 'Just now' : plural(Math.round(state.checked / 60), 'minute') + ' ago'
-      return [
-        head('Library', 'The folders this computer shares. The server only reads them.'),
+      var yours = [
         state.folders.length ? table('Shared folders', ['Folder', 'Videos', 'Last checked', ''], state.folders.map(function (f) {
           return [two(f.path.split(/[\\/]/).filter(Boolean).pop() || f.path, f.path), f.found ? plural(f.videos, 'video') : "Can't be found", checked, button('Stop sharing', function () {
             var b = this
@@ -293,6 +295,8 @@
           }, 'line')]
         })) : el('p', { class: 'muted', text: 'No folder is shared.' }),
         el('div', { class: 'row' }, [button('Add a folder', browse, 'main'), button('Look for new videos', function () { known = {}; act(this, 'rescan', {}, 'The folders were read again.') })]),
+        state.worker ? storeCard() : null,
+        state.worker ? wantedCard() : null,
         lost.length ? el('div', { class: 'group' }, [el('h2', { text: 'No match yet' }), table('Videos with no match', ['File', 'Read as', ''], lost.map(function (t) {
           var file = t.files[0].path.split('/').pop()
           return [t.files.length > 1 ? two(file, 'and ' + plural(t.files.length - 1, 'more file')) : file, t.name.title + (t.name.year ? ', ' + t.name.year : '') + (t.name.kind === 'series' ? ' (show)' : ''), button('Choose a title', function () { choose(t) })]
@@ -301,33 +305,28 @@
           return [t.files[0].path.split('/').pop(), t.files[0].matchName || t.id, button('Undo', function () { act(this, 'match', { ids: t.files.map(function (f) { return f.id }), imdb: null }, 'The file is matched by its name again.') }, 'line')]
         }))]) : null
       ]
-    },
-
-    source: function () {
-      var local = state.source === 'local'
+      var folded = el('details', { class: 'folded', ontoggle: function () { unfolded = this.open } }, [
+        el('summary', { class: 'box row' }, [
+          el('div', { class: 'grow' }, [el('h2', { text: state.worker ? 'Your folder and movie store' : 'Your folder' }), el('p', { class: 'muted', text: 'Still used for your own videos, and by Den in a browser.' })])
+        ])
+      ].concat(yours))
+      folded.open = unfolded
       return [
-        head('Play from', 'One choice for every device. You can switch back at any time; keys stay saved.'),
-        el('div', { class: 'keys' }, [
-          el('div', { class: 'box' }, [
-            el('div', { class: 'row' }, [
-              el('div', { class: 'grow' }, [el('h2', { text: 'My folder' }), el('p', { class: 'muted', text: "Only the videos on this computer. Playing a title you don't have adds it to Requests." })]),
-              local ? el('span', { class: 'state ok', text: 'In use' }) : button('Use my folder', function () { act(this, 'source', { source: 'local' }, 'Every device now plays from your folder.') }, 'main')
-            ])
-          ])
-        ].concat(ACCOUNTS.map(function (a) {
-          return keyCard(a[0], a[1], 'Any title, through your ' + a[1] + ' account. Videos in your folder still play from this computer.', a[2])
-        }))),
-        el('p', { class: 'muted', text: 'Apps change the next time they check this computer. Den in a browser always plays from your folder.' })
-      ]
+        head('Library', 'Where every device plays from, and the folders' + (state.worker ? ' and movie store' : '') + ' behind it.'),
+        playFrom()
+      ].concat(state.source === 'local' ? yours : [folded])
     },
 
     requests: function () {
       return [
-        head('Requests', "Titles someone tried to play that aren't in your folder. Add the file yourself; the request then clears and the app that asked says it is ready."),
-        state.requests.length ? table('Requested titles', ['Title', 'Asked by', 'When', ''], state.requests.map(function (r) {
-          return [two(r.name, (r.year ? r.year + ', ' : '') + (r.kind === 'series' ? 'Show' : 'Movie')), r.by.join(', '), ago(r.at), button('Remove', function () {
-            act(this, 'request-remove', { ids: [r.id] }, r.name + ' was removed from the list.')
-          }, 'line')]
+        head('Requests', "Titles someone tried to play that aren't in your folder. " + (state.finds ? 'Den looks for each one on this computer and its drives, and copies it in.' : state.worker ? 'Your script runs for each one.' : 'Add the file yourself.') + ' Once the file is in your folder, the request clears and the app that asked says it is ready.'),
+        state.requests.length ? table('Requested titles', state.worker ? ['Title', 'Asked by', 'When', 'State', ''] : ['Title', 'Asked by', 'When', ''], state.requests.map(function (r) {
+          var how = { waiting: ['Waiting', ''], working: ['Working', ''], done: [state.finds ? 'Copied in' : 'Script finished', ' ok'], failed: ['Failed', ' warn'], missing: ['Not here yet', ''], choose: ['Waiting for a choice', ' warn'] }[r.state]
+          var remove = button('Remove', function () { act(this, 'request-remove', { ids: [r.id] }, r.name + ' was removed from the list.') }, 'line')
+          var again = (r.state === 'failed' || r.state === 'done' || r.state === 'missing' || r.state === 'choose') && button(r.state === 'missing' || r.state === 'choose' ? 'Look again' : 'Try again', function () { act(this, 'request-retry', { id: r.id }, r.name + ' is waiting to run again.') }, 'line')
+          var row = [two(r.name, (r.year ? r.year + ', ' : '') + (r.kind === 'series' ? 'Show' : 'Movie')), r.by.join(', '), ago(r.at)]
+          if (!state.worker) return row.concat(remove)
+          return row.concat(el('div', {}, [el('span', { class: 'state' + how[1], text: how[0] + (r.progress === undefined ? '' : ' ' + r.progress + '%') }), r.note && el('small', { text: ' ' + r.note })]), el('div', { class: 'row' }, [again, remove]))
         })) : el('p', { class: 'muted', text: 'Nothing is requested.' })
       ]
     },
@@ -353,6 +352,15 @@
           }, 'line')]
         })) : el('p', { class: 'muted', text: 'No device is paired yet.' }),
         el('p', { class: 'muted', text: 'A removed device has to be paired again with a new code.' })
+      ]
+    },
+
+    logs: function () {
+      var box = el('div', { class: 'log', role: 'log', 'aria-label': 'Log', tabindex: '0' })
+      showLog(box)
+      return [
+        head('Logs', 'What this computer is doing for each request, as it happens. It starts empty when you restart the server.'),
+        box
       ]
     },
 
@@ -393,6 +401,81 @@
   function service (id) { return { tmdb: 'TMDB', torbox: 'TorBox', real_debrid: 'Real-Debrid', all_debrid: 'AllDebrid', opensubtitles: 'OpenSubtitles' }[id] }
   function account (id) { return ACCOUNTS.some(function (a) { return a[0] === id }) }
   var replacing = {}
+  var unfolded = false  // The folder's part of Library, while an online account is in use.
+  function playFrom () {
+    var local = state.source === 'local'
+    return el('div', { class: 'group' }, [
+      el('div', {}, [el('h2', { text: 'Play from' }), el('p', { class: 'muted', text: 'One choice for every device. You can switch back at any time; keys stay saved.' })]),
+      el('div', { class: 'keys' }, [
+        el('div', { class: 'box' }, [
+          el('div', { class: 'row' }, [
+            el('div', { class: 'grow' }, [el('h2', { text: 'My folder' }), el('p', { class: 'muted', text: "Only the videos on this computer. Playing a title you don't have adds it to Requests." })]),
+            local ? el('span', { class: 'state ok', text: 'In use' }) : button('Use my folder', function () { act(this, 'source', { source: 'local' }, 'Every device now plays from your folder.') }, 'main')
+          ])
+        ])
+      ].concat(ACCOUNTS.map(function (a) {
+        return keyCard(a[0], a[1], 'Any title, through your ' + a[1] + ' account. Videos in your folder still play from this computer.', a[2])
+      }))),
+      el('p', { class: 'muted', text: 'Apps change the next time they check this computer. Den in a browser always plays from your folder.' })
+    ])
+  }
+
+  function storeCard () {
+    var list = state.providers.list
+    if (!list.some(function (s) { return s.name === state.provider })) list = list.concat({ name: state.provider, image: null, missing: true })
+    return el('div', { class: 'box' }, [
+      el('h2', { text: 'Movie store' }),
+      el('p', { class: 'muted', text: "Where Den gets a title that isn't on this computer. Choose one." }),
+      el('div', { class: 'stores' }, list.map(function (s) {
+        var used = s.name === state.provider
+        var words = s.name.replace(/[_-]+/g, ' ').trim()
+        var title = words.charAt(0).toUpperCase() + words.slice(1)
+        return el('button', { type: 'button', class: 'store', 'aria-pressed': String(used), onclick: function () {
+          if (!used) act(this, 'provider', { name: s.name }, 'Den gets titles from ' + title + ' now.')
+        } }, [
+          el('span', { class: 'art' }, [s.image === null ? icon('library') : el('img', { alt: '', src: '/admin/api/provider-image?name=' + encodeURIComponent(s.name) + '&v=' + s.image })]),
+          el('span', { text: title }),
+          s.missing ? el('span', { class: 'state warn', text: 'File is missing' }) : used ? el('span', { class: 'state ok', text: 'In use' }) : null
+        ])
+      })),
+      el('p', { class: 'muted', text: 'Your own stores go in ' + state.providers.folder + ' on this computer. Default finds nothing: copy its folder there to write one, and add an image.png for its picture.' })
+    ])
+  }
+  function wantedCard () {
+    var want = state.want
+    function size (label, name, empty) {
+      return field(label, { name: name, value: want[name] === null ? '' : String(want[name]), inputmode: 'decimal', autocomplete: 'off', placeholder: empty })
+    }
+    return el('form', { class: 'box', onsubmit: function (e) {
+      e.preventDefault()
+      var f = this
+      var sizes = ['from', 'to', 'most'].map(function (n) { var typed = f.querySelector('[name=' + n + ']').value.trim().replace(',', '.'); return typed ? Number(typed) : null })
+      var given = sizes.filter(function (n) { return n !== null })
+      if (given.some(function (n, i) { return !(n >= 0.01 && n <= 1000) || (i && n < given[i - 1]) })) {
+        f.querySelector('.error').textContent = 'Use sizes from 0.01 to 1000 GB, each no smaller than the one before.'
+        return
+      }
+      act(f, 'want', { format: f.querySelector('select').value || null, from: sizes[0], to: sizes[1], most: sizes[2], atOnce: Number(f.querySelector('[name=atOnce]').value) }, 'Saved.')
+    } }, [
+      el('h2', { text: 'Downloads' }),
+      el('p', { class: 'muted', text: 'Format and size are for each movie or episode from your movie store. Leave a size empty for no limit.' }),
+      el('div', { class: 'row ends' }, [
+        el('label', { class: 'grow' }, ['Preferred format', el('select', {}, [''].concat(state.providers.formats).map(function (f) {
+          var o = el('option', { value: f, text: f ? f.toUpperCase() : 'Any' })
+          o.defaultSelected = f === (want.format || '')
+          return o
+        }))]),
+        size('Preferred size from (GB)', 'from', 'Any'), size('Preferred size to (GB)', 'to', 'Any'), size('Maximum size (GB)', 'most', 'No maximum'),
+        el('label', { class: 'grow' }, ['Requests at once', el('select', { name: 'atOnce' }, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(function (n) {
+          var o = el('option', { value: String(n), text: String(n) })
+          o.defaultSelected = n === state.atOnce
+          return o
+        }))]), button('Save', null, 'main')
+      ]),
+      el('p', { class: 'muted', text: "More at once shares your connection and disk between them. Den never saves a file over the maximum. If the store can't decide between several, Den asks whoever wanted the title." }),
+      el('p', { class: 'error', role: 'alert' })
+    ])
+  }
   function keyCard (id, name, what, where) {
     var now = state.keys[id]
     var online = account(id)
@@ -533,6 +616,21 @@
     var main = root.querySelector('main')
     if (main) main.focus()
   })
+  function showLog (box) {
+    return get('log').then(function (r) {
+      var follow = !box.firstChild || box.scrollHeight - box.scrollTop - box.clientHeight < 40
+      box.textContent = ''
+      r.lines.forEach(function (l) {
+        box.appendChild(el('p', { class: l.kind }, [el('time', { text: new Date(l.at * 1000).toLocaleTimeString([], { hour12: false }) }), el('span', {}, [l.title ? el('b', { text: l.title }) : null, l.text])]))
+      })
+      if (!r.lines.length) box.appendChild(el('p', { text: 'Nothing has happened yet.' }))
+      if (follow) box.scrollTop = box.scrollHeight
+    }).catch(function (e) { if (e.status === 401) signIn(); else say(e.message) })
+  }
+  setInterval(function () {
+    var box = state && !document.hidden && route() === 'logs' && root.querySelector('.log')
+    if (box) showLog(box)
+  }, 2000)
   setInterval(tick, 1000)
   setInterval(function () {
     if (!state || document.hidden || busy() || (route() !== 'overview' && route() !== 'devices')) return

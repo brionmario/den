@@ -6,6 +6,7 @@ on a phone, a tablet or a TV. Used by den_server.py; standard library only.
 """
 import hashlib
 import hmac
+import http.client
 import ipaddress
 import json
 import os
@@ -15,17 +16,21 @@ import threading
 import time
 import urllib.error
 import urllib.request
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from urllib.parse import parse_qsl, quote, urlencode, urlsplit
+
+import den_provider
 
 ADMIN_COOKIE = "den_admin"
 DEFAULT_USER = DEFAULT_PASSWORD = "admin"
 MIN_PASSWORD = 8
 SESSION_SECONDS = 12 * 3600
+PRIVATE_SECONDS = 12 * 60 * 60  # How long a private account stays open in an app, at most.
 ITERATIONS = 310_000
 MAX_REPLY = 8 * 1024 * 1024
 DEBRID = ("real_debrid", "all_debrid", "torbox")
 LOCAL = "local"  # Play from the shared folders only.
+FIND = "find"  # What runs for a request, instead of a script's path: Den's own den_find.py.
 ID = r"[A-Za-z0-9_-]{1,64}"
 
 
@@ -36,6 +41,14 @@ def digest(token):
 def text(value, limit=80):
     """One line of plain text from a request, or an empty string."""
     return re.sub(r"[\x00-\x1f\x7f]+", " ", value).strip()[:limit] if isinstance(value, str) else ""
+
+
+def adult_query(rest, query, adult):
+    """A TMDB call with `include_adult` as this computer says, whatever the app sent. Only lists and searches take it."""
+    pairs = [(k, v) for k, v in parse_qsl(query, keep_blank_values=True) if k.lower() != "include_adult"]
+    if rest.lstrip("/").startswith(("search/", "discover/")):
+        pairs.append(("include_adult", "true" if adult else "false"))
+    return urlencode(pairs, quote_via=quote)
 
 
 def words(message):
@@ -105,42 +118,552 @@ class Devices:
             return out
 
 
+class Accounts:
+    """Everyone's profiles, the same on every device, and what the owner lets each one do.
+
+    There is always a Guest. A profile has no password: a switch says what Den keeps and shows, and keeps nothing
+    from someone who picks another profile. What a profile keeps is in den_kept.py.
+
+    A private account has a password of its own. What it asked for is on nobody else's list, nor on its own until
+    that password is typed; the app hides the rest it keeps in the same way.
+
+    Profiles were on each device before. The ones a device still has join these once: its first one is the Guest,
+    unless it was private or has a name, and others join by name.
+    """
+
+    SWITCHES = ("history", "share", "searches")
+    NEW = {**{s: True for s in SWITCHES}, "adult": False}  # As an account starts. The apps aren't told of `adult`.
+    GUEST, UNNAMED = "main", ("me", "guest")  # The first profile was "Me" on every device.
+    MOST, MOST_TITLES = 50, 2000
+    ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
+
+    def __init__(self, raw, save, forgotten=lambda profile: None):
+        raw = raw if isinstance(raw, dict) else {}
+        # Who asked for each title that was fetched, by key; "" is someone without an account. Oldest first.
+        self.asked = {k: list(v) for k, v in raw.get("asked", {}).items() if isinstance(v, list)}
+        # Of those, the ones a private account has that the owner lets everyone see.
+        self.shared = {k for k in raw.get("shared", []) if isinstance(k, str) and k in self.asked}
+        self.save, self.lock, self.forgotten = save, threading.Lock(), forgotten
+        # The private accounts, each with its password and what that opened. One whose profile is removed
+        # stays here, so that doesn't put its titles on everyone's list.
+        private = raw.get("private")
+        if not isinstance(private, dict):  # There was one "super admin" before.
+            private = {raw["super"]: raw.get("password")} if raw.get("super") else {}
+        self.private = {k: Account(v, save) for k, v in private.items() if isinstance(v, dict) and v.get("hash")}
+        # Which of these a device's own profile became, by "<device ID>/<its ID there>", and the devices that use these now.
+        self.became = {k: v for k, v in (raw.get("became") or {}).items() if isinstance(v, str)}
+        self.joined = {d for d in raw.get("joined") or [] if isinstance(d, str)}
+        rows = [r for r in raw.get("list", []) if isinstance(r, dict) and "id" in r]
+        self.rows = [{**self.NEW, **r} for r in rows if "device" not in r]
+        if not self._find(self.GUEST):
+            self.rows.insert(0, {**self.NEW, "id": self.GUEST, "name": "Guest", "avatar": "Bear", "theme": "Ink"})
+        for r in rows:
+            if "device" in r:
+                self._gather({**self.NEW, **r})
+
+    def data(self):
+        with self.lock:
+            return {"list": [dict(r) for r in self.rows], "private": {k: v.data() for k, v in self.private.items()}, "asked": {k: list(v) for k, v in self.asked.items()},
+                    "shared": sorted(self.shared), "became": dict(self.became), "joined": sorted(self.joined)}
+
+    def _find(self, key):
+        return next((r for r in self.rows if r["id"] == key), None)
+
+    def _place(self, device_id, theirs, name, private=False):
+        """The profile that one of a device's own is, or None when it is new here."""
+        if theirs == self.GUEST and name.lower() in self.UNNAMED and not private:
+            return self._find(self.GUEST)
+        others = {v for k, v in self.became.items() if k.startswith(device_id + "/")}  # Two on one device are two people.
+        if theirs != self.GUEST and theirs not in others and self._find(theirs):
+            return self._find(theirs)
+        return next((r for r in self.rows if r["name"].lower() == name.lower() and r["id"] not in others
+                     and not (private and r["id"] == self.GUEST)), None)
+
+    def _new(self, theirs, **about):
+        free = theirs != self.GUEST and not self._find(theirs) and theirs not in self.private
+        row = {**self.NEW, **about, "id": theirs if free else secrets.token_hex(6)}
+        self.rows.append(row)
+        return row
+
+    def _gather(self, r):
+        """One profile of one device, from when each device had its own. Nothing that was hidden shows because of it."""
+        old = f"{r['device']}/{r['id']}"
+        lock = self.private.pop(old, None)
+        row = self._place(r["device"], r["id"], r["name"], bool(lock))
+        if row and lock and row["id"] in self.private:
+            row = None  # Two passwords are two accounts.
+        about = {k: v for k, v in r.items() if k not in ("device", "id")}
+        if row is None:
+            row = self._new(r["id"], **about)
+        elif row["id"] == self.GUEST and not any(v == self.GUEST for v in self.became.values()):
+            row.update({k: v for k, v in about.items() if k != "name"})
+        else:
+            hers = bool(lock)  # The private one's choice counts, else the one that shows less.
+            for key, side, locked in ((row["id"], row, row["id"] in self.private), (old, r, hers)):
+                if side["share"] and not locked:  # What one of the two shared was everyone's, and stays so.
+                    self.shared |= {t for t, who in self.asked.items() if key in who}
+            if hers or row["id"] not in self.private:
+                row.update({s: r[s] if hers else row[s] and r[s] for s in self.SWITCHES})
+                row["adult"] = r["adult"] if hers else row["adult"] or r["adult"]
+        if lock:
+            self.private[row["id"]] = lock
+        self.became[old] = row["id"]
+        self.asked = {t: list(dict.fromkeys(row["id"] if k == old else k for k in who)) for t, who in self.asked.items()}
+
+    def join(self, data, device):
+        """The profiles a device had of its own, all of them. Gives which of these each one is, and what each may do.
+
+        A device that hasn't been updated sends them again and again, and goes on using its own IDs."""
+        given = data.get("profiles")
+        if not isinstance(given, list) or len(given) > self.MOST:
+            raise ServiceError(f"Send up to {self.MOST} profiles.")
+        with self.lock:
+            good = []
+            for p in given:
+                p = p if isinstance(p, dict) else {}
+                theirs, name = p.get("id"), text(p.get("name"), 40)
+                if not (isinstance(theirs, str) and self.ID.fullmatch(theirs) and name) or any(theirs == g[0] for g in good):
+                    raise ServiceError("Send each profile's ID and name.")
+                good.append((theirs, name, p))
+            ids, changed = {}, False
+            for theirs, name, p in good:
+                key = f"{device['id']}/{theirs}"
+                if key not in self.became:
+                    # One that was private there never becomes the Guest.
+                    row = self._place(device["id"], theirs, name, p.get("private") is True) or self._new(theirs, name=name, avatar=text(p.get("avatar"), 20), theme=text(p.get("theme"), 20))
+                    self.became[key], changed = row["id"], True
+                if self._find(self.became[key]):  # Else it was removed since.
+                    ids[theirs] = self.became[key]
+            told = {theirs: self._rules(self._find(row)) for theirs, row in ids.items()}
+        if changed:
+            self.save()
+        return {"accounts": told, "ids": ids}
+
+    def moved(self, device):
+        """The device has these profiles now, so its own IDs mean nothing any more."""
+        with self.lock:
+            new = device["id"] not in self.joined
+            self.joined.add(device["id"])
+        if new:
+            self.save()
+
+    def _rules(self, row):
+        return {**{s: row[s] for s in self.SWITCHES}, "private": row["id"] in self.private}
+
+    def everyone(self):
+        """For the apps: the profiles, and what each may do."""
+        with self.lock:
+            return {"profiles": [{k: r[k] for k in ("id", "name", "avatar", "theme")} for r in self.rows], "accounts": {r["id"]: self._rules(r) for r in self.rows}}
+
+    def rules(self, key):
+        with self.lock:
+            row = self._find(key)
+            return row and self._rules(row)
+
+    def keep(self, data):
+        """Adds a profile, or changes the name, animal and theme of one."""
+        wanted, name = data.get("id"), text(data.get("name"), 20)
+        if not (isinstance(wanted, str) and self.ID.fullmatch(wanted) and name):
+            raise ServiceError("Type a name.")
+        about = {"name": name, "avatar": text(data.get("avatar"), 20), "theme": text(data.get("theme"), 20)}
+        with self.lock:
+            row = self._find(wanted)
+            if row:
+                row.update(about)
+            elif wanted in self.private:
+                raise ServiceError("That profile can't be added.")
+            elif len(self.rows) >= self.MOST:
+                raise ServiceError(f"There can be up to {self.MOST} profiles.")
+            else:
+                self.rows.append({**self.NEW, **about, "id": wanted})
+        self.save()
+
+    def remove(self, key, owner=False):
+        """Takes a profile away with what it kept. The Guest stays, and only the owner may remove a private account."""
+        with self.lock:
+            row = self._find(key)
+            if row and (key == self.GUEST or key in self.private and not owner):
+                raise ServiceError("That profile can't be removed.")
+            self.rows = [r for r in self.rows if r is not row]
+        if row:
+            self.forgotten(key)
+            self.save()
+
+    def forget(self, device_id):
+        """The device was removed. The profiles aren't its own, so they stay."""
+        with self.lock:
+            self.became = {k: v for k, v in self.became.items() if not k.startswith(device_id + "/")}
+            self.joined.discard(device_id)
+        self.save()
+
+    def switch(self, data):
+        with self.lock:
+            row = self._find(data.get("key"))
+            changes = {s: data[s] for s in self.NEW if s in data}
+            if not row or not changes or not all(type(v) is bool for v in changes.values()):
+                raise ServiceError("That account isn't there any more.")
+            row.update(changes)
+        self.save()
+
+    def guard(self, key, password, requests=()):
+        """Makes an account private, or changes its password. None makes it an ordinary one again."""
+        with self.lock:
+            if not (self._find(key) or password is None and key in self.private):
+                raise ServiceError("That account isn't there any more.")
+            if password is not None and not (isinstance(password, str) and MIN_PASSWORD <= len(password) <= 256):
+                raise ServiceError(f"Use a password of at least {MIN_PASSWORD} characters.")
+            if password is None:
+                self.private.pop(key, None)
+                self.shared = {t for t in self.shared if any(k in self.private for k in self.asked.get(t, []))}
+            else:
+                self._settle(requests)
+                lock = self.private.setdefault(key, Account({}, lambda: None))
+        if password is not None:
+            lock.change(password)  # Closes what the last password opened.
+        self.save()
+
+    def unlocked(self, key, token):
+        """Whether what `key` keeps may be shown: it isn't private, or `token` came from its password."""
+        lock = self.private.get(key)
+        return lock is None or lock.signed_in(str(token or ""))
+
+    def adult(self, token):
+        """Whether `token` opened a private account that is marked as an adult's."""
+        with self.lock:
+            locks = [self.private.get(r["id"]) for r in self.rows if r["adult"]]
+        return bool(token) and any(lock and lock.signed_in(token) for lock in locks)
+
+    def give(self, title, key, share):
+        """Whether everyone sees a title this private account has. One that was here already becomes its own when they don't."""
+        with self.lock:
+            if not (isinstance(title, str) and (re.fullmatch(r"tt\d{7,10}", title) or title in self.asked)) or key not in self.private or type(share) is not bool:
+                raise ServiceError("That can't be changed any more.")
+            who = self.asked.pop(title, [])
+            if share:
+                self.shared.add(title)
+            else:
+                self.shared.discard(title)
+                who = [k for k in who if k in self.private]  # Nobody else's any more.
+            self.asked[title] = who if key in who else [*who, key]
+        self.save()
+
+    def _who(self, title):
+        """Who asked for a title. One whose profile was removed counts only when nobody else is left, or it was private."""
+        who = self.asked.get(title, [])
+        return [k for k in who if not k or k in self.private or self._find(k)] or who
+
+    def viewer(self, device, profile):
+        """The key of the profile a device says is watching, or "" when it isn't known."""
+        with self.lock:
+            key = profile if device["id"] in self.joined else self.became.get(f"{device['id']}/{profile}", profile)
+            return key if self._find(key) else ""
+
+    def _settle(self, requests):
+        """Fills in who asked for what is on the request list from before that was kept here."""
+        for r in requests:
+            known = self.asked.get(r["id"], [""])
+            if "" in known:
+                who = [self._asker(w) for w in r["who"]]
+                self.asked[r["id"]] = list(dict.fromkeys([*(k for k in known if k), *who])) or [""]
+
+    def _asker(self, who):
+        if who.get("account"):
+            return who["account"]
+        theirs = {v for k, v in self.became.items() if k.startswith(who["device"] + "/")}
+        if not who["profile"]:  # The apps leave out the name of their first one.
+            return self.became.get(f"{who['device']}/{self.GUEST}", "")
+        return next((r["id"] for r in self.rows if r["id"] in theirs and r["name"] == who["profile"]), "")
+
+    def asks(self, title, viewer, anew, requests=()):
+        """Someone asked for a title. `anew` when it isn't here and nobody else waits for it."""
+        with self.lock:
+            self._settle(r for r in requests if r["id"] == title)
+            others = [] if anew else self.asked.get(title, [""])  # Here or asked for with nothing kept: everyone's.
+            if anew:
+                self.shared.discard(title)
+            self.asked.pop(title, None)
+            self.asked[title] = others if viewer in others else [*others, viewer]
+            for old in list(self.asked)[:-self.MOST_TITLES]:
+                del self.asked[old]
+                self.shared.discard(old)
+        self.save()
+
+    def secret(self, title, viewer):
+        """Only private accounts asked for this one, and `viewer` isn't one of them."""
+        with self.lock:
+            who = self._who(title)
+            return bool(who) and viewer not in who and all(k in self.private for k in who)
+
+    @staticmethod
+    def title(item):
+        """The catalog ID of a file, when the admin page or its folder's name gives one."""
+        return item.get("match") or (re.findall(r"\{imdb-(tt\d+)\}", item["path"]) or [None])[-1]
+
+    def _kept(self, item):
+        """The key in `asked` for a file: its folder when that was chosen in place of another title, else its catalog ID."""
+        return next((k for p in PurePosixPath(item["path"]).parents if (k := f"in:{p}") in self.asked), None) or self.title(item)
+
+    def passes(self, title, folder, here):
+        """What was chosen for a title is another one, saved in `folder`, so whoever asked for the title has that. `here`: some of it was there."""
+        with self.lock:
+            tagged = self.title({"path": folder})
+            key = tagged or f"in:{folder}"
+            others = self.asked.get(key, [""]) if here else []
+            who = list(dict.fromkeys([*others, *self.asked.get(title, [""])]))
+            if not here:
+                self.shared.discard(key)
+            if not (here and key not in self.asked):  # It was everyone's already.
+                self.asked.pop(key, None)
+                self.asked[key] = who
+        self.save()
+
+    def hidden(self, item, viewer, token=""):
+        """Whether `viewer` doesn't see this one: those who asked for it are private or keep their downloads to themselves."""
+        with self.lock:
+            title = self._kept(item)
+            who = self._who(title)
+            if not who or title in self.shared or viewer in who and self.unlocked(viewer, token):
+                return False
+            return all(self._keeps(k) for k in who)
+
+    def _keeps(self, key):
+        row = self._find(key)
+        return key in self.private or bool(row) and not row["share"]
+
+    def titles(self, items):
+        """For the admin page: each title in the folder, the private accounts that asked for it, and whether everyone sees it."""
+        found = {}
+        for item in items:
+            wanted = self._kept(item)
+            if wanted and wanted not in found:
+                folder = next((p for p in reversed(item["path"].split("/")) if wanted in p), "") or wanted.rpartition("/")[2].replace("in:", "")
+                found[wanted] = item.get("matchName") or re.sub(r"\s*\{imdb-tt\d+\}.*", "", folder) or wanted
+        with self.lock:
+            return [{"id": k, "name": name, "by": [w for w in self._who(k) if w in self.private],
+                     "shared": k in self.shared or not self._who(k) or not all(self._keeps(w) for w in self._who(k))} for k, name in found.items()]
+
+    def shown(self):
+        """For the admin page. A private account that was removed is listed while it has titles."""
+        with self.lock:
+            rows = [{**{k: r[k] for k in ("name", "avatar", "theme", *self.NEW)}, "key": r["id"], "guest": r["id"] == self.GUEST, "private": r["id"] in self.private} for r in self.rows]
+            lost = [k for k in self.private if not self._find(k) and any(k in who for who in self.asked.values())]
+            return rows + [{"name": "Removed account", "avatar": "", "theme": "", "history": False, "share": False, "searches": False, "adult": False,
+                            "key": k, "guest": False, "private": True, "gone": True} for k in lost]
+
+
 class Requests:
-    """Titles someone tried to play that aren't in the folder: a list for the admin page, and nothing more."""
+    """Titles someone tried to play that aren't in the folder: a list for the admin page, and for den_worker.py.
+
+    A row is waiting, working, done, failed, choose: the movie store has several and someone who asked, or
+    the owner on the admin page, has to say which, or missing: not here yet, and looked for again later.
+    Only the worker moves it on; without one it just waits.
+    What was chosen can be another title. It is saved as that, and `became` is its path in the folder.
+    Each row keeps who asked: the device's own ID, as two can share a name, and the profile if it sent one. What a
+    profile asked for is its own on every device.
+    """
 
     MOST = 200
     ID = re.compile(r"[A-Za-z0-9:_-]{1,64}")
 
-    def __init__(self, rows, save):
+    def __init__(self, rows, save, log=None):
         self.rows, self.save, self.lock = [dict(r) for r in rows if isinstance(r, dict) and "id" in r], save, threading.Lock()
+        self.log = log
+        self.changed = threading.Event()  # Wakes the worker.
+        self.dropped = lambda row: None  # The worker ends the run of one that is removed.
+        self.busy = set()  # What runs now, by ID, so one removed and asked for anew meanwhile waits for the first run to end.
+        for r in self.rows:
+            r.pop("progress", None)
+            if "who" not in r:  # Kept by name only before.
+                r["who"] = [{"device": "", "name": n, "profile": ""} for n in r.get("by", [])]
+            r.pop("by", None)
+            if r.get("state") not in ("done", "failed") and not (r.get("state") == "choose" and r.get("choices")):
+                if r.get("state") == "missing":
+                    r.pop("next", None)  # Looked for again at once: a drive may be there now.
+                    r.pop("looks", None)
+                r["state"] = "waiting"  # Kept before there was a worker, or cut short when the server ended.
 
-    def add(self, data, device):
-        """True when it is new. Asking again only adds who asked."""
+    @staticmethod
+    def _asker(data, device, account):
+        return {"device": device["id"], "name": device["name"], "profile": text(data.get("profile"), 40), **({"account": account} if account else {})}
+
+    def add(self, data, device, account=""):
+        """True when it is new. Someone else asking for it only adds them."""
         wanted, kind, name, year = data.get("id"), data.get("kind"), text(data.get("name"), 200), data.get("year")
         if not (isinstance(wanted, str) and self.ID.fullmatch(wanted) and kind in ("movie", "series") and name):
             raise ServiceError("Send the title.")
         year = year if type(year) is int and 1800 < year < 2200 else None
+        asker = self._asker(data, device, account)
         with self.lock:
             row = next((r for r in self.rows if r["id"] == wanted), None)
-            if row and device in row["by"]:
-                return False
-            if row:
-                row["by"] = [*row["by"], device][-20:]
+            again = bool(row) and any(self._same(w, asker) for w in row["who"])
+            if again:
+                pass
+            elif row:
+                row["who"] = [*row["who"], asker][-50:]
+                if row["state"] == "done" and row.get("became"):  # The others settled for something else. Someone new wants the title itself.
+                    self._forget(row)
+                    row["state"] = "waiting"
             elif len(self.rows) >= self.MOST:
                 raise ServiceError("The request list is full. Remove some on the admin page.")
             else:
-                self.rows.append({"id": wanted, "kind": kind, "name": name, "year": year, "by": [device], "at": int(time.time())})
+                self.rows.append({"id": wanted, "kind": kind, "name": name, "year": year, "who": [asker], "at": int(time.time()), "state": "waiting"})
+        if self.log:
+            self.log.add(f"{device['name']} asked for it again. It is on the list already." if row else f"{device['name']} asked for it.", "", wanted, name)
+        if again:
+            return False
         self.save()
+        self.changed.set()
         return row is None
+
+    def take(self):
+        """The oldest one that is due, now being worked on, or None and the seconds until one is (None: nothing waits)."""
+        now = time.time()
+        with self.lock:
+            waiting = [r for r in self.rows if r["state"] in ("waiting", "missing") and r["id"] not in self.busy]
+            row = next((r for r in waiting if r.get("next", 0) <= now), None)
+            if row is None:
+                return None, min((r["next"] - now for r in waiting), default=None)
+            row["state"] = "working"
+            self.busy.add(row["id"])
+            return row, None
+
+    def over(self, row):
+        """Its run has ended."""
+        with self.lock:
+            self.busy.discard(row["id"])
+
+    def progress(self, row, percent):
+        """How far the script says it is. Kept in memory only: it is saved with the next change, and dropped on a restart."""
+        with self.lock:
+            if row["state"] == "working":
+                row["progress"] = percent
+
+    @staticmethod
+    def _same(who, asker):
+        if who.get("account") and asker.get("account"):
+            return who["account"] == asker["account"]
+        return who["profile"] == asker["profile"] and (who["device"] == asker["device"] or not who["device"] and who["name"] == asker["name"])
+
+    def queue(self, device, account=""):
+        """What a paired device may see, oldest first: which are its own, or its profile's. Of the rest only how far they are, for its place in the queue: not the
+        title, who asked or what the script printed."""
+        with self.lock:
+            rows = [(r, self._asked(r, device, account)) for r in self.rows]
+            return [{"id": r["id"] if mine else "", "state": r["state"], "progress": r.get("progress"), "mine": mine,
+                     **({**self._choices(r), **({"became": r["became"]} if r["state"] == "done" and r.get("became") else {})} if mine else {})}
+                    for r, mine in rows]
+
+    @staticmethod
+    def _choices(row):
+        """To pick from, by key: what the store calls each stays here, as it can be an address. `other` is for one that isn't the
+        title asked for: "movie", "series", or "title" when only its files will say."""
+        return {"choices": [{**{k: c[k] for k in ("key", "name", "size")}, "other": (c["own"]["kind"] or "title") if c.get("own") and not c["own"].get("unsure") else None}
+                            for c in row["choices"]]} if row["state"] == "choose" else {}
+
+    @staticmethod
+    def _forget(row):
+        """What was picked, and what came of it."""
+        for k in ("choice", "own", "became", "choices", "note"):
+            row.pop(k, None)
+
+    def unpick(self, row):
+        """What was picked is of no use, so the store is asked anew."""
+        with self.lock:
+            self._forget(row)
+
+    def became(self, row, path):
+        """What was picked is another title, and this is its first file in the folder. Saved with the row's next change."""
+        with self.lock:
+            row["became"] = path
+
+    @staticmethod
+    def _asked(row, device, account=""):
+        """Without a device it is the owner, who may answer for anyone."""
+        return device is None or any(account and w.get("account") == account or w["device"] == device["id"] or not w["device"] and w["name"] == device["name"] for w in row["who"])
+
+    def choose(self, data, device=None, account=""):
+        """Someone who asked picked one of the store's, or the owner did on the admin page."""
+        with self.lock:
+            row = next((r for r in self.rows if r["id"] == data.get("id") and r["state"] == "choose" and self._asked(r, device, account)), None)
+            one = next((c for c in row["choices"] if c["key"] == data.get("key")), None) if row else None
+            if not one:
+                raise ServiceError("That can't be chosen any more.")
+            del row["choices"]
+            row.update(state="waiting", choice=one["id"], own=one.get("own"))
+        if self.log:
+            self.log.add(f"{device['name'] if device else 'The admin page'} chose {one['name']}.", "", row["id"], row["name"])
+        self.save()
+        self.changed.set()
+
+    def arrived(self, data, device, account=""):
+        """This profile has them in its folder now. The others who asked still have to hear, so only its own part goes."""
+        ids = data.get("ids")
+        ids = [i for i in ids if isinstance(i, str)] if isinstance(ids, list) else []
+        asker = self._asker(data, device, account)
+        with self.lock:
+            for r in self.rows:
+                left = [w for w in r["who"] if not self._same(w, asker)]
+                if r["id"] in ids and len(left) != len(r["who"]):
+                    r["who"] = left
+                    if r["state"] != "working":
+                        r.pop("choices", None)
+                        r["state"] = "done"  # The file is there: nothing more to run.
+            self.rows = [r for r in self.rows if r["who"]]
+        self.save()
+
+    def shown(self):
+        """For the admin page: who asked, in words."""
+        return [{**{k: v for k, v in r.items() if k not in ("who", "choice", "choices", "own")}, **self._choices(r),
+                 "by": [f"{w['profile']} on {w['name']}" if w["profile"] else w["name"] for w in r["who"]]} for r in self.list()]
+
+    def mark(self, row, state, **more):
+        """How a run went. One removed meanwhile, or asked for anew since, is left alone."""
+        with self.lock:
+            if not any(r is row for r in self.rows):
+                return
+            for k in ("next", "note", "progress", "choices"):
+                row.pop(k, None)
+            row.update(state=state, **more)
+        self.save()
+
+    def retry(self, wanted):
+        with self.lock:
+            row = next((r for r in self.rows if r["id"] == wanted and r["state"] != "working"), None)
+            if row:
+                # What was picked is still wanted after a failure. Once it is here, or when nothing is, ask the store anew.
+                for k in ("next", "note", "tries", "looks", "choices", "became", *(["choice", "own"] if row["state"] in ("done", "choose") else [])):
+                    row.pop(k, None)
+                row["state"] = "waiting"
+        if row:
+            self.save()
+            self.changed.set()
+
+    def look_again(self):
+        """Another provider hasn't looked for any of them. Those that aren't here are due at once, and nothing is chosen."""
+        with self.lock:
+            for r in self.rows:
+                if r["state"] in ("missing", "choose"):
+                    r.update(state="missing", next=0)
+                if r["state"] != "working":
+                    for k in ("choice", "own", "choices"):
+                        r.pop(k, None)
+        self.save()
+        self.changed.set()
 
     def remove(self, ids):
         ids = [i for i in ids if isinstance(i, str)] if isinstance(ids, list) else []
         with self.lock:
-            before = len(self.rows)
+            gone = [r for r in self.rows if r["id"] in ids]
             self.rows = [r for r in self.rows if r["id"] not in ids]
-            gone = len(self.rows) != before
         if gone:
             self.save()
+        for row in gone:
+            self.dropped(row)
+
+    def wanted(self, row):
+        """Whether it is still on the list, and wasn't removed or asked for anew since."""
+        with self.lock:
+            return any(r is row for r in self.rows)
 
     def list(self):
         with self.lock:
@@ -195,14 +718,16 @@ class Account:
         self.save()
 
     def reset(self):
-        self.salt = self.hash = None
+        with self.lock:
+            self.salt = self.hash = None
+            self.sessions.clear()
 
-    def start(self):
+    def start(self, seconds=SESSION_SECONDS):
         token = secrets.token_urlsafe(32)
         with self.lock:
             now = time.monotonic()
             self.sessions = {k: v for k, v in self.sessions.items() if v > now}
-            self.sessions[digest(token)] = now + SESSION_SECONDS
+            self.sessions[digest(token)] = now + seconds
         return token
 
     def signed_in(self, token):
@@ -382,9 +907,9 @@ class Services:
         """One call for an app: (status, body, content type)."""
         entry = self.keys.get(service)
         if entry is None:
-            return 409, words(f"{self.NAMES[service]} has no key yet. Add one on your computer's admin page."), "application/json"
+            return 409, words(f"{self.NAMES[service]} isn't set up."), "application/json"
         if service in DEBRID and service != self.playing_from():
-            return 409, words(f"{self.NAMES[service]} is turned off. Choose it under Play from on your computer's admin page."), "application/json"
+            return 409, words(f"{self.NAMES[service]} is turned off."), "application/json"
         headers = {"Content-Type": kind} if body is not None and kind else {}
         token = vip = None
         if service == "opensubtitles":
@@ -441,9 +966,23 @@ class Admin:
             return h.json({"mustChange": True}, body=body)
         if name == "state":
             return h.json(self.state(), body=body)
+        if name == "log":
+            return h.json({"lines": self.config.log.list()}, body=body)
         if name == "browse":
             return h.json(self.browse(dict(parse_qsl(query)).get("path", "")), body=body)
+        if name == "provider-image":
+            return self.provider_image(h, dict(parse_qsl(query)).get("name", ""), body)
         return h.error(404, "Not found.", body=body)
+
+    def provider_image(self, h, name, body):
+        picture = den_provider.image(name)
+        try:
+            data = picture.read_bytes() if picture and picture.stat().st_size <= MAX_REPLY else None
+        except OSError:
+            data = None
+        if data is None:
+            return h.error(404, "Not found.", body=body)
+        h.send_page(data, den_provider.IMAGES[picture.suffix], body)
 
     def post(self, h, name):
         h.close_connection = True  # Until the body is read, the connection can't be used again.
@@ -523,7 +1062,9 @@ class Admin:
             "code": code, "codeSeconds": left, "source": c.services.playing_from(), "awake": c.awake, "canStayAwake": s.can_stay_awake(),
             "folders": [{"path": f, "videos": counts.get(i, 0), "found": Path(f).is_dir()} for i, f in enumerate(c.folders)],
             "checked": s.library.age(), "items": items, "devices": c.devices.list(), "keys": c.services.admin(),
-            "requests": c.requests.list(), "now": int(time.time()),
+            "requests": c.requests.shown(), "worker": bool(c.on_request), "finds": c.on_request == FIND, "provider": c.provider,
+            "providers": {"list": den_provider.shown(), "folder": str(den_provider.home("")), "formats": den_provider.FORMATS}, "want": c.want, "atOnce": c.at_once, "now": int(time.time()),
+            "accounts": c.accounts.shown(), "titles": c.accounts.titles(items),
         }
 
     def browse(self, path):
@@ -601,8 +1142,57 @@ class Admin:
         self.config.requests.remove(data.get("ids"))
         return {}, None
 
+    def do_provider(self, h, data):
+        name = data.get("name")
+        if name not in den_provider.names():
+            raise ServiceError("That provider isn't on this computer.")
+        self.config.provider = name
+        self.config.log.add(f"The movie store is {name} now.")
+        self.config.save()
+        self.config.requests.look_again()
+        return {}, None
+
+    def do_want(self, h, data):
+        want = den_provider.wanted_files(data)
+        if want is None:
+            raise ServiceError("Use sizes from 0.01 to 1000 GB, each no smaller than the one before.")
+        at_once = data.get("atOnce", self.config.at_once)
+        if type(at_once) is not int or not 1 <= at_once <= self.config.MOST_AT_ONCE:
+            raise ServiceError(f"Choose from 1 to {self.config.MOST_AT_ONCE} at once.")
+        other, self.config.want, self.config.at_once = want != self.config.want, want, at_once
+        self.config.save()
+        if other:
+            self.config.requests.look_again()
+        self.config.requests.changed.set()  # There may be room for more now.
+        return {}, None
+
+    def do_request_retry(self, h, data):
+        self.config.requests.retry(data.get("id"))
+        return {}, None
+
+    def do_request_choose(self, h, data):
+        self.config.requests.choose(data)
+        return {}, None
+
     def do_device_remove(self, h, data):
         self.config.devices.remove(data.get("id"))
+        self.config.accounts.forget(data.get("id"))
+        return {}, None
+
+    def do_account(self, h, data):
+        self.config.accounts.switch(data)
+        return {}, None
+
+    def do_account_remove(self, h, data):
+        self.config.accounts.remove(data.get("key"), owner=True)
+        return {}, None
+
+    def do_private(self, h, data):
+        self.config.accounts.guard(data.get("key"), data.get("password"), self.config.requests.list())
+        return {}, None
+
+    def do_private_title(self, h, data):
+        self.config.accounts.give(data.get("id"), data.get("key"), data.get("share"))
         return {}, None
 
     def do_settings(self, h, data):

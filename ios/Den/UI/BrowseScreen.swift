@@ -60,10 +60,14 @@ struct BrowseScreen: View {
                             .id("\(filters.key)|\(sort.rawValue)")
                         } else {
                             let why = filters.genre.flatMap { app.catalog.genres(kind).contains($0) ? nil : "There is no \($0.label) genre for \(noun) here." }
-                                ?? "These filters need TMDB. Add a TMDB key on your computer's admin page."
+                                ?? "These filters aren't available right now."
                             Message("Nothing to show", body: why, action: "Clear filters", onAction: clear)
                         }
                     } else {
+                        let own = app.folder.titles(kind)
+                        if !own.isEmpty {
+                            Shelf(title: "In your folder", items: own, open: app.openTitle, info: { resumeInfo(library, $0) }) { WatchlistMenu(title: $0) }
+                        }
                         CatalogShelf(title: "Popular \(noun)", kind: kind, onLoaded: { popularIds = Set($0.map(\.id)) })
                         if trending { CatalogShelf(title: "Trending \(noun)", kind: kind, listing: .trending) }
                         if topRated { CatalogShelf(title: "Top rated \(noun)", kind: kind, listing: .topRated) }
@@ -77,6 +81,7 @@ struct BrowseScreen: View {
                 }
                 .padding(.vertical, 16)
             }
+            .refreshable { await app.refreshFolder(now: true) }
             .navigationTitle(kindLabel(kind))
         }
     }

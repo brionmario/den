@@ -4,12 +4,12 @@ import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.NavigationBar
@@ -17,7 +17,6 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -26,6 +25,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -36,6 +36,10 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -64,8 +68,22 @@ private enum class Tab(val label: String, val icon: Int) {
 @Composable
 fun PhoneRoot(app: PhoneApp) {
     val profiles by app.profiles.state.collectAsState()
+    val address = app.folder.state.collectAsState().value.address?.id
+    val waiting = app.requests.state.collectAsState().value.waiting.map { it.ref.id }
+    val notice by app.asks.notice.collectAsState()
+    // When one of these changes the computer is asked, or told, again at once.
+    WhileShown(profiles.currentId, address, waiting, notice?.asked?.id, notice == null) { app.asks.follow() }
+    WhileShown(profiles.currentId, address) { app.followAccount() }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { app.leave() }
     // Another profile starts afresh: its own pages, places and lists.
     if (app.choosingProfile) WhoScreen(app) else key(profiles.currentId) { Pages(app) }
+}
+
+/** Runs [work] while the app is on screen, and afresh when one of [keys] changes. */
+@Composable
+private fun WhileShown(vararg keys: Any?, work: suspend () -> Unit) {
+    val owner = LocalLifecycleOwner.current
+    LaunchedEffect(owner, *keys) { owner.repeatOnLifecycle(Lifecycle.State.STARTED) { work() } }
 }
 
 /** The tabs at the bottom; a title, its sources and the player open over them. */
@@ -83,7 +101,7 @@ private fun Pages(app: PhoneApp) {
         }
         // What isn't in the folder, with nothing else to play it from, goes on the computer's request list.
         if (!choose && from == null && app.folder.asksInstead) {
-            asks.launch { app.folder.request(target.title) }
+            asks.launch { app.asks.ask(target.title) }
             return
         }
         val key = Handoff.target(target)
@@ -100,20 +118,19 @@ private fun Pages(app: PhoneApp) {
     }
 
     // A popup about a request, never over the video.
-    val notice by app.folder.notice.collectAsState()
-    val here by nav.currentBackStackEntryAsState()
-    notice?.takeIf { here?.destination?.route != Routes.PLAYER }?.let { said ->
-        val close = app.folder::closeNotice
-        val ready = said.ready
-        AlertDialog(
-            onDismissRequest = close,
-            title = { Text(said.title) },
-            text = { Text(said.message) },
-            confirmButton = {
-                TextButton(onClick = { close(); ready?.let(::openTitle) }) { Text(if (ready != null) "Open" else "OK") }
-            },
-            dismissButton = if (ready != null) ({ TextButton(onClick = close) { Text("Not now") } }) else null,
-        )
+    val notice by app.asks.notice.collectAsState()
+    val here = nav.currentBackStackEntryAsState().value?.destination?.route
+    LaunchedEffect(here) { app.asks.playing = here == Routes.PLAYER }
+    DisposableEffect(Unit) { onDispose { app.asks.playing = false } }
+    notice?.takeIf { here != Routes.PLAYER }?.let { NoticeDialog(app, it, ::openTitle) }
+
+    // A private account was closed: the pages open may be about something that is hidden now. A video plays on, and
+    // the profile being edited stays, with only the tabs under it.
+    var closed by remember { mutableIntStateOf(app.closings) }
+    LaunchedEffect(app.closings, here) {
+        if (closed == app.closings || here == Routes.PLAYER) return@LaunchedEffect
+        closed = app.closings
+        if (here != Routes.PROFILE) nav.popBackStack(Routes.TABS, inclusive = false)
     }
 
     CompositionLocalProvider(LocalOpenSettings provides { page -> nav.navigate(Routes.settings(page)) }) {
@@ -174,7 +191,6 @@ private fun Pages(app: PhoneApp) {
                         // The player takes the list's place; leaving it for other sources opens the list again.
                         nav.navigate(Routes.player(Handoff.play(request))) { popUpTo(Routes.SOURCES) { inclusive = true } }
                     },
-                    onSettings = { nav.navigate(Routes.settings("keys")) },
                     onBack = { nav.popBackStack() },
                     autoPlay = auto,
                     fromStart = fromStart,
@@ -255,7 +271,7 @@ private fun Tabs(
     openProfile: (String) -> Unit,
     onSettings: () -> Unit,
 ) {
-    val profile = @Composable { ProfileButton(app, openProfile, onSettings) }
+    val profile = @Composable { Row { BellButton(app, open); ProfileButton(app, openProfile, onSettings) } }
     var tab by rememberSaveable { mutableStateOf(Tab.Home) }
     val homeList = rememberLazyListState()
     val movieList = rememberLazyListState()

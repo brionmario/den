@@ -84,24 +84,15 @@ fun HomeScreen(app: PhoneApp, open: (TitleRef) -> Unit, play: (TitleRef) -> Unit
 
     val folder by app.folder.state.collectAsState()
     val own = remember(folder) { folder.titles.map { it.ref } }
-    val only = prefs.folderOnly && folder.address != null
     LazyColumn(state = listState, contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(Spacing.section), modifier = Modifier.fillMaxSize()) {
         item(key = "top") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (categories.isNotEmpty()) CategoryChips(categories, all = true) { openCategory(it, null) }
-                key(prefs.providers, trending, if (only) own else null) { Featured(app, trending, open, play) }
+                key(prefs.providers, trending) { Featured(app, trending, open, play) }
             }
         }
         if (folder.address != null) item(key = "folder-notice") { FolderNotice(app) }
         if (continuing) item(key = "continue") { ContinueShelf(app, open, play) }
-        if (only) {
-            if (own.isEmpty()) item(key = "folder-empty") { FolderEmpty(app, "Nothing in your folder yet") }
-            val movies = own.filter { it.kind == Kind.Movie }
-            val shows = own.filter { it.kind == Kind.Series }
-            if (movies.isNotEmpty()) item(key = "folder-movies") { Shelf("Movies in your folder", movies, open, info = { resumeInfo(library, it) }) }
-            if (shows.isNotEmpty()) item(key = "folder-shows") { Shelf("Shows in your folder", shows, open, info = { resumeInfo(library, it) }) }
-            return@LazyColumn
-        }
         if (own.isNotEmpty()) item(key = "folder") { Shelf("Recently added to your folder", own.take(20), open, info = { resumeInfo(library, it) }) }
         // TMDB says what is trending this week; without it the most popular are counted down instead.
         if (trending) {

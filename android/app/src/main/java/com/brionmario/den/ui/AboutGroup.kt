@@ -51,7 +51,7 @@ internal fun AboutGroup(app: DenApp, updateButton: FocusRequester, onOpenUpdate:
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             Box(Modifier.size(56.dp).background(Palette.surfaceHigh, RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) {
-                Image(painterResource(R.drawable.ic_den_mark), contentDescription = null, modifier = Modifier.height(30.dp))
+                Image(painterResource(R.drawable.ic_den_mark), contentDescription = null, modifier = Modifier.height(26.dp))
             }
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("Den for Android TV", style = MaterialTheme.typography.headlineSmall, color = Palette.text)

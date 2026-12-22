@@ -69,7 +69,7 @@ private struct PersonPage: View {
                         .padding(.vertical, 12)
                     }
                 } else {
-                    Message("Nothing to show", body: "\(category.label) needs TMDB. Add a TMDB key on your computer's admin page.")
+                    Message("Nothing to show", body: "\(category.label) isn't available right now.")
                 }
             }
             .navigationTitle(category.label)

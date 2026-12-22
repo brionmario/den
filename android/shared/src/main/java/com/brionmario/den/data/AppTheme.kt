@@ -13,6 +13,12 @@ enum class AppTheme(val label: String, val help: String, val colors: ThemeColors
     Citrus("Citrus", "Bright, hard to miss", ThemeColors(0x0C0E05, 0x4A5412, 0x9DB01E, 0xE6F75C, 0xFAFDE8)),
     Violet("Violet", "Lavender on near black", ThemeColors(0x08080B, 0x3B3480, 0x8175E8, 0xC5BDFB, 0xF2F0F8)),
     Popcorn("Popcorn", "Deep red and cream", ThemeColors(0x170507, 0x7A1A22, 0xDE4A44, 0xFFE3B8, 0xFFF6E0)),
+    ;
+
+    companion object {
+        /** The accents a new profile chooses from; Edit profile and Settings have every theme. */
+        val accents = listOf(Ink, Violet, Aurora, Velvet, Ember)
+    }
 }
 
 /**

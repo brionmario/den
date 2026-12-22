@@ -130,6 +130,25 @@ fun SearchScreen(app: PhoneApp, open: (TitleRef) -> Unit, play: (TitleRef) -> Un
         }
     }
 
+    // What TMDB finds beyond the results and the folder, for a private account that may have it, while it is open.
+    val adult = app.account.state.collectAsState().value.adult
+    var more by remember { mutableStateOf<List<TitleRef>>(emptyList()) }
+    var moreFailed by remember { mutableStateOf(false) }
+    LaunchedEffect(text, adult, attempt) {
+        moreFailed = false
+        if (!searching || !adult) { more = emptyList(); return@LaunchedEffect }
+        delay(TYPING_PAUSE_MS)
+        try {
+            more = app.catalog.searchOpen(text)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            more = emptyList()
+            moreFailed = true
+        }
+    }
+    val extra = if (!adult) emptyList() else merged.orEmpty().mapTo(HashSet()) { it.id }.let { known -> more.filter { it.id !in known && !app.folder.has(it) }.distinctBy { it.id } }
+
     LazyVerticalGrid(
         columns = GridCells.Adaptive(minSize = 104.dp),
         contentPadding = PaddingValues(start = Spacing.page, end = Spacing.page, bottom = 24.dp),
@@ -176,12 +195,24 @@ fun SearchScreen(app: PhoneApp, open: (TitleRef) -> Unit, play: (TitleRef) -> Un
                     }
                 }
             }
+            if (extra.isNotEmpty()) {
+                item(span = { GridItemSpan(maxLineSpan) }, key = "more-head") {
+                    Text("More from TMDB", style = MaterialTheme.typography.titleMedium, color = Palette.text, modifier = Modifier.padding(top = 4.dp))
+                }
+                items(extra, key = { "m-" + it.id }) { t -> PosterCard(t, onClick = { keep(); open(t) }) }
+                item(span = { GridItemSpan(maxLineSpan) }, key = "more-credit") { Hint("This product uses the TMDB API but is not endorsed or certified by TMDB.") }
+            } else if (adult && moreFailed) item(span = { GridItemSpan(maxLineSpan) }, key = "more-failed") {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("TMDB couldn't be searched.", style = MaterialTheme.typography.bodyMedium, color = Palette.muted)
+                    TextButton(onClick = { attempt++ }) { Text("Try again") }
+                }
+            }
             when {
                 error != null && shown.isNullOrEmpty() -> item(span = { GridItemSpan(maxLineSpan) }, key = "error") {
                     Message("Search failed", error, "Try again", onAction = { attempt++ })
                 }
                 shown == null -> item(span = { GridItemSpan(maxLineSpan) }, key = "busy") { if (busy || results == null) Loading("Searching…") }
-                shown.isEmpty() -> item(span = { GridItemSpan(maxLineSpan) }, key = "none") {
+                shown.isEmpty() -> if (extra.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }, key = "none") {
                     Message("Nothing found for \"$text\"", "Check the spelling, or try fewer words.")
                 }
                 else -> items(shown, key = { "r-" + it.id }) { t -> PosterCard(

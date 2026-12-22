@@ -88,7 +88,6 @@ import com.brionmario.den.core.languageName
 
 private enum class Group(val label: String, val icon: Int) {
     Folder("My folder", R.drawable.ic_folder),
-    Keys("Accounts and keys", R.drawable.ic_key),
     Sources("Sources", R.drawable.ic_sources),
     Catalog("Catalog", R.drawable.ic_catalog),
     Playback("Playback", R.drawable.ic_play),
@@ -191,7 +190,6 @@ fun SettingsScreen(app: DenApp, listState: LazyListState) {
             ) {
                 when (group) {
                     Group.Folder -> item { FolderGroup(app) }
-                    Group.Keys -> item { KeysGroup(app) }
                     Group.Sources -> item { SourcesGroup(app) }
                     Group.Catalog -> item { CatalogGroup(app) }
                     Group.Playback -> item { PlaybackGroup(app, pickerRows, open) }
@@ -233,41 +231,6 @@ internal fun Header(title: String, body: String?) {
 @Composable
 internal fun Label(text: String) {
     Text(text, style = MaterialTheme.typography.labelMedium, color = Palette.muted)
-}
-
-/** Every key is on the computer, added on its admin page: this only says what is there. */
-@Composable
-private fun KeysGroup(app: DenApp) {
-    val folder by app.folder.state.collectAsState()
-    val status by app.folder.status.collectAsState()
-    val keys = folder.settings.keys
-    val address = folder.address
-    Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
-        if (address == null) {
-            Header("Accounts and keys", "Keys are kept on the computer that shares your folder, so you add each one once. Connect to it in My folder first.")
-            return@Column
-        }
-        Header("Accounts and keys", "Keys are kept on ${address.name} and never on this TV. To add or change one, open http://${address.host}:${address.port}/admin in a browser on your phone or computer.")
-        Column(Modifier.fillMaxWidth().background(Palette.raised, RoundedCornerShape(12.dp)).padding(vertical = 8.dp)) {
-            KeyRow(folder.settings.service?.label ?: "Debrid account", "Plays what isn't in your folder", folder.settings.service != null)
-            KeyRow("TMDB", "Cast, Trending, Top rated and better matches", keys.tmdb)
-            KeyRow("OpenSubtitles", "Subtitles for videos that have none beside them", keys.opensubtitles)
-        }
-        (status as? FolderStatus.Failed)?.let { Text(it.message, style = MaterialTheme.typography.bodyMedium, color = Palette.error) }
-        OutlinedButton(onClick = { app.refreshFolder(now = true) }) { Text(if (status == FolderStatus.Loading) "Checking…" else "Check again") }
-        Text("This product uses the TMDB API but is not endorsed or certified by TMDB.", style = MaterialTheme.typography.bodySmall, color = Palette.muted)
-    }
-}
-
-@Composable
-private fun KeyRow(name: String, what: String, set: Boolean) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(name, style = MaterialTheme.typography.titleSmall, color = Palette.text)
-            Text(what, style = MaterialTheme.typography.bodySmall, color = Palette.muted)
-        }
-        Text(if (set) "Added" else "Not added", style = MaterialTheme.typography.labelLarge, color = if (set) Palette.ok else Palette.muted)
-    }
 }
 
 @Composable
@@ -481,7 +444,7 @@ internal fun SwitchRow(title: String, body: String, checked: Boolean, onChange: 
     }
 }
 
-/** A drawn switch: violet with the knob right when on, grey with a white knob left when off. */
+/** A drawn switch: light with the knob right when on, grey with a white knob left when off. */
 @Composable
 private fun SwitchMark(checked: Boolean, focused: Boolean) {
     val track = when {

@@ -77,31 +77,6 @@ import Testing
         #expect(folder.debrid == nil && folder.via("torbox") == nil)
     }
 
-    @Test func aRequestIsSentOnceAndSaidToBeReadyWhenTheFileArrives() async throws {
-        let server = StubServer()
-        let (folder, _) = try await paired(server)
-        _ = server.takeRequest()
-        let dune = TitleRef(id: "tmdb:438631", kind: .movie, name: "Dune", year: "2021")
-        server.reply(#"{"added":true}"#)
-        #expect(try await folder.request(dune))
-        let sent = server.takeRequest()
-        #expect(sent.body?.contains(#""kind":"movie""#) == true && sent.headers["Authorization"] == "Bearer t0ken")
-        server.reply(400, #"{"error":"The request list is full."}"#)
-        await #expect(throws: PlaybackException.self) { try await folder.request(TitleRef(id: "tt2", kind: .movie, name: "Other")) }
-        // Another film of the same name isn't the one asked for.
-        server.reply(#"{"items":[{"id":"a","path":"Dune (1984).mkv","size":1,"modified":1,"subtitles":[]}]}"#)
-        server.reply(404, "{}")
-        try await folder.refresh { _ in TitleRef(id: "tt0087182", kind: .movie, name: "Dune", year: "1984") }
-        #expect(folder.arrived.isEmpty)
-        server.reply(#"{"items":[{"id":"b","path":"Dune (2021).mkv","size":1,"modified":1,"subtitles":[]}]}"#)
-        server.reply(404, "{}")
-        server.reply("{}")
-        try await folder.refresh { _ in TitleRef(id: "tt1160419", kind: .movie, name: "Dune", year: "2021") }
-        #expect(folder.arrived.map(\.id) == ["tt1160419"] && folder.state.requested == [])
-        folder.seenArrived()
-        #expect(folder.arrived.isEmpty)
-    }
-
     /** A pairing kept by an earlier version, which knew nothing of the computer's keys, still opens. */
     @Test func anEarlierVersionsPairingStays() throws {
         let old = #"{"address":{"id":"abc","name":"My Mac","host":"192.168.1.2","port":8642},"titles":[],"matches":{}}"#

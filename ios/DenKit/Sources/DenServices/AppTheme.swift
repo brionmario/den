@@ -4,6 +4,9 @@ import Foundation
 public enum AppTheme: String, CaseIterable, Codable, Sendable {
     case ink, dusk, seventies, velvet, midnight, aurora, ember, pine, citrus, violet, popcorn
 
+    /** The accents a new profile chooses from; Edit profile and Settings have every theme. */
+    public static let accents: [AppTheme] = [.ink, .violet, .aurora, .velvet, .ember]
+
     public var label: String { rawValue.capitalized }
 
     public var help: String {

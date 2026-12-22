@@ -9,8 +9,8 @@ holds the rules; this file only points at it.
 - Layout, build, install on a TV, tests: *Where things are* and *Build, run,
   test*.
 - UI rules (shared `Spacing`, one label per button, focus, cost): *UI
-  conventions*. Check a UI change on a real TV with the release build before
-  calling it done.
+  conventions*. Offer to check a UI change on a real TV with the release
+  build; ask before you do.
 - What may be sent where: *Privacy*. A new service needs a Settings line that
   says what it gets.
 - What a service accepts: [docs/provider-protocols.md](../../../docs/provider-protocols.md).

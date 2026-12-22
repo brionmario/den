@@ -79,7 +79,7 @@ import Testing
         server.reply(502, #"{"error":"OpenSubtitles refused the user name or password.","from":"den"}"#)
         #expect(await words() == "OpenSubtitles refused the user name or password.")
         server.reply(401)
-        #expect(await words().contains("admin page"))
+        #expect(await words().contains("refused Den's key"))
         #expect(!OpenSubtitles(via: { nil }).ready)
     }
 

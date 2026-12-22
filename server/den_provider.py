@@ -1,0 +1,295 @@
+"""Runs a provider: the part of Den that gets a title from somewhere else, such as the owner's movie store.
+
+Each provider is a folder with a provider.py that has run(ask, save). The one that comes with Den is
+store/providers/default/, and the owner's own are in store/providers/custom/. default/provider.py says what it is given. An image.png beside that is shown on its card. den_worker.py
+runs this file with the provider's name when a title isn't on this computer, in a process of its own, with the same
+DEN_ variables and endings as den_find.py: 0 once the title is saved, NOT_YET when the provider has none, 1 when
+something went wrong. The admin page chooses a provider by name and can never add one: a provider is a program, and that
+page is open to the home network. Standard library only.
+
+A provider can use other packages: it lists them in a requirements.txt in its folder. `python3 den_provider.py --install
+my_store` puts them in a packages folder beside that, for this provider only. Den never installs anything by itself.
+"""
+import json
+import os
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+import traceback
+from pathlib import Path
+
+from den_find import EXTRA, IMDB, NOT_YET, VIDEO, Problem, key, parse, place, target, titled
+
+FOLDER = Path(__file__).resolve().parent / "store" / "providers"
+CODE = "provider.py"
+DEFAULT, CUSTOM = "default", "custom"
+NEEDS, PACKAGES = "requirements.txt", "packages"
+IMAGES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp"}
+FORMATS = ("mkv", "mp4", "webm", "mov", "avi")  # To choose from on the admin page.
+GB = 10 ** 9
+KINDS = ("movie", "series")
+# What makes a choice's name that of a show: "S01", "S01E02", "1x02", "Season 1", "Complete series".
+OF_A_SHOW = re.compile(r"(?:^|[ ._\-\[(,])(?:S\d{1,2}(?:[ ._\-]?E\d{1,3})?|\d{1,2}x\d{2,3}|seasons?[ ._\-]*\d{1,2}|(?:the[ ._\-])?complete[ ._\-]series)(?![a-z0-9])", re.I)
+WORK = ".den-work-"  # Each run has its own, in the shared folder so saving is only a rename. The library leaves out names with a dot first.
+
+
+def home(name, folder=None):
+    """The folder a provider is in."""
+    return Path(folder or FOLDER) / (name if name == DEFAULT else Path(CUSTOM, name))
+
+
+def names(folder=None):
+    """Den's own first, then the owner's. One of theirs can't take its name."""
+    try:
+        own = sorted(f.name for f in home("", folder).iterdir() if f.name[0] not in "._" and f.name != DEFAULT and (f / CODE).is_file())
+    except OSError:
+        own = []
+    return [DEFAULT] * (home(DEFAULT, folder) / CODE).is_file() + own
+
+
+def image(name, folder=None):
+    """The picture in a provider's folder, or None."""
+    if name not in names(folder):
+        return None
+    return next((f for f in (home(name, folder) / ("image" + end) for end in IMAGES) if f.is_file()), None)
+
+
+def shown(folder=None):
+    """For the admin page. The picture's age is in its address, so a new one shows."""
+    pictures = [(n, image(n, folder)) for n in names(folder)]
+    return [{"name": n, "image": int(p.stat().st_mtime) if p else None} for n, p in pictures]
+
+
+def wanted_files(given):
+    """What the owner wants each film or episode to be like, or None when that makes no sense. Sizes are in GB.
+
+    `format` and `from`-`to` are what is preferred; nothing larger than `most` is saved. None is for any.
+    """
+    given = given if isinstance(given, dict) else {}
+    want = {k: given.get(k) or None for k in ("format", "from", "to", "most")}
+    sizes = [want[k] for k in ("from", "to", "most") if want[k] is not None]
+    if want["format"] not in (None, *FORMATS) or not all(type(s) in (int, float) and 0.01 <= s <= 1000 for s in sizes) or sizes != sorted(sizes):
+        return None
+    return want
+
+
+def in_env(want):
+    """For main(), in bytes. Always all of them, so none is left from the server's own environment."""
+    sizes = {f"DEN_SIZE_{k.upper()}": str(round(want[k] * GB)) if want[k] else "" for k in ("from", "to", "most")}
+    return {"DEN_FORMAT": want["format"] or "", **sizes}
+
+
+def clear(shared, run=None):
+    """Work folders left when the computer went off, only while no provider runs. Or those of one run that has ended, by its process ID."""
+    for left in Path(shared).glob(".den-work*" if run is None else f"{WORK}{run}-*"):
+        shutil.rmtree(left, ignore_errors=True)
+
+
+def another(choice, title, kind, year, wanted):
+    """What a choice is when it isn't the title that was asked for, or None when it is. The provider can say so with
+    `exact`, `title`, `category` and `year`; otherwise its name does. A kind of None is for the files to settle, and so
+    is `unsure`: "Large" or "Arrival, 1080p" may be the one asked for or not."""
+    name = choice["name"].strip()
+    if Path(name).suffix.lower() in VIDEO:
+        name = Path(name).stem
+    show, imdb = OF_A_SHOW.search(name), IMDB.search(name)
+    called, made = titled(name[:show.start()] if show and show.start() else name)
+    called = called.strip(" ,")
+    own = {"title": choice["title"].strip() if isinstance(choice.get("title"), str) and choice["title"].strip() else called or name,
+           "kind": choice["category"] if choice.get("category") in KINDS else "series" if show else None,
+           "year": choice["year"] if type(choice.get("year")) is int else made, "imdb": imdb[1] if imdb else ""}
+    if type(choice.get("exact")) is bool:
+        return None if choice["exact"] else own
+    if imdb and IMDB.fullmatch(wanted):
+        return None if imdb[1] == wanted else own
+    # "Metropolis, restored" is Metropolis; "Dune Part Two" isn't Dune.
+    if key(title) not in (key(own["title"]), key(re.split(r"[,(\[]", own["title"])[0])) or own["kind"] not in (None, kind):
+        clear = own["year"] or own["kind"] or isinstance(choice.get("title"), str)
+        return own if clear else {**own, "unsure": True}
+    # A season can be from years after its show began, never from before.
+    apart = own["year"] - year if own["year"] and year else 0
+    return own if apart < -1 or apart > 1 and kind == "movie" else None
+
+
+def offered(given, most, env, title, kind, year, wanted):
+    """The provider can't decide between these. They go to den_worker.py in the file DEN_CHOICES names, for whoever asked."""
+    rows = [{"id": c["id"], "name": c["name"], "size": c.get("size") if type(c.get("size")) is int and c["size"] > 0 else None,
+             "own": another(c, title, kind, year, wanted), "episodes": c.get("episodes") if type(c.get("episodes")) is int and c["episodes"] > 0 else None}
+            for c in given if isinstance(c, dict) and all(isinstance(c.get(k), str) and c[k].strip() for k in ("id", "name"))]
+    if len(rows) != len(given):
+        raise Problem("The provider gave a choice without an id and a name.")
+
+    def over(c):
+        """The maximum is for each episode. How large those are isn't known without their number: save() checks each."""
+        show = (c["own"]["kind"] if c["own"] else kind) == "series"
+        return bool(most and c["size"] and (c["episodes"] or not show) and c["size"] / (c["episodes"] or 1) > most)
+
+    fits = [c for c in rows if not over(c)][:20]
+    if rows and not fits:
+        print(f"Every one it found is larger than your maximum of {most / GB:g} GB.")
+    elif fits and env.get("DEN_CHOICES"):
+        Path(env["DEN_CHOICES"]).write_text(json.dumps(fits), "utf-8")
+    else:  # Tried by hand.
+        for c in fits:
+            print(f"To choose from: {c['name']}")
+
+
+def install(name, folder=None):
+    """Puts what its requirements.txt lists in its own folder. Installed afresh each time, so nothing old is left."""
+    if name not in names(folder):
+        raise Problem(f"The provider {name} isn't on this computer.")
+    here = home(name, folder)
+    needs, packages, fresh = here / NEEDS, here / PACKAGES, here / (PACKAGES + ".new")
+    lines = needs.read_text("utf-8").splitlines() if needs.is_file() else []
+    if not any(line.split("#")[0].strip() for line in lines):
+        print(f"The provider {name} needs no packages.")
+        return
+    shutil.rmtree(fresh, ignore_errors=True)
+    try:
+        # From its folder, so a file it lists can be beside it.
+        if subprocess.run([sys.executable, "-m", "pip", "install", "--target", str(fresh), "-r", NEEDS], cwd=here).returncode:
+            raise Problem(f"The packages for {name} couldn't be installed. pip says why above.")
+        shutil.rmtree(packages, ignore_errors=True)
+        fresh.rename(packages)
+    finally:
+        shutil.rmtree(fresh, ignore_errors=True)
+    print(f"The packages for {name} are installed.")
+
+
+def pick(found, kind):
+    """The videos to keep from a file or a folder, by (season, episode): the film, or every episode."""
+    found = Path(found)
+    if found.is_dir():
+        files = [Path(at, n) for at, _, inside in os.walk(found) for n in inside if not n.startswith(".")]
+        root = found.parent  # So the folder's own name counts too.
+    else:
+        files, root = [found], found.parent
+    best = {}
+    for path in files:
+        if path.suffix.lower() not in VIDEO or path.is_symlink() or not path.is_file():
+            continue
+        name, stat = parse(path.relative_to(root).as_posix()), path.stat()
+        if not stat.st_size or kind == "series" and name.episode is None:
+            continue
+        at = (name.season, name.episode) if kind == "series" else (None, None)
+        rank = (not EXTRA.search(path.stem), stat.st_size)
+        if at not in best or rank > best[at][0]:
+            best[at] = (rank, path, stat)
+    return {at: (path, stat) for at, (_, path, stat) in best.items()}
+
+
+def videos(found):
+    """How many videos are in a file or a folder, samples and trailers aside."""
+    found = Path(found)
+    files = [Path(at, n) for at, _, inside in os.walk(found) for n in inside] if found.is_dir() else [found]
+    return sum(f.suffix.lower() in VIDEO and not f.name.startswith(".") and not f.is_symlink() and not EXTRA.search(f.stem) for f in files)
+
+
+def really(found, kind, own, title):
+    """What was picked from a list, going by its files: (kind, what it is when that isn't the title asked for)."""
+    expected = own["kind"] if own else kind
+    shows, film = pick(found, "series"), next(iter(pick(found, "movie").values()), None)
+    if not film:
+        return expected or "movie", None
+    name = parse(film[0].relative_to(Path(found).parent).as_posix())
+    if expected == "series":
+        real = "series" if shows or videos(found) > 1 else "movie"
+    else:  # A film can come with numbered extras, so the largest one counts.
+        real = "series" if name.episode is not None else "movie"
+    if own and own.get("unsure"):  # Only a file that says another title and its year, or its episode, is another one.
+        named = name.title and key(name.title) != key(title) and (name.year or name.episode is not None)
+        own = {"title": name.title, "year": name.year, "imdb": name.imdb or ""} if named else None
+    if own is None and real != kind:  # Fargo the show was picked for Fargo the film.
+        own = {"title": "", "year": name.year, "imdb": ""}
+    return real, own
+
+
+def main(name, env=os.environ, folder=None):
+    title, kind, wanted, shared = (env.get(f"DEN_{k}", "") for k in ("TITLE", "KIND", "ID", "FOLDER"))
+    year = int(env.get("DEN_YEAR") or 0) or None
+    if not title or not shared or not Path(shared).is_dir():
+        raise Problem("Your folder can't be found.")
+    if name not in names(folder):
+        raise Problem(f"The provider {name} isn't on this computer.")
+    low, high, most = (int(env.get(f"DEN_SIZE_{k}") or 0) or None for k in ("FROM", "TO", "MOST"))
+    choice, own = env.get("DEN_CHOICE") or None, json.loads(env.get("DEN_OWN") or "null")
+    file, work, saved = str(home(name, folder) / CODE), Path(tempfile.mkdtemp(prefix=f"{WORK}{os.getpid()}-", dir=shared)), []
+
+    def tell(**more):
+        """For den_worker.py, whole at once: it reads this while the provider runs."""
+        if env.get("DEN_RESULT"):
+            part = Path(env["DEN_RESULT"] + ".part")
+            part.write_text(json.dumps(more), "utf-8")
+            os.replace(part, env["DEN_RESULT"])
+
+    def announce(path):
+        """Says where another title goes, and waits until Den knows whose it is: a private account's is never on everyone's list."""
+        top = next(p for p in [path, *path.parents] if p.parent.name in ("Movies", "Shows") and p.parent.parent == Path(shared) or p.parent == Path(shared))
+        tell(became=path.relative_to(shared).as_posix(), top=top.relative_to(shared).as_posix(), here=top.exists())
+        until = time.monotonic() + 30
+        while env.get("DEN_RESULT") and not os.path.exists(env["DEN_RESULT"] + ".seen"):
+            if time.monotonic() > until:
+                raise Problem("Den didn't answer, so it wasn't saved.")
+            time.sleep(0.05)
+
+    def save(found):
+        if not isinstance(found, (str, os.PathLike)) or not os.path.exists(found):
+            raise Problem(f"The provider {name} gave a file that isn't there.")
+        real, it = really(found, kind, own, title) if choice else (kind, None)
+        best = pick(found, real)
+        if not best:
+            tell(useless=True)  # So that one isn't downloaded again.
+            raise Problem(f"The provider {name} gave no {'video' if real == 'movie' else 'episodes named like S01E02'}.")
+        if real == "movie" and really(found, "movie", None, title)[0] == "series" and len(pick(found, "series")) > 1:
+            raise Problem(f"The provider {name} gave several episodes, not a movie.")
+        if real == "series" and videos(found) > len(best):
+            print(f"Left out {videos(found) - len(best)} of {videos(found)} videos: the same episode twice, or no number like S01E02.")
+        fits = {at: v for at, v in best.items() if not most or v[1].st_size <= most}
+        if not fits:
+            tell(useless=True)
+            raise Problem(f"What the provider {name} gave is larger than your maximum of {most / GB:g} GB, so it wasn't saved.")
+        if len(fits) < len(best):
+            print(f"Left out {len(best) - len(fits)} of {len(best)} episodes: larger than your maximum of {most / GB:g} GB.")
+        to = (it["title"] or title, it["year"], it["imdb"]) if it else (title, year, wanted)
+        first = min(fits, key=str)
+        if it:
+            announce(target(Path(shared), real, *to, first, fits[first][0].suffix.lower()))
+        place(fits, Path(shared), real, *to, work)
+        if it:
+            print(f"Saved as {to[0]}{f' ({to[1]})' if to[1] else ''}, a {'movie' if real == 'movie' else 'show'} of its own.")
+        saved.append(found)
+
+    try:
+        sys.path += [str(Path(file).parent / PACKAGES), str(Path(file).parent)]  # Its folder can hold more files to import.
+        space = {"__name__": f"den_provider_{name}", "__file__": file}
+        exec(compile(Path(file).read_bytes(), file, "exec"), space)
+        if not callable(space.get("run")):
+            raise Problem(f"The provider {name} has no run function.")
+        given = space["run"]({"query": title, "category": kind, "page": 1, "year": year, "id": wanted, "work": str(work),
+                      "format": env.get("DEN_FORMAT") or None, "size_from": low, "size_to": high, "size_max": most, "choice": choice}, save)
+        if isinstance(given, (list, tuple)) and not saved:
+            offered(given, most, env, title, kind, year, wanted)
+    except Problem:
+        raise
+    except ModuleNotFoundError as e:
+        raise Problem(f"The provider {name} needs the package {e.name}. Add it to its {NEEDS}, then run: python3 server/den_provider.py --install {name}") from None
+    except Exception as e:  # Its own words can quote an address with a key, so only where it went wrong.
+        line = e.lineno if isinstance(e, SyntaxError) else next((f.lineno for f in reversed(traceback.extract_tb(e.__traceback__)) if f.filename == file), None)
+        raise Problem(f"The provider {name} failed ({type(e).__name__}{f', line {line}' if line else ''}).") from None
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+    return 0 if saved else NOT_YET
+
+
+if __name__ == "__main__":
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))  # So the work folder is cleared away.
+    try:
+        if len(sys.argv) == 3 and sys.argv[1] == "--install":
+            sys.exit(install(sys.argv[2]))
+        sys.exit(main(sys.argv[1]))
+    except Problem as e:
+        sys.exit(str(e))

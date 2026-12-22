@@ -300,24 +300,6 @@ struct Labeled<Content: View, Label: View>: View {
     }
 }
 
-// MARK: Symbols newer than iPadOS 15
-
-extension Avatar {
-    /// The animal's symbol; on iPadOS 15 and 16 a close stand-in for the ones added later.
-    var symbol: String {
-        if #available(iOS 17, *) { return rawValue }
-        switch self {
-        case .bear: return "pawprint.fill"
-        case .cat: return "pawprint.circle.fill"
-        case .dog: return "pawprint"
-        case .bird: return "leaf.fill"
-        case .fish: return "drop.fill"
-        case .lizard: return "ant.fill"
-        default: return rawValue
-        }
-    }
-}
-
 /// A name on the left and its value on the right, as LabeledContent lays them out. Its own view,
 /// because a builder inside the else of `if #available` picks overloads for the newest system.
 private struct RowOfTwo<L: View, C: View>: View {

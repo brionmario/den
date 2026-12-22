@@ -21,7 +21,6 @@ public struct FolderAddress: Codable, Sendable, Equatable {
 
     var base: URL? { Self.url(host, port) }
     /** Where folders, keys and devices are managed. */
-    public var admin: URL? { base?.appendingPathComponent("admin") }
 
     static func url(_ host: String, _ port: Int) -> URL? {
         var c = URLComponents()
@@ -101,6 +100,8 @@ public struct ServerSettings: Codable, Sendable, Equatable {
 
     public var keys = Keys()
     public var folderOnly = true
+    /** Said to an open private account that may have adult titles, and to nobody else. */
+    var adult: Bool?
 
     public init() {}
 
@@ -111,12 +112,18 @@ public struct ServerSettings: Codable, Sendable, Equatable {
 public struct Via: Sendable {
     let base: String
     let token: String
+    /** What a private account's password opened, for what only it may ask. */
+    let open: String?
 
-    init(base: String, token: String) {
+    init(base: String, token: String, open: String? = nil) {
         self.base = base.hasSuffix("/") ? base : base + "/"
         self.token = token
+        self.open = open
     }
 }
+
+/** What the computer says to a title that is asked for: on the list now, on it already, or in the folder for this account. */
+public enum RequestAnswer: Sendable { case added, waiting, here }
 
 /** Talks to one folder server: its name, pairing, the list, and links to files. */
 public enum FolderServer {
@@ -165,24 +172,27 @@ public enum FolderServer {
         return FolderAddress(id: id, name: String((body["name"].text() ?? "My computer").prefix(80)), host: host, port: port)
     }
 
-    public static func files(_ at: FolderAddress, token: String) async throws -> [FolderFile] {
-        guard let base = at.base else { throw ProviderException.network }
-        let request = Http.get(base.appendingPathComponent("api/library"), headers: headers(token))
+    /** What [viewer], a profile on this device, may see. [open]: whether [pass] still opens their private account. */
+    static func files(_ at: FolderAddress, token: String, viewer: String = "", pass: String? = nil) async throws -> (items: [FolderFile], open: Bool) {
+        guard let base = at.base, var link = URLComponents(url: base.appendingPathComponent("api/library"), resolvingAgainstBaseURL: false) else { throw ProviderException.network }
+        if !viewer.isEmpty { link.queryItems = [URLQueryItem(name: "profile", value: viewer)] }
+        guard let url = link.url else { throw ProviderException.network }
+        let request = Http.get(url, headers: headers(token, open: pass))
         let reply = try await Http.executeBytes(request, service: service, maxBytes: 32 * 1024 * 1024)
         switch reply.code {
         case 200: break
         case 401: throw ProviderException.credentialRejected(service: service)
         default: throw ProviderException.service(service: service, detail: "error \(reply.code)")
         }
-        struct Answer: Decodable { let items: [FolderFile] }
+        struct Answer: Decodable { let items: [FolderFile]; let open: Bool? }
         guard let answer = try? JSONDecoder().decode(Answer.self, from: reply.body) else { throw ProviderException.malformed(service: service) }
-        return answer.items
+        return (answer.items, answer.open ?? true)
     }
 
     /** Nil from a server that is too old to hold keys. */
-    static func settings(_ at: FolderAddress, token: String) async throws -> ServerSettings? {
+    static func settings(_ at: FolderAddress, token: String, pass: String? = nil) async throws -> ServerSettings? {
         guard let base = at.base else { throw ProviderException.network }
-        let reply = try await Http.executeBytes(Http.get(base.appendingPathComponent("api/settings"), headers: headers(token)), service: service, maxBytes: 64 * 1024)
+        let reply = try await Http.executeBytes(Http.get(base.appendingPathComponent("api/settings"), headers: headers(token, open: pass)), service: service, maxBytes: 64 * 1024)
         switch reply.code {
         case 200:
             guard let settings = try? JSONDecoder().decode(ServerSettings.self, from: reply.body) else { throw ProviderException.malformed(service: service) }
@@ -193,36 +203,142 @@ public enum FolderServer {
         }
     }
 
-    /** Puts a title that isn't in the folder on the computer's request list. False when it was there already. */
-    static func request(_ at: FolderAddress, token: String, _ ref: TitleRef) async throws -> Bool {
-        var body: [String: Any] = ["id": ref.id, "kind": ref.kind == .movie ? "movie" : "series", "name": ref.name]
+    /** Puts a title that isn't in the folder on the computer's request list. [profile] is who asks, when they have a name, and [viewer] their account. */
+    static func request(_ at: FolderAddress, token: String, _ ref: TitleRef, profile: String, viewer: String = "", pass: String? = nil) async throws -> RequestAnswer {
+        var body: [String: Any] = ["id": ref.id, "kind": ref.kind == .movie ? "movie" : "series", "name": ref.name, "profile": profile, "account": viewer]
         if let year = ref.year.flatMap({ Int($0.prefix(4)) }) { body["year"] = year }
-        let reply = try await post(at, "api/requests", token: token, body)
+        let reply = try await post(at, "api/requests", token: token, pass: pass, body)
+        try accepted(reply)
+        let answer = try? JSON.parse(reply.body)
+        if answer?["here"].bool() == true { return .here }
+        return answer?["added"].bool() ?? true ? .added : .waiting
+    }
+
+    private static func about(_ p: Profile) -> [String: Any] { ["id": p.id, "name": p.name, "avatar": p.avatar.label, "theme": p.theme.label] }
+
+    private static func answer<T: Decodable>(_ type: T.Type, _ reply: Http.Reply) throws -> T {
+        try accepted(reply)
+        guard let answer = try? JSONDecoder().decode(type, from: Data(reply.body.utf8)) else { throw ProviderException.malformed(service: service) }
+        return answer
+    }
+
+    /** Which of the computer's profiles each of this device's own is, and what it may do. */
+    struct Joined: Decodable { let ids: [String: String]; let accounts: [String: Account.Rules] }
+
+    /** This device's own profiles join the computer's. `locked` are the private ones. */
+    static func join(_ at: FolderAddress, token: String, _ profiles: [Profile], locked: Set<String>) async throws -> Joined {
+        let list = profiles.map { p in about(p).merging(["private": locked.contains(p.id)]) { $1 } }
+        return try answer(Joined.self, try await post(at, "api/profiles", token: token, ["profiles": list]))
+    }
+
+    /** This device uses the computer's profiles from now on. */
+    static func moved(_ at: FolderAddress, token: String) async throws -> Everyone {
+        try answer(Everyone.self, try await post(at, "api/profiles/moved", token: token, [:]))
+    }
+
+    /** Adds or changes a profile, or removes one. Nil when the computer won't have it. */
+    static func send(_ at: FolderAddress, token: String, _ one: ProfileStore.Unsent) async throws -> Everyone? {
+        let reply = try await post(at, one.profile == nil ? "api/profile/remove" : "api/profile", token: token, one.profile.map(about) ?? ["id": one.id])
+        return reply.code == 400 ? nil : try answer(Everyone.self, reply)
+    }
+
+    /** What a profile keeps, as the computer answers with it. A record it can't read is left out. */
+    struct Shared: Decodable {
+        let cursor: String
+        let records: [SharedRecord]
+        let everyone: Everyone
+
+        private enum CodingKeys: String, CodingKey { case cursor, records }
+        private struct Readable: Decodable {
+            let record: SharedRecord?
+            init(from decoder: Decoder) throws { record = try? SharedRecord(from: decoder) }
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            cursor = try c.decode(String.self, forKey: .cursor)
+            records = try c.decode([Readable].self, forKey: .records).compactMap(\.record)
+            everyone = try Everyone(from: decoder)
+        }
+    }
+
+    static func sync(_ at: FolderAddress, token: String, viewer: String, pass: String?, cursor: String, _ records: [SharedRecord]) async throws -> Shared {
+        struct Body: Encodable { let profile: String; let cursor: String; let records: [SharedRecord] }
+        let body = try JSONEncoder().encode(Body(profile: viewer, cursor: cursor, records: records))
+        return try answer(Shared.self, try await post(at, "api/sync", token: token, pass: pass, data: body, maxBytes: 32 * 1024 * 1024))
+    }
+
+    /** Opens a private account with its password. */
+    static func open(_ at: FolderAddress, token: String, viewer: String, password: String) async throws -> String {
+        let reply = try await post(at, "api/private/open", token: token, ["profile": viewer, "password": password])
+        try accepted(reply)
+        guard let pass = (try? JSON.parse(reply.body))?["token"].str(), isHeaderSafe(pass) else { throw ProviderException.malformed(service: service) }
+        return pass
+    }
+
+    static func close(_ at: FolderAddress, token: String, viewer: String, pass: String) async throws {
+        _ = try await post(at, "api/private/close", token: token, ["profile": viewer, "token": pass])
+    }
+
+    /** These have arrived in the folder, so [profile]'s part of them leaves the request list. */
+    static func ready(_ at: FolderAddress, token: String, _ ids: [String], profile: String, viewer: String = "") async throws {
+        _ = try await post(at, "api/requests/ready", token: token, ["ids": ids, "profile": profile, "account": viewer])
+    }
+
+    /** Says which of a title's choices to get. */
+    static func choose(_ at: FolderAddress, token: String, _ id: String, _ key: String, viewer: String = "", pass: String? = nil) async throws {
+        try accepted(try await post(at, "api/requests/choose", token: token, pass: pass, ["id": id, "key": key, "account": viewer]))
+    }
+
+    /** The request list, oldest first. Nil when nothing on the computer works through it, or it is too old to say. */
+    static func queue(_ at: FolderAddress, token: String, viewer: String = "", pass: String? = nil) async throws -> [QueuedRequest]? {
+        guard let base = at.base, var link = URLComponents(url: base.appendingPathComponent("api/requests"), resolvingAgainstBaseURL: false) else { throw ProviderException.network }
+        if !viewer.isEmpty { link.queryItems = [URLQueryItem(name: "profile", value: viewer)] }
+        guard let url = link.url else { throw ProviderException.network }
+        let request = Http.get(url, headers: headers(token, open: pass))
+        let reply = try await Http.executeBytes(request, service: service, maxBytes: 1024 * 1024, using: .quick)
+        struct Answer: Decodable { let worker: Bool; let requests: [QueuedRequest] }
         switch reply.code {
-        case 200: return (try? JSON.parse(reply.body))?["added"].bool() ?? true
+        case 200:
+            guard let answer = try? JSONDecoder().decode(Answer.self, from: reply.body) else { throw ProviderException.malformed(service: service) }
+            return answer.worker ? answer.requests : nil
+        case 404: return nil
+        case 401: throw ProviderException.credentialRejected(service: service)
+        default: throw ProviderException.service(service: service, detail: "error \(reply.code)")
+        }
+    }
+
+    private static func accepted(_ reply: Http.Reply) throws {
+        switch reply.code {
+        case 200: return
         case 401: throw ProviderException.credentialRejected(service: service)
         case 404: throw PlaybackException("Den Server on your computer is too old for requests. Update it, then try again.")
         default: throw PlaybackException((try? JSON.parse(reply.body))?["error"].text() ?? "Your computer answered with error \(reply.code).")
         }
     }
 
-    /** These have arrived in the folder, so they leave the request list. */
-    static func ready(_ at: FolderAddress, token: String, _ ids: [String]) async throws {
-        _ = try await post(at, "api/requests/ready", token: token, ["ids": ids])
+    private static func post(_ at: FolderAddress, _ path: String, token: String, pass: String? = nil, _ body: [String: Any]) async throws -> Http.Reply {
+        try await post(at, path, token: token, pass: pass, data: try JSONSerialization.data(withJSONObject: body))
     }
 
-    private static func post(_ at: FolderAddress, _ path: String, token: String, _ body: [String: Any]) async throws -> Http.Reply {
+    private static func post(_ at: FolderAddress, _ path: String, token: String, pass: String?, data: Data, maxBytes: Int = 256 * 1024) async throws -> Http.Reply {
         guard let base = at.base else { throw ProviderException.network }
         let request = HttpRequest(
-            url: base.appendingPathComponent(path), method: "POST", headers: headers(token).merging(["Content-Type": "application/json"]) { $1 },
-            body: try JSONSerialization.data(withJSONObject: body)
+            url: base.appendingPathComponent(path), method: "POST", headers: headers(token, open: pass).merging(["Content-Type": "application/json"]) { $1 },
+            body: data
         )
-        return try await Http.execute(request, service: service, maxBytes: 64 * 1024, using: .quick)
+        return try await Http.execute(request, service: service, maxBytes: maxBytes, using: .quick)
     }
 
     /** Where the computer passes calls to [service] on, with its key added. */
-    static func via(_ at: FolderAddress, token: String, _ service: String) -> Via? {
-        at.base.map { Via(base: $0.appendingPathComponent("via/\(service)").absoluteString, token: token) }
+    static func via(_ at: FolderAddress, token: String, open: String? = nil, _ service: String) -> Via? {
+        at.base.map { Via(base: $0.appendingPathComponent("via/\(service)").absoluteString, token: token, open: open) }
+    }
+
+    static func headers(_ token: String, open: String?) -> [String: String] {
+        var all = headers(token)
+        if let open, isHeaderSafe(open) { all["X-Den-Open"] = open }
+        return all
     }
 
     /** Sent with every request; kept out of links, so a link alone opens nothing. */

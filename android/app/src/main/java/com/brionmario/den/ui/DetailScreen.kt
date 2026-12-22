@@ -300,7 +300,7 @@ private fun DetailBody(
                             modifier = Modifier.fillMaxWidth(0.55f),
                         )
                     }
-                    if (notOut) ComingLine(title)
+                    if (notOut) ComingLine(title) else if (folder.address != null) WhereLine(app, title, inFolder, canAsk = primaryTarget != null)
                     // How far in, on its own line above the buttons: the buttons carry one label each.
                     if (primaryFraction != null && primaryLeft != null) {
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
@@ -320,7 +320,7 @@ private fun DetailBody(
                         modifier = Modifier.padding(top = 8.dp).onFocusChanged { buttonsFocused = it.hasFocus }
                             .moveTo(Key.DirectionDown, seasonTab.takeIf { showEpisodes }),
                     ) {
-                        // Play in violet until focus reaches it; the rest are round buttons that say
+                        // Play in grey until focus reaches it; the rest are round buttons that say
                         // their name when focused.
                         if (primaryTarget != null && primaryLabel != null) {
                             Button(
@@ -364,7 +364,7 @@ private fun DetailBody(
                             RoundAction(R.drawable.ic_info, "About", Modifier.focusRequester(panelFocus.getValue(Extra.About))) { panel = Extra.About }
                         }
                     }
-                    if (title.imdbId == null && !inFolder && !notOut) {
+                    if (title.imdbId == null && !inFolder && !notOut && !app.folder.asksInstead) {
                         // Room above for the name a focused round button shows below itself.
                         Text(
                             "No IMDb ID is known for this title, so sources can't be looked up.",

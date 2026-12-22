@@ -18,7 +18,7 @@ import kotlin.coroutines.resumeWithException
 /** Why a provider call failed. Messages are safe to show: no URLs, tokens or bodies. */
 sealed class ProviderException(message: String) : Exception(message) {
     class Network : ProviderException("Couldn't reach the service. Check the connection and try again.")
-    class CredentialRejected(service: String) : ProviderException("$service refused its key. Replace it on your computer's admin page.")
+    class CredentialRejected(service: String) : ProviderException("$service isn't working right now: it refused Den's key.")
     class RateLimited(service: String) : ProviderException("$service is busy. Try again in a minute.")
     open class Service(service: String, detail: String) : ProviderException("$service: $detail")
     /** The service answered that it has no such thing (404). */

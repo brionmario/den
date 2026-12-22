@@ -123,7 +123,7 @@ fun FindScreen(app: DenApp, start: Filters, firstKind: Kind?, open: (TitleRef) -
         Box(Modifier.onFocusChanged { inGrid = it.hasFocus }) {
             if (sort == null) {
                 val why = filters.genre?.takeIf { it !in genres }?.let { "There is no ${it.label} genre for $noun here." }
-                    ?: "These filters need TMDB. Add a TMDB key on your computer's admin page."
+                    ?: "These filters aren't available right now."
                 Message("Nothing to show", why, "Clear filters", { change(Filters()) }, takeFocus = !settled)
             } else {
                 key(kind, filtersKey, sort) {

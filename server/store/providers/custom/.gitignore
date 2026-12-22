@@ -1,0 +1,3 @@
+# Your own providers can hold an address or a key, so git leaves them all out.
+*
+!.gitignore

@@ -748,7 +748,7 @@ final class PlayerModel {
             guard let self else { return }
             let result: SubtitleSearchState
             if !app.openSubtitles.ready {
-                result = .failed("Add an OpenSubtitles key on your computer's admin page to search for subtitles.", settings: true)
+                result = .failed("Subtitle search isn't set up.", settings: true)
             } else {
                 do {
                     let languages = prefs.subtitleLanguages

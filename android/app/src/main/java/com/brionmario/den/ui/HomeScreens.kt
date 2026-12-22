@@ -147,7 +147,8 @@ fun HomeScreen(
     val nextRow = remember { FocusRequester() }
     val folder by app.folder.state.collectAsState()
     val own = remember(folder) { folder.titles.map { it.ref } }
-    val only = prefs.folderOnly && folder.address != null
+    val asked = app.requests.state.collectAsState().value.waiting.map { it.ref }.asReversed()
+    val folderFailed = app.folder.status.collectAsState().value is com.brionmario.den.data.FolderStatus.Failed
     LaunchedEffect(focusNextRow) {
         if (!focusNextRow) return@LaunchedEffect
         withFrameNanos { }
@@ -180,16 +181,10 @@ fun HomeScreen(
             item(key = "folder", contentType = SHELF) { Shelf("Recently added to your folder", own.take(20), open, info = { resumeInfo(library, it) }, firstFocus = nextRow) }
         }
         if (saved.isNotEmpty()) item(key = "library", contentType = SHELF) { Shelf("Watchlist", saved, open, info = { resumeInfo(library, it) }, firstFocus = nextRow.takeIf { own.isEmpty() }) }
-        if (only) {
-            if (own.isEmpty()) item(key = "folder-empty") { FolderEmpty(app, "Nothing in your folder yet") }
-            for ((kind, title) in listOf(Kind.Movie to "Movies in your folder", Kind.Series to "Shows in your folder")) {
-                val titles = own.filter { it.kind == kind }
-                if (titles.isNotEmpty()) item(key = "folder-$kind", contentType = SHELF) { Shelf(title, titles, open, info = { resumeInfo(library, it) }) }
-            }
-            return@LazyColumn
-        }
+        if (asked.isNotEmpty()) item(key = "asked", contentType = SHELF) { Shelf("Asked for", asked, open, firstFocus = nextRow.takeIf { own.isEmpty() && saved.isEmpty() }) }
+        if (own.isEmpty() && folder.address != null && folderFailed) item(key = "folder-failed") { FolderFailed(app) }
         // The row after Continue watching takes focus when that row goes.
-        val tilesFocus = if (saved.isEmpty() && own.isEmpty()) nextRow else null
+        val tilesFocus = if (saved.isEmpty() && own.isEmpty() && asked.isEmpty()) nextRow else null
         val catalogFocus = tilesFocus.takeIf { categories.isEmpty() }
         if (categories.isNotEmpty()) {
             item(key = "categories") { CategoryRow(categories, openCategory, tilesFocus) }
@@ -286,10 +281,7 @@ private fun SimilarShelf(app: DenApp, title: TitleRef, open: (TitleRef) -> Unit)
 fun BrowseScreen(app: DenApp, kind: Kind, open: (TitleRef) -> Unit, listState: LazyListState) {
     val noun = if (kind == Kind.Movie) "movies" else "shows"
     val folder by app.folder.state.collectAsState()
-    if (app.settings.state.collectAsState().value.folderOnly && folder.address != null) {
-        FolderGrid(app, kind, open)
-        return
-    }
+    val own = remember(folder, kind) { folder.titles.map { it.ref }.filter { it.kind == kind } }
     val genres = remember(kind) { Genre.rows(kind) }
     val prefs by app.settings.state.collectAsState()
     val tmdbState by app.catalog.tmdbState.collectAsState()
@@ -333,6 +325,7 @@ fun BrowseScreen(app: DenApp, kind: Kind, open: (TitleRef) -> Unit, listState: L
             modifier = Modifier.fillMaxSize(),
         ) {
             item(key = "filters") { bar(Modifier) }
+            if (own.isNotEmpty()) item(key = "folder", contentType = SHELF) { Shelf("In your folder", own, open, info = { resumeInfo(library, it) }) }
             item(key = "popular", contentType = SHELF) {
                 CatalogShelf(app, "Popular $noun", kind, null, open, onLoaded = { list -> popularIds = list.map { it.id }.toSet() })
             }
@@ -357,7 +350,7 @@ fun BrowseScreen(app: DenApp, kind: Kind, open: (TitleRef) -> Unit, listState: L
         Box(Modifier.weight(1f).onFocusChanged { inGrid = it.hasFocus }) {
             if (sort == null) {
                 val why = filters.genre?.takeIf { it !in app.catalog.genres(kind) }?.let { "There is no ${it.label} genre for $noun here." }
-                    ?: "These filters need TMDB. Add a TMDB key on your computer's admin page."
+                    ?: "These filters aren't available right now."
                 Message("Nothing to show", why, "Clear filters", ::clear, takeFocus = false)
             } else {
                 key(kind, filtersKey, sort) {

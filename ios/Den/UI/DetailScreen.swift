@@ -132,7 +132,8 @@ private struct DetailBody: View {
                         }
                         actions(primary: primary, label: label)
                             .padding(.top, 6)
-                        if title.imdbId == nil && !notOut && !inFolder {
+                        if app.folder.connected, !notOut { WhereLine(title: title, inFolder: inFolder, canAsk: primary != nil) }
+                        if title.imdbId == nil && !notOut && !inFolder && app.debridConnected {
                             Text("No IMDb ID is known for this title, so sources can't be looked up.")
                                 .font(.footnote).foregroundStyle(Palette.muted)
                         }
@@ -199,7 +200,7 @@ private struct DetailBody: View {
                 RoundAction(icon: inLibrary ? "checkmark" : "plus", label: inLibrary ? "In watchlist" : "Watchlist") {
                     app.library.toggle(title)
                 }
-                if title.kind == .movie, primary != nil {
+                if title.kind == .movie, primary != nil, app.keepsHistory {
                     let watched = library.entry(title.id)?.watched == true
                     RoundAction(icon: watched ? "checkmark.circle.fill" : "checkmark.circle", label: watched ? "Watched" : "Mark watched") {
                         app.library.setWatched(title.id, season: nil, episode: nil, watched: !watched)
@@ -239,6 +240,34 @@ private struct DetailBody: View {
         if d.ref.kind == .movie { return resuming ? "Resume" : "Play" }
         let episode = episodeLabel(target.season, target.episode) ?? ""
         return continueAt != nil ? "Continue \(episode)" : "Play \(episode)"
+    }
+}
+
+/// Whether the folder has the title, and how it is coming along when it was asked for.
+private struct WhereLine: View {
+    let title: TitleRef
+    let inFolder: Bool
+    let canAsk: Bool
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        WithPerceptionTracking {
+            if let words {
+                Label(words, systemImage: inFolder ? "checkmark" : "folder")
+                    .font(.footnote).foregroundStyle(Palette.muted)
+            }
+        }
+    }
+
+    private var words: String? {
+        if inFolder { return "In your folder" }
+        // An account plays what the folder hasn't got.
+        if app.debridConnected { return nil }
+        if let asked = app.requests.asked.first(where: { FolderLibrary.same($0.ref, title) }) {
+            let stage = app.requests.stage(asked.ref.id)
+            return stage.percent.map { "\(stage.words), \($0)%" } ?? stage.words
+        }
+        return canAsk ? "Not in your folder. Press Play to ask for it." : "Not in your folder"
     }
 }
 
@@ -382,9 +411,11 @@ private struct EpisodeSection: View {
                     .onAppear { if let current, current.season == season, let at = current.episode { proxy.scrollTo(at, anchor: .center) } }
                     .id(season)
                 }
-                Text("Touch and hold an episode to mark it watched or unwatched.")
-                    .font(.caption).foregroundStyle(Palette.muted)
-                    .padding(.horizontal, Spacing.page)
+                if app.keepsHistory {
+                    Text("Touch and hold an episode to mark it watched or unwatched.")
+                        .font(.caption).foregroundStyle(Palette.muted)
+                        .padding(.horizontal, Spacing.page)
+                }
             }
         }
     }
@@ -449,10 +480,12 @@ private struct EpisodeCard: View {
             .buttonStyle(PressStyle())
             .contextMenu {
                 Button { app.start(target) } label: { Label("Play", systemImage: "play.fill") }
-                Button {
-                    app.library.setWatched(title.id, season: e.season, episode: e.episode, watched: !watched)
-                } label: {
-                    Label(watched ? "Mark unwatched" : "Mark watched", systemImage: watched ? "circle" : "checkmark.circle")
+                if app.keepsHistory {
+                    Button {
+                        app.library.setWatched(title.id, season: e.season, episode: e.episode, watched: !watched)
+                    } label: {
+                        Label(watched ? "Mark unwatched" : "Mark watched", systemImage: watched ? "circle" : "checkmark.circle")
+                    }
                 }
             }
         }

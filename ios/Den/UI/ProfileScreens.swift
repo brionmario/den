@@ -132,7 +132,7 @@ private struct WrapCentered: Layout {
     }
 }
 
-/// A profile's name, animal and theme.
+/// A profile's name, animal and theme; a new one chooses between a few accents.
 struct ProfileEditor: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
@@ -164,15 +164,14 @@ struct ProfileEditor: View {
                             ForEach(Avatar.allCases, id: \.self) { a in
                                 WithPerceptionTracking {
                                     choice(a.label, selected: a == profile.avatar) { profile.avatar = a } content: {
-                                        Image(systemName: a.symbol).font(.system(size: 22)).foregroundStyle(a == profile.avatar ? Palette.accent : Palette.muted)
-                                            .frame(width: 52, height: 52).background(Palette.surfaceHigh, in: Circle())
+                                        AnimalFace(avatar: a).frame(width: 52, height: 52).background(a.gradient, in: Circle())
                                     }
                                 }
                             }
                         }
                         .padding(.vertical, 6)
                     } header: { SectionTitle("Animal") }
-                    Section {
+                    if !saved { accents } else { Section {
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 54), spacing: 12)], spacing: 12) {
                             ForEach(AppTheme.allCases, id: \.self) { t in
                                 WithPerceptionTracking {
@@ -184,12 +183,13 @@ struct ProfileEditor: View {
                             }
                         }
                         .padding(.vertical, 6)
-                    } header: { SectionTitle("Theme · \(profile.theme.label)") }
-                    if saved, profile.id != ProfileStore.firstId, profile.id != app.profiles.state.currentId {
+                    } header: { SectionTitle("Theme · \(profile.theme.label)") } }
+                    if app.removable(profile.id) {
                         Section {
                             Button("Delete profile", role: .destructive) { removing = true }
                         }
                     }
+                    if profile.id == app.profiles.state.currentId, app.account.state.rules.private { MoreOptions() }
                 }
                 .settingsPage(saved ? "Edit profile" : "New profile")
                 .toolbar {
@@ -202,13 +202,45 @@ struct ProfileEditor: View {
                     Button("Delete profile", role: .destructive) { app.profiles.remove(profile.id); dismiss() }
                     Button("Cancel", role: .cancel) {}
                 } message: {
-                    Text("Its watchlist, history and place in each title are deleted for good.")
+                    Text("Its watchlist, history and place in each title are deleted for good, on every device.")
                 }
             }
             .tint(Palette.accent)
             .compatPresentationBackground(Palette.background)
             .onAppear { if !saved { naming = true } }
         }
+    }
+
+    /// Big circles across the page. Ink's is its near-black ground, as its accent is white.
+    private var accents: some View {
+        Section {
+            HStack(alignment: .top, spacing: 8) {
+                ForEach(AppTheme.accents, id: \.self) { t in
+                    WithPerceptionTracking {
+                        let c = t.colors, on = t == profile.theme
+                        Button { profile.theme = t } label: {
+                            VStack(spacing: 8) {
+                                Circle()
+                                    .fill(LinearGradient(colors: t == .ink ? [Color(hex: c.background)] : [Color(hex: c.accent), Color(hex: c.mid)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                                    .overlay(Circle().stroke(Palette.outline, lineWidth: 1))
+                                    .padding(5)
+                                    .overlay(Circle().strokeBorder(on ? Palette.accent : .clear, lineWidth: 3))
+                                Text(t.label).font(.footnote.weight(on ? .semibold : .regular)).foregroundStyle(on ? Palette.text : Palette.muted)
+                                    .lineLimit(1).minimumScaleFactor(0.7)
+                            }
+                            .frame(maxWidth: 88)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(PressStyle())
+                        .accessibilityLabel(t.label)
+                        .accessibilityAddTraits(on ? .isSelected : [])
+                        .frame(maxWidth: .infinity)
+                    }
+                }
+            }
+            .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
+            .listRowBackground(Color.clear)
+        } header: { SectionTitle("Accent colour") }
     }
 
     private func choice(_ label: String, selected: Bool, pick: @escaping () -> Void, @ViewBuilder content: () -> some View) -> some View {
@@ -218,6 +250,62 @@ struct ProfileEditor: View {
         .buttonStyle(PressStyle())
         .accessibilityLabel(label)
         .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+/// The end of a private profile: its password shows what it keeps. Nothing here says so until it is typed, and the
+/// computer checks it. The words stay plain on purpose.
+private struct MoreOptions: View {
+    @Environment(AppModel.self) private var app
+    @State private var on: Bool?
+    @State private var password = ""
+    @State private var problem: String?
+    @State private var busy = false
+    @FocusState private var typing: Bool
+
+    var body: some View {
+        WithPerceptionTracking {
+            let state = app.account.state
+            let shown = on ?? state.open
+            Section {
+                Toggle("More options", isOn: Binding(get: { shown }, set: turn))
+                if shown, !state.open {
+                    SecureField("Password", text: $password).focused($typing).submitLabel(.continue).onSubmit(submit)
+                        .onAppear { typing = true }
+                    Button("Continue", action: submit).disabled(busy || password.isEmpty)
+                }
+                if shown, state.open {
+                    part("Last watched", "Continue watching, and your place in each video.", state.showing.history) { $0.history = $1 }
+                    part("Downloads", "What you asked for, and how it is coming along.", state.showing.downloads) { $0.downloads = $1 }
+                    part("Searches", "Your last few searches.", state.showing.searches) { $0.searches = $1 }
+                }
+            } footer: {
+                if let problem { Text(problem).foregroundStyle(Palette.error) }
+            }
+        }
+    }
+
+    private func part(_ name: String, _ about: String, _ now: Bool, _ set: @escaping (inout Account.Showing, Bool) -> Void) -> some View {
+        Toggle(isOn: Binding(get: { now }, set: { next in app.showInAccount { set(&$0, next) } })) {
+            TwoLines(name, about)
+        }
+    }
+
+    private func turn(_ next: Bool) {
+        on = next
+        problem = nil
+        password = ""
+        if !next { app.closeAccount() }
+    }
+
+    private func submit() {
+        guard !busy, !password.isEmpty else { return }
+        busy = true
+        Task {
+            problem = await app.openAccount(password)
+            password = ""
+            busy = false
+        }
     }
 }
 
@@ -233,13 +321,14 @@ struct ProfileMenu: View {
                 ForEach(state.profiles) { p in
                     WithPerceptionTracking {
                         Toggle(isOn: Binding(get: { p.id == state.currentId }, set: { _ in if p.id != state.currentId { app.use(p.id) } })) {
-                            Label(p.name, systemImage: p.avatar.symbol)
+                            Label { Text(p.name) } icon: { p.avatar.menuIcon }
                         }
                     }
                 }
             }
             Section {
                 Button { app.choosingProfile = true } label: { Label("Profiles", systemImage: "person.2") }
+                Button { app.editing = state.current } label: { Label("Edit profile", systemImage: "pencil") }
                 Button { app.openSettings(.theme) } label: { Label("Theme", systemImage: "paintpalette") }
                 Button { app.openSettings() } label: { Label(needsSetup ? "Finish setting up" : "Settings", systemImage: "gearshape") }
             }

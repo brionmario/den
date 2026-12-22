@@ -2,11 +2,19 @@
 import Foundation
 import Perception
 
-/** The last few searches that led somewhere, newest first. Kept on the device only. */
+/** The last few searches that led somewhere, newest first. The profile's other devices have them too. */
 public final class RecentSearches: Perceptible, @unchecked Sendable {
     private let file: URL?
     private let storage: Locked<[String]>
     private let registrar = PerceptionRegistrar()
+    /** Whether searches are kept, and whether they show. */
+    private let limits = Locked((keep: true, show: true))
+
+    /** What the owner lets this profile keep, and whether it shows now. Nothing kept is deleted by it. */
+    public func limit(keep: Bool, show: Bool) {
+        guard limits.current != (keep, show) else { return }
+        registrar.withMutation(of: self, keyPath: \.state) { limits.withLock { $0 = (keep, show) } }
+    }
 
     /** [dir] nil keeps them in memory only. */
     public init(dir: URL?) {
@@ -20,21 +28,30 @@ public final class RecentSearches: Perceptible, @unchecked Sendable {
 
     public var state: [String] {
         registrar.access(self, keyPath: \.state)
-        return storage.current
+        let l = limits.current
+        return l.keep && l.show ? storage.current : []
     }
 
     public func add(_ query: String) {
         let q = String(query.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "\n", with: " ").prefix(200))
-        if q.count < 2 { return }
+        if q.count < 2 || !limits.current.keep { return }
         save(Self.remember(storage.current, q))
     }
 
     public func clear() { save([]) }
 
+    /** All that is kept, also what doesn't show. */
+    var everything: [String] { storage.current }
+    private let changed = Locked(0)
+    /** Goes up with each change. */
+    var revision: Int { changed.current }
+    func take(_ list: [String]) { save(list) }
+
     private func save(_ list: [String]) {
         registrar.withMutation(of: self, keyPath: \.state) {
             storage.withLock { $0 = list }
         }
+        changed.withLock { $0 += 1 }
         if let file, let data = try? JSONEncoder().encode(list) {
             try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
             try? data.write(to: file, options: .atomic)

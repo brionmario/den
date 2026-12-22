@@ -72,11 +72,13 @@ import Testing
         #expect(store.state.profiles.last?.name.count == ProfileStore.nameLimit)
     }
 
-    @Test func aDraftPicksAnAnimalAndThemeNobodyHas() {
+    @Test func aDraftPicksAnAnimalNobodyHasAndStartsInInk() {
         let store = ProfileStore(dir: nil)
         let draft = store.draft()
         #expect(draft.avatar != store.state.current.avatar)
-        #expect(draft.theme != store.state.current.theme)
+        #expect(draft.theme == .ink)
+        #expect(AppTheme.accents.first == .ink)
+        #expect(Set(AppTheme.accents).count == 5)
     }
 
     @Test func anUnknownAvatarOrThemeDoesNotLoseTheProfile() throws {
@@ -84,5 +86,41 @@ import Testing
         let state = try JSONDecoder().decode(ProfileStore.State.self, from: Data(json.utf8))
         #expect(state.current.avatar == .bear)
         #expect(state.current.theme == .ink)
+    }
+
+    @Test func animalsFromBeforeAndNamesFromTheComputerAreKnown() throws {
+        #expect(Avatar(name: "tortoise.fill") == .panda && Avatar(name: "Owl") == .owl)
+        let p = try JSONDecoder().decode(Profile.self, from: Data(#"{"id":"x","name":"Sam","avatar":"Mouse","theme":"Pine"}"#.utf8))
+        #expect(p.avatar == .mouse && p.theme.label == "Pine")
+    }
+
+    private func everyone(_ profiles: [Profile]) -> Everyone { Everyone(profiles: profiles, accounts: [:]) }
+
+    @Test func theComputersListTakesOverWithEachOnesFiles() throws {
+        let dir = temporary()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = ProfileStore(dir: dir)
+        var sam = store.draft(); sam.name = "Sam"; store.save(sam)
+        var hid = store.draft(); hid.name = "Hid"; store.save(hid)
+        #expect(store.unsent.isEmpty)
+        for (id, title) in [(ProfileStore.firstId, "tt1"), (sam.id, "tt2"), (hid.id, "tt3")] {
+            let l = Library(dir: store.folder(id)); l.toggle(TitleRef(id: title, kind: .movie, name: title)); l.flush()
+        }
+        store.select(sam.id)
+        // The first one was private: it gets an ID of its own, and Sam is known as another.
+        store.become([ProfileStore.firstId: "p1", sam.id: "s1"], aside: [hid.id], of: "pc")
+        #expect(store.state.currentId == "s1" && store.state.computer == "pc")
+        #expect(Library(dir: store.folder("s1")).contains("tt2") && Library(dir: store.folder("p1")).contains("tt1"))
+        #expect(!Library(dir: dir).contains("tt1") && !FileManager.default.fileExists(atPath: store.folder(hid.id)!.appendingPathComponent("library.json").path))
+        #expect(Library(dir: dir.appendingPathComponent("aside").appendingPathComponent(hid.id)).contains("tt3"))
+
+        let guest = Profile(id: "main", name: "Guest", avatar: .bear, theme: .ink), s1 = Profile(id: "s1", name: "Sam", avatar: .fox, theme: .ink)
+        #expect(store.adopt(everyone([guest, s1])))
+        // Changed here and not sent yet: it stays as it is here.
+        var renamed = s1; renamed.name = "Samu"; store.save(renamed)
+        #expect(store.adopt(everyone([guest, s1])) && store.state.current.name == "Samu")
+        store.sent(store.unsent[0])
+        #expect(!store.adopt(everyone([guest])) && store.state.currentId == ProfileStore.firstId)
+        #expect(!FileManager.default.fileExists(atPath: store.folder("s1")!.path))
     }
 }

@@ -17,7 +17,7 @@ public enum ProviderException: Error, Sendable, Equatable, LocalizedError {
     public var message: String {
         switch self {
         case .network: return "Couldn't reach the service. Check the connection and try again."
-        case .credentialRejected(let s): return "\(s) refused its key. Replace it on your computer's admin page."
+        case .credentialRejected(let s): return "\(s) isn't working right now: it refused Den's key."
         case .rateLimited(let s): return "\(s) is busy. Try again in a minute."
         case .service(let s, let detail): return "\(s): \(detail)"
         case .malformed(let s): return "\(s) sent a response Den can't read."

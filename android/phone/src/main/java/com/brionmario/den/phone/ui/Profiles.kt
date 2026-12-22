@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -25,6 +26,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -41,15 +43,19 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -64,6 +70,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -74,15 +82,16 @@ import com.brionmario.den.data.Profile
 import com.brionmario.den.data.ProfileStore
 import com.brionmario.den.phone.PhoneApp
 import com.brionmario.den.phone.R
+import kotlinx.coroutines.launch
 
-/** A profile's animal on a disc in its theme's colours. */
+/** A profile's animal on a disc in the animal's own colours. */
 @Composable
-fun AvatarDisc(avatar: Avatar, theme: AppTheme, size: Dp, modifier: Modifier = Modifier) {
-    val c = theme.colors
+fun AvatarDisc(avatar: Avatar, size: Dp, modifier: Modifier = Modifier) {
+    val c = avatar.colors
     Canvas(modifier.size(size).clip(CircleShape)) {
-        drawRect(Brush.linearGradient(listOf(solid(c.mid), solid(c.wall))))
+        drawRect(Brush.linearGradient(listOf(solid(c.top), solid(c.bottom))))
         // Drawn on a square of 100.
-        scale(this.size.width / 100f, Offset.Zero) { face(avatar, solid(c.accent), solid(c.background), solid(c.wall)) }
+        scale(this.size.width / 100f, Offset.Zero) { face(avatar, solid(c.fur), solid(c.dark), solid(c.shade)) }
     }
 }
 
@@ -158,7 +167,7 @@ fun WhoScreen(app: PhoneApp) {
         ) {
             data.profiles.forEach { p ->
                 WhoTile(p.name, label = if (editing) "Edit ${p.name}" else p.name, onClick = { if (editing) open = p.id else app.use(p.id) }) {
-                    AvatarDisc(p.avatar, p.theme, 104.dp)
+                    AvatarDisc(p.avatar, 104.dp)
                     if (editing) {
                         Box(Modifier.size(104.dp).background(Palette.background.copy(alpha = 0.6f), CircleShape), contentAlignment = Alignment.Center) {
                             AppIcon(R.drawable.ic_edit, contentDescription = null, size = 32.dp, tint = Palette.text)
@@ -199,13 +208,13 @@ fun ProfileButton(app: PhoneApp, openProfile: (String) -> Unit, onSettings: () -
     var open by remember { mutableStateOf(false) }
     Box {
         IconButton(onClick = { open = true }, modifier = Modifier.semantics { contentDescription = "Profile: ${data.current.name}" }) {
-            AvatarDisc(data.current.avatar, data.current.theme, 32.dp)
+            AvatarDisc(data.current.avatar, 32.dp)
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = Palette.surfaceHigh) {
             data.profiles.forEach { p ->
                 DropdownMenuItem(
                     text = { Text(p.name) },
-                    leadingIcon = { AvatarDisc(p.avatar, p.theme, 28.dp) },
+                    leadingIcon = { AvatarDisc(p.avatar, 28.dp) },
                     trailingIcon = if (p.id == data.current.id) { { AppIcon(R.drawable.ic_check, contentDescription = "In use") } } else null,
                     onClick = { open = false; if (p.id != data.current.id) app.use(p.id) },
                 )
@@ -218,7 +227,7 @@ fun ProfileButton(app: PhoneApp, openProfile: (String) -> Unit, onSettings: () -
     }
 }
 
-/** A profile's name, animal and theme. [id] is one of the profiles, or [Routes.NEW_PROFILE]. Nothing changes until Save. */
+/** A profile's name, animal and theme; a new one chooses between a few accents. [id] is one of the profiles, or [Routes.NEW_PROFILE]. Nothing changes until Save. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun ProfileEditor(app: PhoneApp, id: String, onDone: () -> Unit) {
@@ -240,7 +249,7 @@ fun ProfileEditor(app: PhoneApp, id: String, onDone: () -> Unit) {
             Modifier.weight(1f).verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = Spacing.page).padding(bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(Spacing.section),
         ) {
-            AvatarDisc(avatar, theme, 112.dp, Modifier.align(Alignment.CenterHorizontally).padding(top = 8.dp))
+            AvatarDisc(avatar, 112.dp, Modifier.align(Alignment.CenterHorizontally).padding(top = 8.dp))
             OutlinedTextField(
                 value = name,
                 onValueChange = { name = it.take(ProfileStore.NAME_LIMIT) },
@@ -261,24 +270,109 @@ fun ProfileEditor(app: PhoneApp, id: String, onDone: () -> Unit) {
                                 .selectable(selected = a == avatar, role = Role.RadioButton) { avatar = a }
                                 .semantics { contentDescription = a.name },
                             contentAlignment = Alignment.Center,
-                        ) { AvatarDisc(a, theme, 48.dp) }
+                        ) { AvatarDisc(a, 48.dp) }
                     }
                 }
             }
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (isNew) Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("Accent colour", style = MaterialTheme.typography.titleMedium, color = Palette.text)
+                AccentRow(theme) { theme = it }
+            } else Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("Theme", style = MaterialTheme.typography.titleMedium, color = Palette.text)
                 ThemeList(theme) { theme = it }
             }
-            if (app.profiles.removable(id)) TextButton(onClick = { removing = true }) { Text("Remove this profile", color = Palette.error) }
+            if (id == app.profiles.state.collectAsState().value.currentId && app.account.state.collectAsState().value.rules.private) MoreOptions(app)
+            if (app.removable(id)) TextButton(onClick = { removing = true }) { Text("Remove this profile", color = Palette.error) }
         }
     }
     if (removing) AlertDialog(
         onDismissRequest = { removing = false },
         title = { Text("Remove ${start.name}?") },
-        text = { Text("Their watchlist, history and places go too. This can\u2019t be undone.") },
+        text = { Text("Their watchlist, history and places go too, on every device. This can\u2019t be undone.") },
         confirmButton = { TextButton(onClick = { removing = false; app.removeProfile(id); onDone() }) { Text("Remove", color = Palette.error) } },
         dismissButton = { TextButton(onClick = { removing = false }) { Text("Keep") } },
     )
+}
+
+/**
+ * The end of a private profile: its password shows what it keeps. Nothing here says so until it is typed, and the
+ * computer checks it. The words stay plain on purpose.
+ */
+@Composable
+private fun MoreOptions(app: PhoneApp) {
+    val state by app.account.state.collectAsState()
+    val scope = rememberCoroutineScope()
+    var on by remember { mutableStateOf(state.open) }
+    // Never saved with the page.
+    var password by remember { mutableStateOf("") }
+    var problem by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    val box = remember { FocusRequester() }
+    fun submit() {
+        if (busy || password.isEmpty()) return
+        busy = true
+        scope.launch {
+            problem = app.openAccount(password)
+            password = ""
+            busy = false
+        }
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SwitchRow("More options", null, on) { next ->
+            on = next
+            problem = null
+            password = ""
+            if (!next) app.closeAccount()
+        }
+        if (on && !state.open) {
+            LaunchedEffect(Unit) { runCatching { box.requestFocus() } }
+            OutlinedTextField(
+                value = password,
+                onValueChange = { password = it; problem = null },
+                label = { Text("Password") },
+                singleLine = true,
+                isError = problem != null,
+                supportingText = problem?.let { { Text(it) } },
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { submit() }),
+                modifier = Modifier.fillMaxWidth().focusRequester(box),
+            )
+            FilledTonalButton(onClick = ::submit, enabled = !busy && password.isNotEmpty(), modifier = Modifier.heightIn(min = 48.dp)) { Text("Continue") }
+        }
+        if (on && state.open) {
+            val now = state.showing
+            SwitchRow("Last watched", "Continue watching, and your place in each video.", now.history) { v -> app.showInAccount { it.copy(history = v) } }
+            SwitchRow("Downloads", "What you asked for, and how it is coming along.", now.downloads) { v -> app.showInAccount { it.copy(downloads = v) } }
+            SwitchRow("Searches", "Your last few searches.", now.searches) { v -> app.showInAccount { it.copy(searches = v) } }
+        }
+    }
+}
+
+/** The few accents a new profile chooses from, as big circles across the page. */
+@Composable
+private fun AccentRow(selected: AppTheme, onPick: (AppTheme) -> Unit) {
+    Row(Modifier.fillMaxWidth().widthIn(max = 440.dp), horizontalArrangement = Arrangement.spacedBy(Spacing.buttons)) {
+        AppTheme.accents.forEach { t ->
+            val c = t.colors
+            // Ink's circle is its near-black ground, as its accent is white.
+            val fill = if (t == AppTheme.Ink) listOf(solid(c.background), solid(c.background)) else listOf(solid(c.accent), solid(c.mid))
+            Column(
+                Modifier.weight(1f).clip(MaterialTheme.shapes.medium).selectable(selected = t == selected, role = Role.RadioButton) { onPick(t) },
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Box(
+                    Modifier.fillMaxWidth().aspectRatio(1f)
+                        .border(3.dp, if (t == selected) Palette.text else Color.Transparent, CircleShape)
+                        .padding(6.dp)
+                        .background(Brush.linearGradient(fill), CircleShape)
+                        .border(1.dp, Palette.edge, CircleShape),
+                )
+                Text(t.label, style = MaterialTheme.typography.labelMedium, color = if (t == selected) Palette.text else Palette.muted, maxLines = 1)
+            }
+        }
+    }
 }
 
 /** The themes, each with its colours. */

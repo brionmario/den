@@ -15,8 +15,11 @@ public final class Tmdb: MetadataSource, Perceptible {
     /** TMDB answered 401 or 403 to the key; not asked again until [retry]. */
     private let refused = Locked(false)
     private let registrar = PerceptionRegistrar()
+    /** For an open private account: adult titles stay in the lists, marked. Else a stray one is left out. */
+    private let adult: Bool
 
-    public init(via: @escaping @Sendable () -> Via?) {
+    public init(adult: Bool = false, via: @escaping @Sendable () -> Via?) {
+        self.adult = adult
         self.via = via
     }
 
@@ -47,7 +50,7 @@ public final class Tmdb: MetadataSource, Perceptible {
         c.queryItems = [URLQueryItem(name: "language", value: "en-US")] + query.map { URLQueryItem(name: $0.0, value: $0.1) }
         // URLComponents leaves `+` as is; a query value must not read as a space.
         c.percentEncodedQuery = c.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
-        let request = HttpRequest(url: c.url!, headers: ["Authorization": "Bearer \(via.token)", "Accept": "application/json"])
+        let request = HttpRequest(url: c.url!, headers: FolderServer.headers(via.token, open: via.open).merging(["Accept": "application/json"]) { $1 })
         do {
             return try await Http.getJson(request, service: name, maxBytes: 2 * 1024 * 1024)
         } catch ProviderException.credentialRejected {
@@ -104,6 +107,8 @@ public final class Tmdb: MetadataSource, Perceptible {
 
     private func ref(_ r: JSON, _ kind: Kind) -> TitleRef? {
         guard let id = r["id"].long(), id > 0 else { return nil }
+        let grown = r["adult"].bool() == true
+        if grown, !adult { return nil }
         guard let title = (kind == .movie ? r["title"] : r["name"]).text() else { return nil }
         let date = (kind == .movie ? r["release_date"] : r["first_air_date"]).text()
         // TMDB lists a score of 0 for a title nobody has voted on.
@@ -111,7 +116,7 @@ public final class Tmdb: MetadataSource, Perceptible {
         if let v = r["vote_average"].double(), v > 0, v <= 10, (r["vote_count"].long() ?? 1) > 0 {
             score = Score(value: v, site: "TMDB")
         }
-        return TitleRef(
+        var ref = TitleRef(
             id: "tmdb:\(kindPath(kind)):\(id)",
             kind: kind,
             name: title,
@@ -120,6 +125,8 @@ public final class Tmdb: MetadataSource, Perceptible {
             released: date,
             score: score
         )
+        if grown { ref.adult = true }
+        return ref
     }
 
     public func canFind(kind: Kind, filters: Filters, sort: Sort) -> Bool {

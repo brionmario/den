@@ -5,6 +5,8 @@ import com.brionmario.den.model.Kind
 import com.brionmario.den.model.PlayTarget
 import com.brionmario.den.model.TitleDetail
 import com.brionmario.den.model.TitleRef
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
@@ -92,36 +94,65 @@ class FolderLibraryTest {
         assertTrue(folder.debrid == null && folder.via("torbox") == null)
     }
 
-    @Test fun aRequestIsSentAndSaidToBeReadyWhenTheFileArrives() = runBlocking {
+    @Test fun aRequestIsSentFollowedAndSaidToBeReadyWhenTheFileArrives() = runBlocking {
         val folder = paired()
         server.takeRequest()
+        val list = RequestList(null)
+        val dune = TitleRef("tt1160419", Kind.Movie, "Dune", year = "2021")
+        val jobs = CoroutineScope(Dispatchers.IO)
+        val asks = Asks(folder, { list }, by = { "Ana" }, imdb = { null }, look = {}, scope = jobs)
         assertTrue(folder.asksInstead)
         reply("""{"added":true}""")
-        folder.request(TitleRef("tmdb:438631", Kind.Movie, "Dune", year = "2021"))
+        asks.ask(dune)
         val sent = server.takeRequest()
-        assertEquals("""{"id":"tmdb:438631","kind":"movie","name":"Dune","year":2021}""", sent.body?.utf8())
+        assertEquals("""{"id":"tt1160419","kind":"movie","name":"Dune","year":2021,"profile":"Ana","account":""}""", sent.body?.utf8())
         assertEquals("Bearer t0ken", sent.headers["Authorization"])
-        assertEquals("We've added Dune (2021) to the request list on My Mac.", folder.notice.value?.message)
+        assertEquals("We've added Dune (2021) to the request list on My Mac.", asks.notice.value?.message)
+        assertEquals(dune, asks.notice.value?.asked)
         reply("""{"added":false}""")
-        folder.request(TitleRef("tmdb:438631", Kind.Movie, "Dune", year = "2021"))
-        assertTrue(folder.notice.value!!.message.contains("already on the request list"))
+        asks.ask(dune)
+        assertTrue(asks.notice.value!!.message.contains("already on the request list"))
         reply("""{"error":"The request list is full."}""", 400)
-        folder.request(TitleRef("tt2", Kind.Movie, "Other"))
-        assertTrue(folder.notice.value!!.message.contains("couldn't be added") && folder.state.value.requested.size == 1)
-        folder.closeNotice()
-        // Another film of the same name isn't the one asked for.
-        reply("""{"items":[{"id":"a","path":"Dune (1984).mkv","size":1,"modified":1,"subtitles":[]}]}""")
-        reply("{}", 404)
-        folder.refresh(now = true) { TitleRef("tt0087182", Kind.Movie, "Dune", year = "1984") }
-        assertNull(folder.notice.value)
+        asks.ask(TitleRef("tt0000002", Kind.Movie, "Other"))
+        assertTrue(asks.notice.value!!.message.contains("couldn't be added") && list.state.value.waiting.size == 1)
+        asks.close()
+        // A video isn't disturbed: it is said once that has closed.
+        asks.playing = true
         reply("""{"items":[{"id":"b","path":"Dune (2021).mkv","size":1,"modified":1,"subtitles":[]}]}""")
         reply("{}", 404)
+        folder.refresh(now = true) { dune }
+        asks.arrived()
+        assertNull(asks.notice.value)
         reply("{}")
-        folder.refresh(now = true) { TitleRef("tt1160419", Kind.Movie, "Dune", year = "2021") }
-        assertEquals("tt1160419", folder.notice.value?.ready?.id)
-        assertTrue(folder.state.value.requested.isEmpty() && folder.state.value.arrived.isEmpty())
-        repeat(6) { server.takeRequest() }
-        assertEquals("""{"ids":["tmdb:438631"]}""", server.takeRequest().body?.utf8())
+        asks.playing = false
+        assertEquals("tt1160419", asks.notice.value?.ready?.id)
+        assertTrue(list.state.value.waiting.isEmpty())
+        repeat(4) { server.takeRequest() }
+        assertEquals("""{"ids":["tt1160419"],"profile":"Ana","account":""}""", server.takeRequest().body?.utf8())
+    }
+
+    @Test fun aPrivateProfileAsksOnlyByImdbsId() = runBlocking {
+        val folder = paired()
+        server.takeRequest()
+        val list = RequestList(null)
+        val dune = TitleRef("tmdb:movie:438631", Kind.Movie, "Dune", year = "2021")
+        var id: String? = null
+        val asks = Asks(folder, { list }, alone = { true }, imdb = { id }, look = {}, scope = CoroutineScope(Dispatchers.IO))
+        asks.ask(dune)
+        assertEquals("Dune (2021) can't be asked for, as it isn't on IMDb.", asks.notice.value?.message)
+        id = "tt1160419"
+        reply("""{"added":false,"here":true}""")
+        asks.ask(dune)
+        assertTrue(server.takeRequest().body!!.utf8().contains("tt1160419"))
+        assertEquals("tt1160419", asks.notice.value?.ready?.id)
+        assertTrue(list.state.value.waiting.isEmpty())
+    }
+
+    @Test fun whatAnEarlierVersionAskedForIsHandedOverOnce() {
+        val dune = TitleRef("tt1160419", Kind.Movie, "Dune")
+        dir.newFile("folder.json").writeText(json.encodeToString(FolderState.serializer(), FolderState(requested = listOf(dune), arrived = listOf(show))))
+        assertEquals(listOf(dune, show), library().takeEarlierRequests())
+        assertTrue(library().takeEarlierRequests().isEmpty())
     }
 
     @Test fun aWrongCodeConnectsNothing() = runBlocking {

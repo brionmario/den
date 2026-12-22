@@ -1,34 +1,8 @@
-// Movies, Shows and Search when only the viewer's folder is shown.
+// Search when Den plays only from the viewer's folder, and what is said about the folder.
 import DenCore
 import DenServices
 import SwiftUI
 import Perception
-
-/// The folder's movies or shows, as a grid.
-struct FolderGrid: View {
-    let kind: Kind
-    @Environment(AppModel.self) private var app
-
-    var body: some View {
-        WithPerceptionTracking {
-            let items = app.folder.titles(kind)
-            let library = app.library.state
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    FolderNotice()
-                    if items.isEmpty {
-                        FolderEmpty(what: kind == .movie ? "movies" : "shows")
-                    } else {
-                        PosterGrid(items: items, open: app.openTitle, info: { resumeInfo(library, $0) })
-                    }
-                }
-                .padding(.vertical, 16)
-            }
-            .refreshable { await app.refreshFolder(now: true) }
-            .navigationTitle(kindLabel(kind))
-        }
-    }
-}
 
 /// Search in the folder, as you type; under it, titles that aren't there, to ask for.
 struct FolderSearch: View {
@@ -36,6 +10,8 @@ struct FolderSearch: View {
     @State private var query = ""
     @State private var others: [TitleRef] = []
     @State private var busy = false
+    /// TMDB found something for an open private account.
+    @State private var more = false
 
     private var text: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
 
@@ -46,24 +22,52 @@ struct FolderSearch: View {
             let missing = text.count < 2 ? [] : others.filter { !app.folder.has($0) }
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
+                    if wanted.isEmpty {
+                        let recent = app.recentSearches.state
+                        if !recent.isEmpty {
+                            VStack(alignment: .leading, spacing: 8) {
+                                HStack {
+                                    Text("Recent searches").font(.headline).foregroundStyle(Palette.text)
+                                    Spacer()
+                                    Button("Clear recent searches") { app.recentSearches.clear() }.font(.subheadline)
+                                }
+                                FlowWrap(spacing: 8) {
+                                    ForEach(recent, id: \.self) { q in
+                                        Button { query = q } label: { Label(q, systemImage: "clock.arrow.circlepath").lineLimit(1) }.buttonStyle(ChipStyle(selected: false))
+                                    }
+                                }
+                            }
+                            .padding(.horizontal, Spacing.page)
+                        }
+                        // "All genres" is a tile, not something to search for.
+                        let categories = app.catalog.categories().filter { $0 != .all }
+                        if !categories.isEmpty { CategoryRow(categories: categories) }
+                    }
                     if !found.isEmpty {
-                        TitleRows(title: wanted.isEmpty ? "In your folder" : "Found in your folder", items: found)
+                        TitleRows(title: wanted.isEmpty ? "In your folder" : "Found in your folder", items: found, opened: keep)
                     } else if wanted.isEmpty {
                         FolderEmpty(what: "videos")
                     } else if missing.isEmpty {
-                        if busy { Loading(label: "Searching…") } else {
+                        if busy { Loading(label: "Searching…") } else if !more {
                             Message("Nothing matches \"\(query)\"", body: "Check the spelling, or try fewer words.")
                         }
                     }
-                    if !missing.isEmpty { TitleRows(title: "Not in your folder", items: missing) }
+                    if text.count >= 2 { MoreFromTmdb(text: text, known: others, found: $more, opened: keep) }
+                    if !missing.isEmpty { TitleRows(title: "Not in your folder", items: missing, opened: keep) }
                 }
                 .padding(.vertical, 12)
             }
             .compatDismissKeyboardOnScroll()
             .navigationTitle("Search")
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Movies and shows")
+            .onSubmit(of: .search) { keep() }
             .task(id: text) { await search(text) }
         }
+    }
+
+    /// A search that led somewhere is kept, so it is one tap next time.
+    private func keep() {
+        if text.count >= 2 { app.recentSearches.add(text) }
     }
 
     /// The catalog's titles. With no internet, the folder's own still show.
