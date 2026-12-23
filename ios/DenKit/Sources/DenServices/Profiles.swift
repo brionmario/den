@@ -1,7 +1,7 @@
 import Foundation
 import Perception
 
-/** The animal that stands for a profile, in colours of its own whatever the profile's theme. Android and the browser have the same ones. */
+/** The animal that stands for a profile, in colours of its own whatever the profile's accent. Android and the browser have the same ones. */
 public enum Avatar: String, CaseIterable, Codable, Sendable {
     case bear = "Bear", cat = "Cat", hare = "Hare", dog = "Dog", fox = "Fox", owl = "Owl", panda = "Panda", frog = "Frog", chick = "Chick", mouse = "Mouse"
 
@@ -41,29 +41,32 @@ public struct AvatarColors: Sendable, Equatable {
     public let shade: UInt32
 }
 
-/** Someone who watches, with a watchlist, history, searches and theme of their own. */
+/** Someone who watches, with a watchlist, history, searches and accent colour of their own. */
 public struct Profile: Codable, Sendable, Equatable, Identifiable {
     public let id: String
     public var name: String
     public var avatar: Avatar
-    public var theme: AppTheme
+    public var accent: Accent
 
-    public init(id: String, name: String, avatar: Avatar, theme: AppTheme) {
+    public var colors: ThemeColors { AppTheme.default.colors(accent) }
+
+    public init(id: String, name: String, avatar: Avatar, accent: Accent) {
         self.id = id
         self.name = name
         self.avatar = avatar
-        self.theme = theme
+        self.accent = accent
     }
 
-    private enum CodingKeys: String, CodingKey { case id, name, avatar, theme }
+    /** The accent is saved and sent as `theme`, its name from before the two were apart, so older versions of the apps still read it. */
+    private enum CodingKeys: String, CodingKey { case id, name, avatar, accent = "theme" }
 
-    /** An avatar or theme this version doesn't know falls back, rather than losing the profile. */
+    /** An avatar or accent this version doesn't know falls back, rather than losing the profile. */
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
         name = try c.decode(String.self, forKey: .name)
         avatar = (try? c.decode(String.self, forKey: .avatar)).flatMap(Avatar.init(name:)) ?? .bear
-        theme = (try? c.decode(String.self, forKey: .theme)).flatMap { AppTheme(rawValue: $0.lowercased()) } ?? .ink
+        accent = (try? c.decode(String.self, forKey: .accent)).flatMap { Accent(rawValue: $0.lowercased()) } ?? .ink
     }
 }
 
@@ -105,10 +108,10 @@ public final class ProfileStore: Perceptible, @unchecked Sendable {
     private let storage: Locked<State>
     private let registrar = PerceptionRegistrar()
 
-    /** [dir] nil keeps the profiles in memory only. [theme] is the first profile's, when none are saved yet. */
-    public init(dir: URL?, theme: AppTheme = .ink) {
+    /** [dir] nil keeps the profiles in memory only. [accent] is the first profile's, when none are saved yet. */
+    public init(dir: URL?, accent: Accent = .ink) {
         self.dir = dir
-        let first = State(profiles: [Profile(id: Self.firstId, name: Self.guest, avatar: .bear, theme: theme)], currentId: Self.firstId)
+        let first = State(profiles: [Profile(id: Self.firstId, name: Self.guest, avatar: .bear, accent: accent)], currentId: Self.firstId)
         let saved = dir.flatMap { try? Data(contentsOf: $0.appendingPathComponent("profiles.json")) }
             .flatMap { try? JSONDecoder().decode(State.self, from: $0) }
         var state = saved.flatMap { $0.profiles.isEmpty ? nil : $0 } ?? first
@@ -155,7 +158,7 @@ public final class ProfileStore: Perceptible, @unchecked Sendable {
         return Profile(
             id: UUID().uuidString, name: "",
             avatar: Avatar.allCases.first { a in !used.contains { $0.avatar == a } } ?? .mouse,
-            theme: .ink
+            accent: .ink
         )
     }
 
@@ -215,9 +218,9 @@ public final class ProfileStore: Perceptible, @unchecked Sendable {
         }
         change { s in
             s.profiles = s.profiles.compactMap { p in
-                aside.contains(p.id) ? nil : ids[p.id].map { Profile(id: $0, name: p.name, avatar: p.avatar, theme: p.theme) }
+                aside.contains(p.id) ? nil : ids[p.id].map { Profile(id: $0, name: p.name, avatar: p.avatar, accent: p.accent) }
             }
-            if !s.profiles.contains(where: { $0.id == Self.firstId }) { s.profiles.insert(Profile(id: Self.firstId, name: Self.guest, avatar: .bear, theme: .ink), at: 0) }
+            if !s.profiles.contains(where: { $0.id == Self.firstId }) { s.profiles.insert(Profile(id: Self.firstId, name: Self.guest, avatar: .bear, accent: .ink), at: 0) }
             s.currentId = aside.contains(s.currentId) ? Self.firstId : ids[s.currentId] ?? Self.firstId
             s.computer = computer
             s.unsent = nil

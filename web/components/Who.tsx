@@ -2,7 +2,7 @@
 import { useRouter } from 'next/navigation'
 import { useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { ANIMALS, NAME_LIMIT, useProfiles, type Profile } from '@/lib/profiles'
-import { ACCENTS, hex, THEMES, themeNames, type ThemeName } from '@/lib/themes'
+import { ACCENTS, hex, THEMES, type Accent } from '@/lib/themes'
 import { useAway } from '@/lib/away'
 import { Avatar } from './Avatar'
 import { Icon, Logo } from './icons'
@@ -30,7 +30,7 @@ export function Who() {
   )
 }
 
-/** A profile's name, animal and theme; a new one chooses between a few accents. Nothing changes until Save. */
+/** A profile's name, animal and accent colour. Nothing changes until Save. */
 export function ProfileEditor({ start, onDone, children }: { start: Profile; onDone: () => void; children?: ReactNode }) {
   const { all, save, remove, removable } = useProfiles()
   const [p, setP] = useState(start)
@@ -56,20 +56,13 @@ export function ProfileEditor({ start, onDone, children }: { start: Profile; onD
         <fieldset><legend>Animal</legend><div className="animals">
           {ANIMALS.map((a) => <label key={a} className={a === p.avatar ? 'on' : undefined}><input type="radio" className="unseen" name="animal" checked={a === p.avatar} onChange={() => setP({ ...p, avatar: a })} /><Avatar animal={a} /><span className="unseen">{a}</span></label>)}
         </div></fieldset>
-        {isNew ? <fieldset><legend>Accent colour</legend><div className="accents">
-          {ACCENTS.map((t) => (
-            <label key={t} className={t === p.theme ? 'on' : undefined}><input type="radio" className="unseen" name="theme" checked={t === p.theme} onChange={() => setP({ ...p, theme: t })} />
-              <span className="accent" style={{ background: accentFill(t) }} aria-hidden="true" />{t}
+        <fieldset><legend>Accent colour</legend><div className="accents">
+          {ACCENTS.map((a) => (
+            <label key={a} className={a === p.accent ? 'on' : undefined}><input type="radio" className="unseen" name="accent" checked={a === p.accent} onChange={() => setP({ ...p, accent: a })} />
+              <span className="accent" style={{ background: accentFill(a) }} aria-hidden="true" />{a}
             </label>
           ))}
-        </div></fieldset> : <fieldset><legend>Theme</legend><div className="themes">
-          {themeNames.map((t) => (
-            <label key={t} className={t === p.theme ? 'on' : undefined}><input type="radio" className="unseen" name="theme" checked={t === p.theme} onChange={() => setP({ ...p, theme: t })} />
-              <span className="colors" aria-hidden="true">{THEMES[t].five.slice(1, 4).map((c) => <i key={c} style={{ background: hex(c) }} />)}</span>
-              <span><b>{t}</b><small>{THEMES[t].help}</small></span>
-            </label>
-          ))}
-        </div></fieldset>}
+        </div></fieldset>
         <div className="actions">
           <button disabled={!p.name.trim()}>Save</button>
           <button type="button" className="quiet" onClick={onDone}>Cancel</button>
@@ -82,9 +75,9 @@ export function ProfileEditor({ start, onDone, children }: { start: Profile; onD
 }
 
 /** Ink's circle is its near-black ground, as its accent is white. */
-const accentFill = (t: ThemeName) => {
-  const [ground, , mid, accent] = THEMES[t].five.map(hex)
-  return t === 'Ink' ? ground : `linear-gradient(135deg, ${accent}, ${mid})`
+const accentFill = (a: Accent) => {
+  const [ground, , mid, accent] = THEMES.Default[a].map(hex)
+  return a === 'Ink' ? ground : `linear-gradient(135deg, ${accent}, ${mid})`
 }
 
 /** Who is watching, in the bar: its menu changes profile. */

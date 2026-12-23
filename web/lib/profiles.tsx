@@ -5,11 +5,11 @@ import type { Title } from './catalog'
 import { load, store } from './found'
 import { changes, EMPTY, follow, type Kept, type Kind as Change } from './kept'
 import { post } from './post'
-import { hex, themeColors, themeNames, THEMES, type ThemeName } from './themes'
+import { ACCENTS, hex, themeColors, THEMES, type Accent } from './themes'
 
 export const ANIMALS = ['Bear', 'Cat', 'Hare', 'Dog', 'Fox', 'Owl', 'Panda', 'Frog', 'Chick', 'Mouse'] as const
 export type Animal = (typeof ANIMALS)[number]
-export interface Profile { id: string; name: string; avatar: Animal; theme: ThemeName }
+export interface Profile { id: string; name: string; avatar: Animal; accent: Accent }
 export const NAME_LIMIT = 20
 
 /** What the owner lets a profile do. */
@@ -73,15 +73,17 @@ interface Profiles {
 const Context = createContext<Profiles | null>(null)
 export const useProfiles = (): Profiles => useContext(Context)!
 
-/** An animal or theme this version doesn't know falls back. */
-export const asProfile = (p: { avatar: string; theme: string }): Pick<Profile, 'avatar' | 'theme'> => ({
-  avatar: ANIMALS.find((a) => a === p.avatar) ?? 'Bear', theme: themeNames.find((t) => t === p.theme) ?? 'Ink',
+/** An animal or accent this version doesn't know falls back. The computer, and browsers from before, call the accent `theme`. */
+export const asProfile = (p: { avatar: string; accent?: string; theme?: string }): Pick<Profile, 'avatar' | 'accent'> => ({
+  avatar: ANIMALS.find((a) => a === p.avatar) ?? 'Bear', accent: ACCENTS.find((a) => a === (p.accent ?? p.theme)) ?? 'Ink',
 })
+/** As the computer takes it. */
+const asSent = (p: Profile) => { const { avatar, accent } = asProfile(p); return { id: p.id, name: p.name, avatar, theme: accent } }
 const clean = (saved: unknown): Profile[] => {
   const all = (Array.isArray(saved) ? saved : []).filter((p) => p && typeof p.id === 'string' && typeof p.name === 'string' && p.name).map((p): Profile => ({
     id: p.id, name: p.id === FIRST && p.name === 'Me' ? GUEST : p.name, ...asProfile(p),
   }))
-  return all.some((p) => p.id === FIRST) ? all : [{ id: FIRST, name: GUEST, avatar: 'Bear', theme: 'Ink' }, ...all]
+  return all.some((p) => p.id === FIRST) ? all : [{ id: FIRST, name: GUEST, avatar: 'Bear', accent: 'Ink' }, ...all]
 }
 
 /** What was changed here and the computer hasn't heard of: null for one that was removed. */
@@ -91,7 +93,7 @@ type Unsent = Record<string, Profile | null>
 async function join(computer: string, adopt: (answer: Everyone) => void, choose: (now: (id: string | null) => string | null) => void) {
   const mine = clean(load('profiles', [])), before = load<Record<string, Rules>>('accounts', {})
   const locked = (id: string) => ({ ...RULES, ...load(keyFor(id, 'rules'), {}), ...before[id] }).private
-  const r = await post('/api/profiles', { profiles: mine.map((p) => ({ ...p, private: locked(p.id) })) })
+  const r = await post('/api/profiles', { profiles: mine.map((p) => ({ ...asSent(p), private: locked(p.id) })) })
   if (!r.ok) throw new Error()
   const { ids, accounts } = (await r.json()) as { ids: Record<string, string>; accounts: Record<string, Rules> }
   // First, as until then an ID can still mean the one this browser had by it. Asking to join again gives the same.
@@ -147,13 +149,13 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener('storage', changed)
   }, [])
 
-  const theme = current?.theme ?? 'Ink'
+  const accent = current?.accent ?? 'Ink'
   useEffect(() => {
-    const colors = Object.entries(themeColors(theme)), root = document.documentElement
+    const colors = Object.entries(themeColors(accent)), root = document.documentElement
     for (const [k, v] of colors) root.style.setProperty(k, v)
-    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', hex(THEMES[theme].five[0]))
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', hex(THEMES.Default[accent][0]))
     return () => { for (const [k] of colors) root.style.removeProperty(k) }
-  }, [theme])
+  }, [accent])
 
   const use = useCallback((next: string | null) => {
     try { if (next) sessionStorage.setItem('profile', next); else sessionStorage.removeItem('profile') } catch { /* As above. */ }
@@ -162,7 +164,7 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
   }, [])
   const adopt = useCallback((answer: Everyone) => {
     // What was changed here and not sent yet stays as it is here.
-    const unsent = load<Unsent>('unsent', {})
+    const unsent: Unsent = Object.fromEntries(Object.entries(load<Unsent>('unsent', {})).map(([k, p]) => [k, p && { id: p.id, name: p.name, ...asProfile(p) }]))
     const next = clean(answer.profiles).filter((p) => unsent[p.id] !== null).map((p) => unsent[p.id] ?? p)
     next.push(...Object.values(unsent).filter((p): p is Profile => !!p && !next.some((o) => o.id === p.id)))
     const same = <T,>(old: T, now: T) => (JSON.stringify(old) === JSON.stringify(now) ? old : now)
@@ -182,7 +184,7 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
     try {
       for (let next; (next = Object.entries(load<Unsent>('unsent', {}))[0]);) {
         const [which, p] = next
-        const r = await post(p ? '/api/profile' : '/api/profile/remove', p ?? { id: which })
+        const r = await post(p ? '/api/profile' : '/api/profile/remove', p ? asSent(p) : { id: which })
         if (r.status === 401 || r.status >= 500) return
         const left = load<Unsent>('unsent', {})
         if (JSON.stringify(left[which]) === JSON.stringify(p)) delete left[which]  // Else it was changed again meanwhile.
@@ -220,7 +222,7 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
   const draft = useCallback((): Profile => ({
     // Not randomUUID, which browsers have only on HTTPS and on the computer itself.
     id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8), name: '',
-    avatar: ANIMALS.find((a) => !all.some((p) => p.avatar === a)) ?? 'Bear', theme: 'Ink',
+    avatar: ANIMALS.find((a) => !all.some((p) => p.avatar === a)) ?? 'Bear', accent: 'Ink',
   }), [all])
 
   const value = useMemo(() => ({ read, shared, meet, adopt, accounts, all, current, use, save, remove, removable, draft, editing, edit }), [read, shared, meet, adopt, accounts, all, current, use, save, remove, removable, draft, editing])

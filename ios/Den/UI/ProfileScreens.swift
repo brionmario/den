@@ -132,7 +132,7 @@ private struct WrapCentered: Layout {
     }
 }
 
-/// A profile's name, animal and theme; a new one chooses between a few accents.
+/// A profile's name, animal and accent colour.
 struct ProfileEditor: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
@@ -171,19 +171,7 @@ struct ProfileEditor: View {
                         }
                         .padding(.vertical, 6)
                     } header: { SectionTitle("Animal") }
-                    if !saved { accents } else { Section {
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 54), spacing: 12)], spacing: 12) {
-                            ForEach(AppTheme.allCases, id: \.self) { t in
-                                WithPerceptionTracking {
-                                    choice(t.label, selected: t == profile.theme) { profile.theme = t } content: {
-                                        Circle().fill(LinearGradient(colors: [Color(hex: t.colors.accent), Color(hex: t.colors.mid), Color(hex: t.colors.wall)], startPoint: .topLeading, endPoint: .bottomTrailing))
-                                            .frame(width: 52, height: 52)
-                                    }
-                                }
-                            }
-                        }
-                        .padding(.vertical, 6)
-                    } header: { SectionTitle("Theme · \(profile.theme.label)") } }
+                    accents
                     if app.removable(profile.id) {
                         Section {
                             Button("Delete profile", role: .destructive) { removing = true }
@@ -215,24 +203,24 @@ struct ProfileEditor: View {
     private var accents: some View {
         Section {
             HStack(alignment: .top, spacing: 8) {
-                ForEach(AppTheme.accents, id: \.self) { t in
+                ForEach(Accent.allCases, id: \.self) { a in
                     WithPerceptionTracking {
-                        let c = t.colors, on = t == profile.theme
-                        Button { profile.theme = t } label: {
+                        let c = AppTheme.default.colors(a), on = a == profile.accent
+                        Button { profile.accent = a } label: {
                             VStack(spacing: 8) {
                                 Circle()
-                                    .fill(LinearGradient(colors: t == .ink ? [Color(hex: c.background)] : [Color(hex: c.accent), Color(hex: c.mid)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                                    .fill(LinearGradient(colors: a == .ink ? [Color(hex: c.background)] : [Color(hex: c.accent), Color(hex: c.mid)], startPoint: .topLeading, endPoint: .bottomTrailing))
                                     .overlay(Circle().stroke(Palette.outline, lineWidth: 1))
                                     .padding(5)
                                     .overlay(Circle().strokeBorder(on ? Palette.accent : .clear, lineWidth: 3))
-                                Text(t.label).font(.footnote.weight(on ? .semibold : .regular)).foregroundStyle(on ? Palette.text : Palette.muted)
+                                Text(a.label).font(.footnote.weight(on ? .semibold : .regular)).foregroundStyle(on ? Palette.text : Palette.muted)
                                     .lineLimit(1).minimumScaleFactor(0.7)
                             }
                             .frame(maxWidth: 88)
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(PressStyle())
-                        .accessibilityLabel(t.label)
+                        .accessibilityLabel(a.label)
                         .accessibilityAddTraits(on ? .isSelected : [])
                         .frame(maxWidth: .infinity)
                     }
@@ -329,7 +317,6 @@ struct ProfileMenu: View {
             Section {
                 Button { app.choosingProfile = true } label: { Label("Profiles", systemImage: "person.2") }
                 Button { app.editing = state.current } label: { Label("Edit profile", systemImage: "pencil") }
-                Button { app.openSettings(.theme) } label: { Label("Theme", systemImage: "paintpalette") }
                 Button { app.openSettings() } label: { Label(needsSetup ? "Finish setting up" : "Settings", systemImage: "gearshape") }
             }
         }

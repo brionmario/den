@@ -95,7 +95,7 @@ class PhoneApp : Application(), SingletonImageLoader.Factory, UpdaterHost {
         settings = Settings(this)
         profiles = ProfileStore(filesDir)
         choosingProfile = profiles.state.value.profiles.size > 1
-        Palette.theme = profiles.state.value.current.theme
+        Palette.colors = profiles.state.value.current.colors
         finder = FolderFinder(this)
         folder = FolderLibrary(filesDir, { secrets.get(Secret.FolderToken) }, { secrets.set(Secret.FolderToken, it) }, finder::locate, deviceName(), "Den") { server ->
             if (settings.follow(server)) playback.onCredentialChanged()
@@ -243,7 +243,7 @@ class PhoneApp : Application(), SingletonImageLoader.Factory, UpdaterHost {
         profiles.adopt(everyone).forEach(::forget)
         // The others' too, so a private one shows nothing from the moment it is chosen.
         for (p in profiles.state.value.profiles) everyone.accounts[p.id]?.let(storeOf(p.id).account::follow)
-        Palette.theme = profiles.state.value.current.theme
+        Palette.colors = profiles.state.value.current.colors
         if (profiles.state.value.currentId != id) {
             // The one in use was removed on another device.
             startOver()
@@ -258,7 +258,7 @@ class PhoneApp : Application(), SingletonImageLoader.Factory, UpdaterHost {
     private fun startOver() {
         asks.close()
         Handoff.forgetCarried()
-        Palette.theme = profiles.state.value.current.theme
+        Palette.colors = profiles.state.value.current.colors
         if (limit()) refreshFolder(now = true)
     }
 
@@ -323,7 +323,7 @@ class PhoneApp : Application(), SingletonImageLoader.Factory, UpdaterHost {
         refreshFolder(now = true)
     }
 
-    /** Changes to a profile with its own watchlist, history, searches and theme. */
+    /** Changes to a profile with its own watchlist, history, searches and accent colour. */
     fun use(id: String) {
         choosingProfile = false
         if (id == profiles.state.value.currentId) return
@@ -334,7 +334,7 @@ class PhoneApp : Application(), SingletonImageLoader.Factory, UpdaterHost {
 
     fun saveProfile(profile: Profile) {
         profiles.save(profile)
-        Palette.theme = profiles.state.value.current.theme
+        Palette.colors = profiles.state.value.current.colors
     }
 
     fun removeProfile(id: String) {

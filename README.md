@@ -25,9 +25,8 @@
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/den-home.jpg" width="32%" alt="Home in the Dusk theme: a tall card for Tears of Steel with Play and Watchlist buttons, Continue watching below, and a glass tab bar">
+  <img src="docs/screenshots/den-home.jpg" width="32%" alt="Home in purple and orange: a tall card for Tears of Steel with Play and Watchlist buttons, Continue watching below, and a glass tab bar">
   <img src="docs/screenshots/den-profiles.jpg" width="32%" alt="Who's watching? Two profiles, a bear in purple and a cat in orange, and a button to add another">
-  <img src="docs/screenshots/den-themes.jpg" width="32%" alt="The Theme page in Settings: cards for Dusk, Seventies, Velvet, Midnight, Aurora, Ember, Pine and Citrus, each showing the logo and Play button in its colours">
 </p>
 
 ## Contents
@@ -38,7 +37,7 @@
 - [The admin page](#the-admin-page)
 - [Name your files](#name-your-files)
 - [In a browser](#in-a-browser)
-- [Themes](#themes)
+- [Accent colour](#accent-colour)
 - [Server options](#server-options)
 - [Online sources](#online-sources)
 - [Android apps](#android-apps)
@@ -51,7 +50,7 @@
 - **Your folder as a theatre.** Home opens on a tall picture card that colours
   the page around it, with *Continue watching* and what you added last below.
 - **A profile each.** *Who's watching?* gives everyone their own watchlist,
-  history and theme, the same on their phone, tablet and browser. A profile has no password.
+  history and accent colour, the same on their phone, tablet and browser. A profile has no password.
 - **Made for iOS.** Liquid Glass on iOS and iPadOS 26, and the system's blur
   before that.
 - **Posters and details, never a guess.** Each file is matched to its title by
@@ -62,7 +61,7 @@
   the player, and comes on by itself in your language.
 - **A full player.** Speed, audio and subtitle tracks, Picture in Picture,
   AirPlay and lock-screen controls.
-- **Eleven themes.** Change the whole app's colours in a tap.
+- **Your accent colour.** Each profile picks one of five, and it colours the whole app.
 - **Private.** Only devices you pair can see the folder, and nothing in it is
   ever changed.
 
@@ -250,38 +249,17 @@ It plays what the browser can: MP4 with H.264 video is safe, and Safari doesn't
 play MKV.
 
 Den asks *Who's watching?* first, and nothing opens until you choose. Each profile
-has its own watchlist, places, searches, requests and theme. Your computer keeps them, so they are
+has its own watchlist, places, searches, requests and accent colour. Your computer keeps them, so they are
 the same in every browser and in the iPhone, iPad and Android phone apps: stop on one and go on with
 another. **Guest** is there from the start, and can't be removed. A new profile picks a
 name, an animal and one of five accent colours. Removing one removes it everywhere. It asks
 again in a new tab, and your picture at the top right changes profile.
 
-## Themes
+## Accent colour
 
-Tap your picture at the top right, then **Theme** (**Edit profile** in a browser),
-and choose one. The whole
-app changes at once, and each profile keeps its own. A new profile starts in Ink, or picks
-Violet, Aurora, Velvet or Ember as its accent colour; the rest are here once it is made.
-The animals keep their own colours in every theme.
-
-| Theme | Colours |
-| --- | --- |
-| **Ink**, the one it starts with | Black and white |
-| **Dusk** | Purple sky, last light |
-| **Seventies** | Burnt orange and brown |
-| **Velvet** | Cinema seats and curtains |
-| **Midnight** | Navy with a warm window |
-| **Aurora** | Teal and pale green |
-| **Ember** | Coals in the dark |
-| **Pine** | Forest green and lamplight |
-| **Citrus** | Bright, hard to miss |
-| **Violet** | Lavender on near black |
-| **Popcorn** | Deep red and cream |
-
-To add your own, add a case to
-[`AppTheme.swift`](ios/DenKit/Sources/DenServices/AppTheme.swift): six
-colours, and the rest are mixed from them. `swift test` checks that its text is
-easy to read.
+Each profile has an accent colour, and it colours the whole app: **Ink** (black and white, the one
+it starts with), **Violet**, **Aurora**, **Velvet** or **Ember**. Pick it when you make the profile,
+or later: tap your picture at the top right, then **Edit profile**. The animals keep their own colours.
 
 ## Server options
 
@@ -512,7 +490,7 @@ Both play from your folder: open **Settings › My folder**, pick your computer 
 type the code.
 
 **Phone.** Den for Android follows Material 3, with the same profiles, My Den
-and themes as the iPhone app, shared through your computer. There is no download of it so far: `./setup.sh android` builds it and installs it
+and accent colours as the iPhone app, shared through your computer. There is no download of it so far: `./setup.sh android` builds it and installs it
 on a connected phone that has USB debugging on.
 
 **TV.** `./setup.sh tv` does the same for an Android TV, over your network.

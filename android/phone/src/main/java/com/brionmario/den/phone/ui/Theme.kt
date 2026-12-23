@@ -8,15 +8,17 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import com.brionmario.den.data.Accent
 import com.brionmario.den.data.AppTheme
+import com.brionmario.den.data.ThemeColors
 
 /**
- * The colours of the profile's theme. Anything that reads one is drawn again when the
- * theme changes. The values are in shared/.../AppTheme.kt.
+ * The theme's colours in the profile's accent. Anything that reads one is drawn again when
+ * they change. The values are in shared/.../AppTheme.kt.
  */
 object Palette {
-    var theme by mutableStateOf(AppTheme.Ink)
-    private val c get() = theme.colors
+    var colors: ThemeColors by mutableStateOf(AppTheme.Default.colors(Accent.Ink))
+    private val c get() = colors
 
     val background get() = solid(c.background)
     val surface get() = solid(c.surface)

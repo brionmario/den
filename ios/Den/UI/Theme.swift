@@ -2,13 +2,13 @@ import DenServices
 import Perception
 import SwiftUI
 
-/// The colours of the theme chosen in Settings. Views that use one are drawn again when the theme
-/// changes, because each reads `current`. The values are in DenServices/AppTheme.swift.
+/// The theme's colours in the profile's accent. Views that use one are drawn again when they
+/// change, because each reads `current`. The values are in DenServices/AppTheme.swift.
 @MainActor
 enum Palette {
     @Perceptible
     final class Current {
-        var colors = AppTheme.ink.colors
+        var colors = AppTheme.default.colors(.ink)
     }
 
     static let current = Current()

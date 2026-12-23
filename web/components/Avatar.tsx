@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import type { Animal } from '@/lib/profiles'
 
-/** Each animal's own colours, whatever the profile's theme: the disc from corner to corner, fur, eyes and shade. The same as in Profiles.kt on Android. */
+/** Each animal's own colours, whatever the profile's accent: the disc from corner to corner, fur, eyes and shade. The same as in Profiles.kt on Android. */
 const COLORS: Record<Animal, [top: string, bottom: string, fur: string, dark: string, shade: string]> = {
   Bear: ['#f26a4b', '#b8301f', '#ffd9a0', '#4a1c0c', '#f2b070'],
   Cat: ['#8b6cff', '#5a35db', '#ffc27a', '#2a1608', '#e0863a'],

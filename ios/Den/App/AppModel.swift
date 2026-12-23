@@ -122,11 +122,11 @@ final class AppModel {
         let settings = Settings(dir: support)
         self.secrets = secrets
         self.settings = settings
-        let profiles = ProfileStore(dir: support, theme: settings.state.theme)
+        let profiles = ProfileStore(dir: support, accent: settings.state.accent)
         self.profiles = profiles
         choosingProfile = profiles.state.profiles.count > 1
         let own = profiles.folder(profiles.state.currentId)
-        Palette.current.colors = profiles.state.current.theme.colors
+        Palette.current.colors = profiles.state.current.colors
         let shelf = KeptStore(dir: own)
         self.shelf = shelf
         library = shelf.library
@@ -195,19 +195,9 @@ final class AppModel {
         catalog.retryTmdb()
     }
 
-    /// The profile's colour theme, applied to the whole app at once.
-    var theme: AppTheme {
-        get { profiles.state.current.theme }
-        set {
-            var p = profiles.state.current
-            p.theme = newValue
-            saveProfile(p)
-        }
-    }
-
     // MARK: Profiles
 
-    /// Changes to the profile with its own watchlist, history, searches and theme, and starts it at Home.
+    /// Changes to the profile with its own watchlist, history, searches and accent colour, and starts it at Home.
     func use(_ id: String) {
         choosingProfile = false
         guard id != profiles.state.currentId, profiles.state.profiles.contains(where: { $0.id == id }) else { return }
@@ -236,12 +226,12 @@ final class AppModel {
         switched = nil
         paths = [:]
         tab = .home
-        Palette.current.colors = profiles.state.current.theme.colors
+        Palette.current.colors = profiles.state.current.colors
     }
 
     func saveProfile(_ profile: Profile) {
         profiles.save(profile)
-        Palette.current.colors = profiles.state.current.theme.colors
+        Palette.current.colors = profiles.state.current.colors
     }
 
     // MARK: The account
@@ -351,7 +341,7 @@ final class AppModel {
             account.follow(rules)
             if limit(again: before.private != rules.private) { Task { await lookQuietly() } }
         }
-        let colors = profiles.state.current.theme.colors
+        let colors = profiles.state.current.colors
         if Palette.current.colors != colors { Palette.current.colors = colors }
     }
 

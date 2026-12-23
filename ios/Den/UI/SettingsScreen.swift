@@ -10,7 +10,7 @@ private let INTRODB_NOTE =
 
 /// The pages one tap into Settings.
 enum SettingsPage: Hashable {
-    case theme, folder, subtitles, catalog, about
+    case folder, subtitles, catalog, about
 }
 
 /// Settings as a sheet over every tab, with its own stack of pages.
@@ -25,7 +25,6 @@ struct SettingsSheet: View {
             PathStack(path: Binding(get: { path }, set: { app.settingsPath = $0 })) { page in
                 WithPerceptionTracking {
                     switch page {
-                    case .theme: ThemePage()
                     case .folder: FolderPage()
                     case .subtitles: SubtitlesPage()
                     case .catalog: CatalogPage()
@@ -71,14 +70,6 @@ private struct SettingsHome: View {
                     }
                 } header: {
                     SectionTitle("Your videos")
-                }
-
-                Section {
-                    PathLink(value: SettingsPage.theme) {
-                        Labeled { Text(app.theme.label) } label: { IconLabel("paintpalette") { Text("Theme") } }
-                    }
-                } header: {
-                    SectionTitle("Appearance")
                 }
 
                 Section {

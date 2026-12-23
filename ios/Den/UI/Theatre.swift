@@ -46,7 +46,7 @@ struct TitleLogo: View {
     }
 }
 
-/// The one main action on a page, in the theme's accent: light in every theme, so it reads over any picture.
+/// The one main action on a page, in the theme's accent: light in every one, so it reads over any picture.
 struct PlayPill: View {
     let label: String
     /// As wide as its place allows, beside another like it.

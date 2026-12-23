@@ -16,8 +16,8 @@ import Testing
         return (max(x, y) + 0.05) / (min(x, y) + 0.05)
     }
 
-    @Test(arguments: AppTheme.allCases) func textReadsInEveryTheme(_ theme: AppTheme) {
-        let c = theme.colors
+    @Test(arguments: AppTheme.allCases, Accent.allCases) func textReadsInEveryAccent(_ theme: AppTheme, _ accent: Accent) {
+        let c = theme.colors(accent)
         for surface in [c.background, c.panel, c.surface, c.surfaceHigh, c.accentWash] {
             #expect(contrast(c.text, surface) >= 7)
             #expect(contrast(c.muted, surface) >= 4.5)
@@ -29,21 +29,21 @@ import Testing
         #expect(contrast(c.mid, c.surface) >= 2)
     }
 
-    @Test func themeIsInkUntilOneIsChosenAndThenKept() throws {
+    @Test func accentIsInkUntilOneIsChosenAndThenKept() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: dir) }
-        #expect(Settings(dir: dir).state.theme == .ink)
-        Settings(dir: dir).update { var p = $0; p.theme = .aurora; return p }
-        #expect(Settings(dir: dir).state.theme == .aurora)
+        #expect(Settings(dir: dir).state.accent == .ink)
+        Settings(dir: dir).update { var p = $0; p.accent = .aurora; return p }
+        #expect(Settings(dir: dir).state.accent == .aurora)
     }
 
-    @Test func anUnknownSavedThemeFallsBackToInk() throws {
+    @Test func anUnknownSavedAccentFallsBackToInk() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
         try Data(#"{"theme":"gone","autoplay_next":false}"#.utf8).write(to: dir.appendingPathComponent("settings.json"))
         let state = Settings(dir: dir).state
-        #expect(state.theme == .ink)
+        #expect(state.accent == .ink)
         #expect(!state.autoplayNext)
     }
 }

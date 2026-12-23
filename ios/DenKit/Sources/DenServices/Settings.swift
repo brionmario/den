@@ -151,7 +151,8 @@ public struct Prefs: Sendable, Equatable {
     public var subtitleSize: SubtitleSize = .medium
     /** Show only what is in the viewer's own folder, while one is connected. Set for every device on the computer. */
     public var folderOnly = false
-    public var theme: AppTheme = .ink
+    /** From before there were profiles: what the first one starts with. Saved as `theme`. */
+    public var accent: Accent = .ink
 
     public init() {}
 }
@@ -201,7 +202,7 @@ public final class Settings: Perceptible, @unchecked Sendable {
         p.subtitleStyle = string("subtitle_style").flatMap(SubtitleStyle.init(rawValue:)) ?? defaults.subtitleStyle
         p.subtitleSize = string("subtitle_size").flatMap(SubtitleSize.init(rawValue:)) ?? defaults.subtitleSize
         p.folderOnly = bool("folder_only", defaults.folderOnly)
-        p.theme = string("theme").flatMap(AppTheme.init(rawValue:)) ?? defaults.theme
+        p.accent = string("theme").flatMap(Accent.init(rawValue:)) ?? defaults.accent
         return p
     }
 
@@ -219,7 +220,7 @@ public final class Settings: Perceptible, @unchecked Sendable {
             "subtitle_style": p.subtitleStyle.rawValue,
             "subtitle_size": p.subtitleSize.rawValue,
             "folder_only": p.folderOnly,
-            "theme": p.theme.rawValue,
+            "theme": p.accent.rawValue,
         ]
         if let a = p.audioLanguage { raw["audio_language"] = a }
         return try? JSONSerialization.data(withJSONObject: raw, options: [.sortedKeys, .prettyPrinted])

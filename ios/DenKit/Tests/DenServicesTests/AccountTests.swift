@@ -57,7 +57,7 @@ import Testing
     @Test func tellsTheComputerOfTheProfilesAndOpensOne() async throws {
         let server = StubServer()
         let folder = try await paired(server)
-        let sam = Profile(id: "abc", name: "Sam", avatar: .fox, theme: .ink)
+        let sam = Profile(id: "abc", name: "Sam", avatar: .fox, accent: .ink)
         let rules = #"{"history":true,"share":true,"searches":true,"private":false}"#
         let everyone = #""profiles":[{"id":"main","name":"Guest","avatar":"Bear","theme":"Ink"},{"id":"s1","name":"Sam","avatar":"Fox","theme":"Pine"}],"accounts":{"main":\#(rules),"s1":\#(rules)}"#
         server.reply(#"{"ids":{"main":"main","abc":"s1","hid":"s1"},"accounts":{"main":\#(rules),"abc":\#(rules),"hid":\#(rules)}}"#)
@@ -65,7 +65,7 @@ import Testing
         server.reply(#"{"cursor":"1","records":[],\#(everyone)}"#)
         let shelf = KeptStore(dir: nil)
         shelf.library.toggle(film)
-        let joined = try await folder.join([sam, Profile(id: "hid", name: "Hid", avatar: .cat, theme: .ink)], locked: ["hid"]) { _ in shelf }
+        let joined = try await folder.join([sam, Profile(id: "hid", name: "Hid", avatar: .cat, accent: .ink)], locked: ["hid"]) { _ in shelf }
         #expect(joined.ids["abc"] == "s1" && joined.aside == ["hid"] && joined.everyone.profiles.last?.avatar == .fox)
         let told = server.takeRequest()
         #expect(told.path == "/api/profiles" && told.body?.contains(#""theme":"Ink""#) == true && told.body?.contains(#""avatar":"Fox""#) == true && told.body?.contains(#""private":true"#) == true)

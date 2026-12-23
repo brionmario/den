@@ -72,7 +72,7 @@ class AccountTest {
         val folder = paired()
         val everyone = """"profiles":[{"id":"main","name":"Guest","avatar":"Bear","theme":"Ink"}],"accounts":{"main":{"history":false,"share":true,"searches":true,"private":true}}"""
         reply("{$everyone}")
-        val sam = Profile("s1", "Sam", Avatar.Fox, AppTheme.Ink)
+        val sam = Profile("s1", "Sam", Avatar.Fox, Accent.Ink)
         val answer = folder.send(ProfilesData.Unsent("s1", sam))!!
         assertTrue(answer.accounts == mapOf("main" to Account.Rules(history = false, private = true)) && answer.profiles.single().name == "Guest")
         assertEquals("""/api/profile {"id":"s1","name":"Sam","avatar":"Fox","theme":"Ink"}""", server.takeRequest().let { "${it.target} ${it.body?.utf8()}" })

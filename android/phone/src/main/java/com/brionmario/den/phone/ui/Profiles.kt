@@ -76,6 +76,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.brionmario.den.data.Accent
 import com.brionmario.den.data.AppTheme
 import com.brionmario.den.data.Avatar
 import com.brionmario.den.data.Profile
@@ -227,14 +228,14 @@ fun ProfileButton(app: PhoneApp, openProfile: (String) -> Unit, onSettings: () -
     }
 }
 
-/** A profile's name, animal and theme; a new one chooses between a few accents. [id] is one of the profiles, or [Routes.NEW_PROFILE]. Nothing changes until Save. */
+/** A profile's name, animal and accent colour. [id] is one of the profiles, or [Routes.NEW_PROFILE]. Nothing changes until Save. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun ProfileEditor(app: PhoneApp, id: String, onDone: () -> Unit) {
     val start = remember(id) { app.profiles.state.value.profiles.firstOrNull { it.id == id } ?: app.profiles.draft() }
     var name by rememberSaveable { mutableStateOf(start.name) }
     var avatar by rememberSaveable { mutableStateOf(start.avatar) }
-    var theme by rememberSaveable { mutableStateOf(start.theme) }
+    var accent by rememberSaveable { mutableStateOf(start.accent) }
     var removing by remember { mutableStateOf(false) }
     val isNew = id == Routes.NEW_PROFILE
     BackHandler(onBack = onDone)
@@ -242,7 +243,7 @@ fun ProfileEditor(app: PhoneApp, id: String, onDone: () -> Unit) {
         TopAppBar(
             title = { Text(if (isNew) "New profile" else "Edit profile") },
             navigationIcon = { IconButton(onClick = onDone) { AppIcon(R.drawable.ic_close, contentDescription = "Close without saving") } },
-            actions = { TextButton(onClick = { app.saveProfile(start.with(name, avatar, theme)); onDone() }, enabled = name.isNotBlank()) { Text("Save") } },
+            actions = { TextButton(onClick = { app.saveProfile(start.with(name, avatar, accent)); onDone() }, enabled = name.isNotBlank()) { Text("Save") } },
             colors = TopAppBarDefaults.topAppBarColors(containerColor = Palette.background),
         )
         Column(
@@ -274,12 +275,9 @@ fun ProfileEditor(app: PhoneApp, id: String, onDone: () -> Unit) {
                     }
                 }
             }
-            if (isNew) Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("Accent colour", style = MaterialTheme.typography.titleMedium, color = Palette.text)
-                AccentRow(theme) { theme = it }
-            } else Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("Theme", style = MaterialTheme.typography.titleMedium, color = Palette.text)
-                ThemeList(theme) { theme = it }
+                AccentRow(accent) { accent = it }
             }
             if (id == app.profiles.state.collectAsState().value.currentId && app.account.state.collectAsState().value.rules.private) MoreOptions(app)
             if (app.removable(id)) TextButton(onClick = { removing = true }) { Text("Remove this profile", color = Palette.error) }
@@ -349,53 +347,27 @@ private fun MoreOptions(app: PhoneApp) {
     }
 }
 
-/** The few accents a new profile chooses from, as big circles across the page. */
+/** The accent colours, as big circles across the page. */
 @Composable
-private fun AccentRow(selected: AppTheme, onPick: (AppTheme) -> Unit) {
+private fun AccentRow(selected: Accent, onPick: (Accent) -> Unit) {
     Row(Modifier.fillMaxWidth().widthIn(max = 440.dp), horizontalArrangement = Arrangement.spacedBy(Spacing.buttons)) {
-        AppTheme.accents.forEach { t ->
-            val c = t.colors
+        Accent.entries.forEach { a ->
+            val c = AppTheme.Default.colors(a)
             // Ink's circle is its near-black ground, as its accent is white.
-            val fill = if (t == AppTheme.Ink) listOf(solid(c.background), solid(c.background)) else listOf(solid(c.accent), solid(c.mid))
+            val fill = if (a == Accent.Ink) listOf(solid(c.background), solid(c.background)) else listOf(solid(c.accent), solid(c.mid))
             Column(
-                Modifier.weight(1f).clip(MaterialTheme.shapes.medium).selectable(selected = t == selected, role = Role.RadioButton) { onPick(t) },
+                Modifier.weight(1f).clip(MaterialTheme.shapes.medium).selectable(selected = a == selected, role = Role.RadioButton) { onPick(a) },
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Box(
                     Modifier.fillMaxWidth().aspectRatio(1f)
-                        .border(3.dp, if (t == selected) Palette.text else Color.Transparent, CircleShape)
+                        .border(3.dp, if (a == selected) Palette.text else Color.Transparent, CircleShape)
                         .padding(6.dp)
                         .background(Brush.linearGradient(fill), CircleShape)
                         .border(1.dp, Palette.edge, CircleShape),
                 )
-                Text(t.label, style = MaterialTheme.typography.labelMedium, color = if (t == selected) Palette.text else Palette.muted, maxLines = 1)
-            }
-        }
-    }
-}
-
-/** The themes, each with its colours. */
-@Composable
-fun ThemeList(selected: AppTheme, onPick: (AppTheme) -> Unit) {
-    Column {
-        AppTheme.entries.forEach { t ->
-            Row(
-                Modifier.fillMaxWidth().heightIn(min = 60.dp).clip(MaterialTheme.shapes.medium)
-                    .background(if (t == selected) Palette.tonal else Color.Transparent)
-                    .selectable(selected = t == selected, role = Role.RadioButton) { onPick(t) }
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                Row(horizontalArrangement = Arrangement.spacedBy((-8).dp)) {
-                    listOf(t.colors.wall, t.colors.mid, t.colors.accent).forEach { Box(Modifier.size(28.dp).background(solid(it), CircleShape).border(1.dp, Palette.background, CircleShape)) }
-                }
-                Column(Modifier.weight(1f)) {
-                    Text(t.label, style = MaterialTheme.typography.bodyLarge, color = Palette.text)
-                    Text(t.help, style = MaterialTheme.typography.bodySmall, color = if (t == selected) Palette.text else Palette.muted)
-                }
-                if (t == selected) AppIcon(R.drawable.ic_check, contentDescription = null, tint = Palette.text)
+                Text(a.name, style = MaterialTheme.typography.labelMedium, color = if (a == selected) Palette.text else Palette.muted, maxLines = 1)
             }
         }
     }

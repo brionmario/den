@@ -8,7 +8,7 @@ import kotlinx.serialization.Serializable
 import java.io.File
 import java.util.UUID
 
-/** The animal that stands for a profile, in colours of its own whatever the profile's theme. */
+/** The animal that stands for a profile, in colours of its own whatever the profile's accent. */
 enum class Avatar(val colors: AvatarColors) {
     Bear(AvatarColors(0xF26A4B, 0xB8301F, 0xFFD9A0, 0x4A1C0C, 0xF2B070)),
     Cat(AvatarColors(0x8B6CFF, 0x5A35DB, 0xFFC27A, 0x2A1608, 0xE0863A)),
@@ -25,21 +25,23 @@ enum class Avatar(val colors: AvatarColors) {
 /** An animal's colours as 0xRRGGBB: its disc from corner to corner, fur, eyes and shade. The web version has the same (Avatar.tsx). */
 data class AvatarColors(val top: Int, val bottom: Int, val fur: Int, val dark: Int, val shade: Int)
 
-/** Someone who watches, with a watchlist, history, searches and theme of their own. */
+/** Someone who watches, with a watchlist, history, searches and accent colour of their own. */
 @Serializable
 data class Profile(
     val id: String,
     val name: String,
     /** Kept by name: one this version doesn't know falls back, rather than losing the profile. */
     @SerialName("avatar") private val avatarName: String = Avatar.Bear.name,
-    @SerialName("theme") private val themeName: String = AppTheme.Ink.name,
+    /** Saved and sent as "theme", its name from before the two were apart, so older versions of the apps still read it. */
+    @SerialName("theme") private val accentName: String = Accent.Ink.name,
 ) {
-    constructor(id: String, name: String, avatar: Avatar, theme: AppTheme) : this(id, name, avatar.name, theme.name)
+    constructor(id: String, name: String, avatar: Avatar, accent: Accent) : this(id, name, avatar.name, accent.name)
 
     val avatar: Avatar get() = Avatar.entries.find { it.name == avatarName } ?: Avatar.Bear
-    val theme: AppTheme get() = AppTheme.entries.find { it.name == themeName } ?: AppTheme.Ink
+    val accent: Accent get() = Accent.entries.find { it.name == accentName } ?: Accent.Ink
+    val colors: ThemeColors get() = AppTheme.Default.colors(accent)
 
-    fun with(name: String = this.name, avatar: Avatar = this.avatar, theme: AppTheme = this.theme) = Profile(id, name, avatar, theme)
+    fun with(name: String = this.name, avatar: Avatar = this.avatar, accent: Accent = this.accent) = Profile(id, name, avatar, accent)
 }
 
 @Serializable
@@ -119,7 +121,7 @@ class ProfileStore(private val dir: File) {
 
     /** This device's own profiles have become the computer's: [ids] says which each one is. One without is gone from the list. */
     fun become(ids: Map<String, String>, computer: String) = change { s ->
-        val next = s.profiles.mapNotNull { p -> ids[p.id]?.let { Profile(it, p.name, p.avatar, p.theme) } }.distinctBy { it.id }
+        val next = s.profiles.mapNotNull { p -> ids[p.id]?.let { Profile(it, p.name, p.avatar, p.accent) } }.distinctBy { it.id }
         ProfilesData(if (next.any { it.id == FIRST_ID }) next else listOf(FIRST) + next, ids[s.currentId] ?: FIRST_ID, computer)
     }
 
@@ -129,7 +131,7 @@ class ProfileStore(private val dir: File) {
         return Profile(
             UUID.randomUUID().toString(), "",
             Avatar.entries.firstOrNull { a -> used.none { it.avatar == a } } ?: Avatar.Bear,
-            AppTheme.Ink,
+            Accent.Ink,
         )
     }
 
@@ -150,7 +152,7 @@ class ProfileStore(private val dir: File) {
     companion object {
         const val FIRST_ID = "main"
         const val GUEST = "Guest"
-        private val FIRST = Profile(FIRST_ID, GUEST, Avatar.Bear, AppTheme.Ink)
+        private val FIRST = Profile(FIRST_ID, GUEST, Avatar.Bear, Accent.Ink)
         const val NAME_LIMIT = 20
     }
 }

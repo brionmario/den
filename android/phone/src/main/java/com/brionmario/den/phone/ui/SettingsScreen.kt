@@ -97,7 +97,6 @@ private enum class Group(val label: String, val icon: Int) {
     Folder("My folder", R.drawable.ic_folder),
     Playback("Playback", R.drawable.ic_play),
     Subtitles("Subtitles and audio", R.drawable.ic_captions),
-    Theme("Theme", R.drawable.ic_palette),
     Catalog("Catalog", R.drawable.ic_catalog),
     Sources("Sources", R.drawable.ic_sources),
     About("About", R.drawable.ic_info),
@@ -114,7 +113,6 @@ fun SettingsScreen(app: PhoneApp, onBack: () -> Unit, startOn: String? = null) {
     var group by rememberSaveable { mutableStateOf(fixed) }
     BackHandler(enabled = group != null && fixed == null) { group = null }
     val prefs by app.settings.state.collectAsState()
-    val profiles by app.profiles.state.collectAsState()
     val folder by app.folder.state.collectAsState()
     Column(Modifier.fillMaxSize().background(Palette.background)) {
         TopAppBar(
@@ -137,7 +135,6 @@ fun SettingsScreen(app: PhoneApp, onBack: () -> Unit, startOn: String? = null) {
                             Group.Folder -> folder.address?.name ?: "Play videos from your computer"
                             Group.Playback -> prefs.playMode.label
                             Group.Subtitles -> prefs.subtitleLanguages.joinToString(", ") { languageName(it) ?: it }
-                            Group.Theme -> profiles.current.theme.label
                             Group.Catalog -> "${prefs.providers.first().label} first"
                             Group.Sources -> prefs.indexer.label
                             Group.About -> "Version ${BuildConfig.VERSION_NAME}"
@@ -148,10 +145,6 @@ fun SettingsScreen(app: PhoneApp, onBack: () -> Unit, startOn: String? = null) {
                 Group.Folder -> FolderGroup(app)
                 Group.Playback -> PlaybackGroup(app)
                 Group.Subtitles -> SubtitlesGroup(app)
-                Group.Theme -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("For ${profiles.current.name}. Each profile has its own.", style = MaterialTheme.typography.bodyMedium, color = Palette.muted)
-                    ThemeList(profiles.current.theme) { app.saveProfile(profiles.current.with(theme = it)) }
-                }
                 Group.Catalog -> CatalogGroup(app)
                 Group.Sources -> SourcesGroup(app)
                 Group.About -> AboutGroup(app)

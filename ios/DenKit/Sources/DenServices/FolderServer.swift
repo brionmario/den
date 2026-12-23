@@ -214,7 +214,7 @@ public enum FolderServer {
         return answer?["added"].bool() ?? true ? .added : .waiting
     }
 
-    private static func about(_ p: Profile) -> [String: Any] { ["id": p.id, "name": p.name, "avatar": p.avatar.label, "theme": p.theme.label] }
+    private static func about(_ p: Profile) -> [String: Any] { ["id": p.id, "name": p.name, "avatar": p.avatar.label, "theme": p.accent.label] }
 
     private static func answer<T: Decodable>(_ type: T.Type, _ reply: Http.Reply) throws -> T {
         try accepted(reply)

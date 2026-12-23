@@ -147,10 +147,6 @@ extension View {
         if #available(iOS 17, *) { scrollClipDisabled() } else { self }
     }
 
-    @ViewBuilder func compatSelectionFeedback<T: Equatable>(trigger: T) -> some View {
-        if #available(iOS 17, *) { sensoryFeedback(.selection, trigger: trigger) } else { self }
-    }
-
     @ViewBuilder func compatPresentationBackground(_ color: Color) -> some View {
         if #available(iOS 16.4, *) { presentationBackground(color) } else { self }
     }

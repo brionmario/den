@@ -220,7 +220,7 @@ object FolderServer {
         }
     }
 
-    private fun about(p: Profile) = buildJsonObject { put("id", p.id); put("name", p.name); put("avatar", p.avatar.name); put("theme", p.theme.label) }
+    private fun about(p: Profile) = buildJsonObject { put("id", p.id); put("name", p.name); put("avatar", p.avatar.name); put("theme", p.accent.name) }
 
     /** Which of the computer's profiles each of this device's own is, and what it may do. */
     @Serializable

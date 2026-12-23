@@ -16,7 +16,7 @@ struct DenApp: App {
 
     var body: some Scene {
         WindowGroup {
-            // Tracked, so a new theme retints the app on iPadOS 15 and 16 too.
+            // Tracked, so a new accent retints the app on iPadOS 15 and 16 too.
             WithPerceptionTracking {
                 RootView()
                     .environment(app)

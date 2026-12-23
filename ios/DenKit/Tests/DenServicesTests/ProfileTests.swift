@@ -6,11 +6,11 @@ import Testing
 @Suite struct ProfileTests {
     private func temporary() -> URL { FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString) }
 
-    @Test func startsWithOneProfileThatKeepsTheFilesAndThemeFromBefore() {
+    @Test func startsWithOneProfileThatKeepsTheFilesAndAccentFromBefore() {
         let dir = temporary()
-        let store = ProfileStore(dir: dir, theme: .aurora)
+        let store = ProfileStore(dir: dir, accent: .aurora)
         #expect(store.state.profiles.count == 1)
-        #expect(store.state.current.theme == .aurora)
+        #expect(store.state.current.accent == .aurora)
         #expect(store.folder(store.state.currentId) == dir)
     }
 
@@ -76,22 +76,22 @@ import Testing
         let store = ProfileStore(dir: nil)
         let draft = store.draft()
         #expect(draft.avatar != store.state.current.avatar)
-        #expect(draft.theme == .ink)
-        #expect(AppTheme.accents.first == .ink)
-        #expect(Set(AppTheme.accents).count == 5)
+        #expect(draft.accent == .ink)
+        #expect(Accent.allCases.first == .ink)
+        #expect(Accent.allCases.count == 5)
     }
 
-    @Test func anUnknownAvatarOrThemeDoesNotLoseTheProfile() throws {
+    @Test func anUnknownAvatarOrAccentDoesNotLoseTheProfile() throws {
         let json = #"{"profiles":[{"id":"main","name":"Me","avatar":"dragon","theme":"gone"}],"currentId":"main"}"#
         let state = try JSONDecoder().decode(ProfileStore.State.self, from: Data(json.utf8))
         #expect(state.current.avatar == .bear)
-        #expect(state.current.theme == .ink)
+        #expect(state.current.accent == .ink)
     }
 
     @Test func animalsFromBeforeAndNamesFromTheComputerAreKnown() throws {
         #expect(Avatar(name: "tortoise.fill") == .panda && Avatar(name: "Owl") == .owl)
-        let p = try JSONDecoder().decode(Profile.self, from: Data(#"{"id":"x","name":"Sam","avatar":"Mouse","theme":"Pine"}"#.utf8))
-        #expect(p.avatar == .mouse && p.theme.label == "Pine")
+        let p = try JSONDecoder().decode(Profile.self, from: Data(#"{"id":"x","name":"Sam","avatar":"Mouse","theme":"Ember"}"#.utf8))
+        #expect(p.avatar == .mouse && p.accent.label == "Ember")
     }
 
     private func everyone(_ profiles: [Profile]) -> Everyone { Everyone(profiles: profiles, accounts: [:]) }
@@ -114,7 +114,7 @@ import Testing
         #expect(!Library(dir: dir).contains("tt1") && !FileManager.default.fileExists(atPath: store.folder(hid.id)!.appendingPathComponent("library.json").path))
         #expect(Library(dir: dir.appendingPathComponent("aside").appendingPathComponent(hid.id)).contains("tt3"))
 
-        let guest = Profile(id: "main", name: "Guest", avatar: .bear, theme: .ink), s1 = Profile(id: "s1", name: "Sam", avatar: .fox, theme: .ink)
+        let guest = Profile(id: "main", name: "Guest", avatar: .bear, accent: .ink), s1 = Profile(id: "s1", name: "Sam", avatar: .fox, accent: .ink)
         #expect(store.adopt(everyone([guest, s1])))
         // Changed here and not sent yet: it stays as it is here.
         var renamed = s1; renamed.name = "Samu"; store.save(renamed)
