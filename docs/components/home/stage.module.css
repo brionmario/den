@@ -1,0 +1,109 @@
+/* Starts under the header, which is 3.5rem high and see-through at the top. */
+.stage { position: relative; height: 940svh; margin-top: -3.5rem; }
+.view { position: sticky; top: 0; height: 100svh; overflow: hidden; }
+
+/* Words. Each set lies over the others; the script shows one at a time. */
+.hero, .words, .together { position: absolute; z-index: 2; }
+.words, .together { opacity: 0; visibility: hidden; }
+.hero, .together { inset-inline: 0; margin-inline: auto; padding-inline: 20px; text-align: center; }
+.hero { top: max(84px, 11svh); max-width: 1000px; }
+.together { top: max(80px, 11svh); max-width: 800px; }
+.hero h1 { font-size: clamp(2.5rem, min(6.4vw, 9.5svh), 5.6rem); font-weight: 600; line-height: 1.02; letter-spacing: -0.035em; }
+.words h2, .together h2 { font-size: clamp(1.9rem, min(4.6vw, 8svh), 4rem); font-weight: 600; line-height: 1.04; letter-spacing: -0.03em; }
+.hero p, .words p, .together p { margin-top: 16px; font-size: clamp(1rem, 1.4vw, 1.2rem); line-height: 1.5; color: var(--color-fd-muted-foreground); }
+.hero p { max-width: 36em; margin-inline: auto; }
+.hero p, .together p { text-wrap: balance; }
+.words { top: 80px; inset-inline: 20px; }
+.words a { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; margin-top: 6px; font-weight: 500; color: var(--color-fd-primary); }
+.words a:hover, .second:hover { text-decoration: underline; text-underline-offset: 4px; }
+.words svg, .actions svg { width: 1.05em; height: 1.05em; }
+
+.actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 24px; margin-top: 22px; }
+.main { display: inline-flex; align-items: center; gap: 8px; min-height: 48px; padding-inline: 26px; border-radius: 99px; font-weight: 600; background: var(--color-fd-foreground); color: var(--color-fd-background); transition: transform 0.2s; }
+.main:hover { transform: scale(1.03); }
+.second { display: inline-flex; align-items: center; min-height: 44px; font-weight: 500; }
+
+/* Devices, at the size they have when it is their turn. */
+.devices { --edge: #ffffff1f; position: absolute; inset: 0; pointer-events: none; }
+:global(.dark) .devices { --edge: #ffffff40; }
+.device { position: absolute; left: 50%; top: 50%; will-change: transform, opacity; }
+.tvSize { width: min(92vw, 100svh); }
+.browserSize { width: min(92vw, 100svh); }
+.ipadSize { width: min(82vw, 60svh); }
+.iphoneSize, .androidSize { width: min(54vw, 22svh); z-index: 1; }
+.screen { position: relative; }
+
+/* A dot on the part it is about, a line, and a few words. */
+.note { position: absolute; z-index: 3; width: 0; height: 0; }
+.note i { position: absolute; left: -9px; top: -9px; width: 18px; height: 18px; border-radius: 50%; border: 4px solid #fff; background: #c2578f; box-shadow: 0 2px 12px #000a; }
+.note::before { content: ''; position: absolute; top: -1px; left: 8px; width: 36px; height: 2px; background: #fff; }
+.note span { position: absolute; top: 0; left: 42px; transform: translateY(-50%); padding: 9px 15px; border-radius: 99px; background: #fff; color: #15121c; font-size: 14px; font-weight: 600; line-height: 1.3; white-space: nowrap; box-shadow: 0 8px 28px -6px #000a; }
+.note[data-side='left']::before { left: auto; right: 8px; }
+.note[data-side='left'] span { left: auto; right: 42px; }
+
+.tv, .browser, .ipad, .iphone, .android { position: relative; background: #0a090d; box-shadow: 0 0 0 1px var(--edge), 0 40px 80px -30px #0008; }
+.tv { padding: 0.9%; border-radius: 10px; }
+.tv .screen > :first-child { border-radius: 4px; }
+.feet { position: relative; height: clamp(6px, 1.6svh, 16px); }
+.feet::before, .feet::after { content: ''; position: absolute; top: 0; width: 7%; height: 100%; background: #24212b; clip-path: polygon(38% 0, 62% 0, 100% 100%, 0 100%); }
+.feet::before { left: 14%; }
+.feet::after { right: 14%; }
+:global(.dark) .feet::before, :global(.dark) .feet::after { background: #3a3644; }
+
+.browser { border-radius: 12px; background: #ececf0; }
+.browser .screen > :first-child { border-radius: 0 0 12px 12px; }
+.bar { position: relative; display: flex; align-items: center; gap: 7px; height: 38px; padding-inline: 14px; }
+.bar i { width: 11px; height: 11px; border-radius: 50%; background: #ff5f57; }
+.bar i:nth-child(2) { background: #febc2e; }
+.bar i:nth-child(3) { background: #28c840; }
+.bar span { position: absolute; left: 50%; transform: translateX(-50%); padding: 3px 20px; border-radius: 7px; background: #fff; color: #55525e; font-size: 13px; }
+
+.ipad { padding: 2.6%; border-radius: clamp(16px, 2.4svh, 28px); }
+.ipad .screen > :first-child { border-radius: clamp(8px, 1.3svh, 15px); }
+.iphone { padding: 3.4%; border-radius: 15.5% / 7.3%; box-shadow: 0 0 0 2px #8d8a94, 0 40px 80px -30px #0008; }
+.iphone .screen > :first-child { border-radius: 13% / 6%; }
+.iphone .camera { position: absolute; top: 3.1%; left: 50%; width: 29%; height: 3.7%; border-radius: 99px; background: #000; transform: translateX(-50%); }
+.android { padding: 2.6%; border-radius: 9.5% / 4.5%; }
+.android .screen > :first-child { border-radius: 7.5% / 3.5%; }
+.android .camera { position: absolute; top: 2.6%; left: 50%; width: 5.4%; aspect-ratio: 1; border-radius: 50%; background: #000; transform: translateX(-50%); }
+
+/* One icon for each screen, with a line that fills as its app scrolls. */
+.marks { position: absolute; z-index: 3; inset-inline: 0; bottom: max(12px, env(safe-area-inset-bottom)); display: flex; justify-content: center; gap: 4px; opacity: var(--marks, 0); visibility: var(--marks-shown, hidden); }
+.marks button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 7px; width: 48px; height: 48px; color: var(--color-fd-muted-foreground); opacity: 0.7; cursor: pointer; }
+.marks button[aria-current], .marks button:hover { color: var(--color-fd-foreground); opacity: 1; }
+.marks i { width: 20px; height: 2px; border-radius: 2px; }
+.marks [aria-current] i { background: linear-gradient(currentColor, currentColor) 0 / calc(var(--seen, 0) * 100%) 100% no-repeat, var(--color-fd-border); }
+
+.words .withRobot { display: flex; align-items: center; gap: 0.25em; font-size: clamp(1.8rem, min(4.1vw, 7svh), 3.5rem); white-space: nowrap; }
+.robot { flex: none; color: #3ddc84; }
+.browsers { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 16px; font-size: 14px; color: var(--color-fd-muted-foreground); }
+
+@media (max-width: 899px) {
+  .note { left: 50% !important; top: calc(100% + 34px) !important; }
+  .note i, .note::before { display: none; }
+  .note span, .note[data-side='left'] span { left: 0; right: auto; transform: translate(-50%, -50%); padding: 6px 13px; font-size: 13px; background: var(--color-fd-foreground); color: var(--color-fd-background); }
+}
+@media (min-width: 900px) {
+  .words { top: 47%; left: max(5vw, calc(50vw - 640px)); right: auto; width: min(29vw, 440px); transform: translateY(-50%); }
+  .words p { margin-top: 20px; }
+  .tvSize { width: min(58vw, 104svh); }
+  .browserSize { width: min(54vw, 100svh); }
+  .ipadSize { width: min(48vw, 92svh); }
+  .iphoneSize, .androidSize { width: min(24vw, 34svh); }
+}
+
+/* Without motion: the same words and devices, one under the other. */
+@media (prefers-reduced-motion: reduce) {
+  .stage { height: auto; }
+  .view { position: static; display: flex; flex-direction: column; gap: 32px; height: auto; padding: 96px 20px 64px; overflow: visible; }
+  .devices { display: contents; }
+  .hero, .words, .together, .device { position: static; width: auto; opacity: 1 !important; visibility: visible !important; transform: none !important; }
+  .words { margin-top: 48px; text-align: center; }
+  .words p { max-width: 36em; margin-inline: auto; }
+  .together { order: 20; margin-top: 48px; }
+  .device { align-self: center; }
+  .tvSize, .browserSize, .ipadSize { width: min(100%, 860px); }
+  .iphoneSize, .androidSize { width: 260px; }
+  .words .withRobot, .browsers { justify-content: center; }
+  .marks, .note { display: none; }
+}

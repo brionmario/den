@@ -1,0 +1,35 @@
+/* A cinema with the lights down, by day and by night. */
+.setup { position: relative; isolation: isolate; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 100svh; padding: 104px clamp(16px, 3vw, 32px) 72px; overflow: hidden; background: #0a090d; color: #f7f5fa; text-align: center; }
+.setup::before { content: ''; position: absolute; z-index: -1; inset: 0; background: radial-gradient(ellipse 62% 58% at 50% 50%, #0a090df7 45%, #0a090d8c 100%); }
+.setup h2 { max-width: 1180px; font-size: clamp(2.6rem, 6.6vw, 5.75rem); font-weight: 600; line-height: 1.02; letter-spacing: -0.035em; }
+.setup p { max-width: 34em; margin-top: 20px; font-size: clamp(1rem, 1.5vw, 1.25rem); color: #cfc9d8; text-wrap: balance; }
+.setup .hint { min-height: 3em; margin-top: 18px; font-size: 1rem; }
+.setup > a { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; font-weight: 500; color: #f08fbd; }
+.setup > a:hover { text-decoration: underline; text-underline-offset: 4px; }
+.setup :focus-visible { outline: 2px solid #f08fbd; outline-offset: 3px; }
+
+.wall { position: absolute; z-index: -2; left: 50%; top: 50%; display: flex; flex-direction: column; gap: 18px; transform: translate(-50%, -50%) rotate(-7deg); }
+.wall > div { display: flex; gap: 18px; animation: drift 40s ease-in-out infinite alternate; }
+.wall > div:nth-child(even) { animation-direction: alternate-reverse; }
+.cover { flex: none; width: clamp(150px, 16vw, 260px); }
+@keyframes drift { from { transform: translateX(-60px); } to { transform: translateX(60px); } }
+
+.ways { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 36px; }
+.ways button { display: inline-flex; align-items: center; gap: 9px; min-height: 48px; padding: 0 20px 0 16px; border: 1px solid #ffffff3d; border-radius: 99px; background: #17141dcc; font-size: 15px; font-weight: 500; cursor: pointer; transition: background 0.2s, color 0.2s; }
+.ways button:hover { border-color: #fff; }
+.ways button[aria-pressed='true'] { border-color: #fff; background: #fff; color: #15121c; }
+
+.window { width: 100%; max-width: 780px; margin-top: 22px; padding: 16px 12px 14px 22px; border: 1px solid #ffffff2b; border-radius: 20px; background: #17141d; box-shadow: 0 40px 120px -20px #c2578f66; text-align: left; }
+.dots { display: flex; gap: 8px; margin-bottom: 8px; }
+.dots i { width: 12px; height: 12px; border-radius: 50%; background: #ff5f57; }
+.dots i:nth-child(2) { background: #febc2e; }
+.dots i:nth-child(3) { background: #28c840; }
+.command { display: flex; align-items: center; gap: 14px; min-height: 64px; font: 500 clamp(0.95rem, 1.5vw, 1.2rem) / 1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
+.command::before { content: '$' / ''; font-weight: 600; color: #f08fbd; }
+.command code { flex: 1; min-width: 0; font: inherit; overflow-wrap: anywhere; }
+.command button { flex: none; min-width: 84px; min-height: 44px; padding-inline: 16px; border-radius: 99px; background: #ffc27a; font: 600 14px var(--font-sans); color: #1a0f05; cursor: pointer; }
+.command button:hover { background: #ffd29e; }
+
+@media (prefers-reduced-motion: reduce) {
+  .wall > div { animation: none; }
+}

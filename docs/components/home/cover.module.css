@@ -1,0 +1,4 @@
+/* Its own size container, so the title keeps its size against the cover's width. */
+.cover { position: relative; aspect-ratio: 2 / 3; overflow: hidden; border-radius: 7% / 4.7%; container-type: inline-size; }
+.cover img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.cover b { position: absolute; left: 8%; right: 6%; bottom: 6%; font: 600 15cqw / 1.02 var(--font-title); letter-spacing: -0.02em; text-align: left; }
