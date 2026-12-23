@@ -40,6 +40,16 @@ class ProviderTest(unittest.TestCase):
             self.assertEqual(den_provider.main("default", {"DEN_TITLE": "Dune", "DEN_KIND": "movie", "DEN_ID": "tt1", "DEN_FOLDER": str(self.folder)}), NOT_YET)
         self.assertEqual(self.files(), [])
 
+    def test_says_what_sets_each_choice_apart(self):
+        for given, line in (
+            ({"name": "Film.2005.HD720P.HEVC.DD2.0.English", "seeders": 54, "leechers": 1}, "54 seeders · 1 leecher · 720p · HEVC"),
+            ({"name": "Film (2005) BRRip x264", "seeders": 0}, "0 seeders · Blu-ray · H.264"),
+            ({"name": "Film.2160p.WEB-DL.DV.HDR10+.H.265", "added": "2024-05-01T10:00:00Z"}, "4K · WEB-DL · HEVC · HDR · Added 1 May 2024"),
+            ({"name": "Show S01 1080p", "episodes": 8, "seeders": 1200}, "1,200 seeders · 8 episodes · 1080p"),
+            ({"name": "The Remuxed Camera", "seeders": "9", "leechers": True, "added": "soon", "url": "https://store.example"}, ""),
+            ({"name": "Film", "seeders": -1, "added": None}, "")):
+            self.assertEqual(den_provider.details(given), line)
+
     def test_one_made_from_it_downloads_a_match_and_asks_about_several(self):
         mine = self.providers / "custom" / "mine"
         mine.mkdir(parents=True)

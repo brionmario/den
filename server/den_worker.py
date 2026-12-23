@@ -161,7 +161,7 @@ class Worker:
             ended = json.loads(result.read_text("utf-8")) if result.is_file() else {}
             if isinstance(said, NotYet) and choices.is_file():
                 said = Choose(said)
-                said.choices = [{"key": secrets.token_hex(6), "id": c["id"], "name": hidden(c["name"])[:120], "size": c["size"], "own": c["own"]}
+                said.choices = [{"key": secrets.token_hex(6), "id": c["id"], "name": hidden(c["name"])[:120], "size": c["size"], "about": c["about"], "own": c["own"]}
                                 for c in json.loads(choices.read_text("utf-8"))]
                 return said
         if not requests.wanted(row):

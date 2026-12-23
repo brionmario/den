@@ -104,7 +104,7 @@ export async function call<T = object>(name: string, data?: object): Promise<T> 
   let r: Response
   try {
     r = await fetch('/admin/api/' + name, data ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) } : { cache: 'no-store' })
-  } catch { throw new Problem("The computer isn't answering. Check that Den Server is running there.") }
+  } catch { throw new Problem("The computer isn't answering. Check that Den is running there.") }
   const body = (await r.json().catch(() => ({}))) as T & { error?: string }
   if (!r.ok) throw new Problem(body.error ?? `The server answered with error ${r.status}.`, r.status)
   return body

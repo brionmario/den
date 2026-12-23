@@ -13,12 +13,12 @@ export function Choices({ choices, pick }: { choices: Choice[]; pick: (key: stri
     setProblem(await pick(key))
     setBusy(false)
   }
-  const about = (c: Choice) => [c.other && OTHER[c.other], c.size !== null && size(c.size)].filter(Boolean).join(' · ')
+  const about = (c: Choice) => [c.other && OTHER[c.other], c.about].filter(Boolean).join(' · ')
   return (
     <div className="choices">
       {choices.map((c) => (
         <button key={c.key} type="button" className="quiet" disabled={busy} onClick={() => void choose(c.key)}>
-          <span>{c.name}</span>{about(c) && <small>{about(c)}</small>}
+          <span>{c.name}{about(c) && <small>{about(c)}</small>}</span>{c.size !== null && <small>{size(c.size)}</small>}
         </button>
       ))}
       <p className="error" role="alert">{problem}</p>

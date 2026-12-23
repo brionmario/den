@@ -66,7 +66,7 @@
       throw e
     })
   }
-  function away () { throw new Error("The computer isn't answering. Check that Den Server is running there.") }
+  function away () { throw new Error("The computer isn't answering. Check that Den is running there.") }
   function get (name) { return fetch('/admin/api/' + name, { cache: 'no-store' }).catch(away).then(read) }
   function post (name, data) {
     return fetch('/admin/api/' + name, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data || {}) }).catch(away).then(read)

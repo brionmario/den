@@ -1,7 +1,7 @@
 # Development notes
 
 Short rules for working on this app, for people and coding agents. The
-README's [Build from source](../README.md#build-from-source) has the setup;
+README's [Set it up](../README.md#set-it-up) has the setup;
 [provider-protocols.md](provider-protocols.md) has what each service sends and
 accepts.
 
@@ -25,8 +25,11 @@ accepts.
 | `web/lib/profiles.tsx`, `kept.ts`, `themes.ts` | Who is watching in a browser, and what each keeps on every device. `Shell.tsx` shows `Who` until someone is chosen, for as long as the tab is open, and `DenProvider` starts afresh for each profile. The Guest's `localStorage` keys are the plain names; each other one's start with `profile:<id>:` (`keyFor`). The animals, their colours, the themes and the five accents a new profile chooses from (`ACCENTS`) are those of the apps: change them together. An avatar never takes the theme's colours. `server/web/` has no profiles. |
 | `server/web/` | The earlier browser and admin pages, served until `web/` is built. Plain files, no newer syntax. `names.js` and `web/lib/names.ts` have the rules of `FolderName.swift` and `FolderName.kt`; change the four together. |
 | `android/shared/.../data/Folder*.kt` | The folder on Android: finding the server, pairing, the library and what plays. Both apps use it. |
+| `mac/` | Den for the Mac, the menu bar app: a Swift package. `ServerKit` runs `server/den_server.py --report` and reads what it says, and is tested; `DenServer` is the menu. |
 | `site/` | The website (GitHub Pages): home, features, guide, roadmap. |
-| `scripts/` | `tv-install.sh`, `ipad-install.sh`, `release.sh`, `make-gif.swift`. |
+| `setup.sh` | What newcomers run. It checks for the tools each part needs, offers to install them, builds `web/out/` when it is missing or old, and calls the scripts below. |
+| `Makefile` | Short names for `setup.sh` and the build and test commands. Plain `make` runs `./setup.sh everything`; what setting up needs goes in `setup.sh`, not here. |
+| `scripts/` | `tv-install.sh`, `ipad-install.sh`, `mac-install.sh`, `mac-icon.swift`, `release.sh`, `make-gif.swift`. |
 
 `core/` holds the plain rules (file choice, episodes, tracks, subtitles), changed
 here directly. A rule that talks to a service goes in `data/`, other new plain rules in
@@ -35,9 +38,14 @@ here directly. A rule that talks to a service goes in `data/`, other new plain r
 ## Build, run, test
 
 ```sh
+make                                              # sets up everything, asking about each device; "make help" lists the rest
+make test                                         # every test below, and the server's, the web version's and DenKit's
+./setup.sh                                        # asks what to set up, from a fresh clone too
 scripts/tv-install.sh <tv-ip>                     # release build, keeps the app's data
 scripts/ipad-install.sh                           # signed with your Apple ID, on the connected iPad
 scripts/ipad-install.sh --classic                 # an .ipa for iPadOS 15 and 16, to sideload
+scripts/mac-install.sh                            # Den for the Mac, in this Mac's menu bar
+(cd mac && swift test)                            # what runs the server and reads its reports
 (cd android && ./gradlew testDebugUnitTest lintDebug)  # all three modules
 ```
 
@@ -49,6 +57,15 @@ State uses swift-perception (`@Perceptible`, and each view body in
 `ios/Den/UI/Compat.swift`. Build both targets after a UI change. Xcode can no
 longer install on iPadOS 15, so the classic `.ipa` goes on with Sideloadly or
 AltStore.
+
+Den for the Mac takes the place of the Terminal window, so like that window it shows the
+pairing code and the way to the admin page. It isn't one of the apps for watching, which never do. It
+manages nothing itself beyond the first folder and a port that is taken: the rest is on the admin
+page. It runs the server in the folder it was built from (`DenFolder` in its Info.plist), so the owner's
+stores work and there is one copy of the server. With `--report` the server writes a line of JSON to
+stdout whenever something changes (`report`), or one that says why it couldn't start (`CantStart`), and
+stops when its stdin closes, so it never outlives the app. The code goes over that pipe only, never the network.
+A new reason needs its case in `Problem` in `ServerState.swift`.
 
 Judge speed on a TV with the release build only: a debug build is many times
 slower. Check a screen's frame times with
@@ -106,7 +123,7 @@ has no focus handling to keep.
   ID, never who asked, and saves what it gets in the shared folder. It also gets the format and
   sizes from Downloads on the Library page (`want` in the settings, in GB; `ask` has bytes), and only the maximum is
   enforced, in `save()`. A list from `run()` means it can't decide: `den_worker.py` marks the request `choose`,
-  `GET /api/requests` gives `choices` (a key, name and size, never the provider's own ID) to those who asked, and
+  `GET /api/requests` gives `choices` (a key, name, size and `about`, a line with the seeders and quality that `details()` in `den_provider.py` writes, never the provider's own ID) to those who asked, and
   `POST /api/requests/choose` with `{id, key}` runs it again with `ask["choice"]`. The admin's Requests page can answer for
   anyone (`request-choose`). The answer is kept until the title is here, the store is changed or the request is removed.
   Removing a request ends its run: `Requests.remove` calls `Worker.drop`, which stops the process, and nothing more is started or announced for it.

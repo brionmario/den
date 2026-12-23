@@ -23,6 +23,7 @@ import sys
 import tempfile
 import time
 import traceback
+from datetime import date
 from pathlib import Path
 
 from den_find import EXTRA, IMDB, NOT_YET, VIDEO, Problem, key, parse, place, target, titled
@@ -38,6 +39,13 @@ GB = 10 ** 9
 KINDS = ("movie", "series")
 # What makes a choice's name that of a show: "S01", "S01E02", "1x02", "Season 1", "Complete series".
 OF_A_SHOW = re.compile(r"(?:^|[ ._\-\[(,])(?:S\d{1,2}(?:[ ._\-]?E\d{1,3})?|\d{1,2}x\d{2,3}|seasons?[ ._\-]*\d{1,2}|(?:the[ ._\-])?complete[ ._\-]series)(?![a-z0-9])", re.I)
+# What a choice's name says of the file, in the order it is shown. The first that fits in each group counts.
+IN_NAME = [[(re.compile(rf"(?<![a-z0-9])(?:{found})(?![a-z0-9])", re.I), words) for found, words in group] for group in (
+    (("(?:u?hd)?2160[pi]|4k", "4K"), ("(?:hd)?1080[pi]", "1080p"), ("(?:hd)?720[pi]", "720p"), ("(?:sd)?(?:576|480)[pi]", "SD")),
+    (("(?:bd|blu-?ray)?[ ._-]?remux", "Remux"), ("blu-?ray|b[rd]-?rip", "Blu-ray"), ("web-?dl", "WEB-DL"), ("web-?rip", "WEBRip"), ("hdtv(?:rip)?", "HDTV"),
+     ("dvd(?:-?rip|5|9|scr)?", "DVD"), ("(?:hd)?(?:cam|ts)(?:-?rip)|hdcam|telesync", "Camera")),
+    (("hevc|[xh][ .]?265", "HEVC"), ("avc|[xh][ .]?264", "H.264"), ("av1", "AV1"), ("xvid|divx", "XviD")),
+    (("dolby[ .]?vision|dovi", "Dolby Vision"), ("hdr(?:10)?(?:\\+|plus)?", "HDR")))]
 WORK = ".den-work-"  # Each run has its own, in the shared folder so saving is only a rename. The library leaves out names with a dot first.
 
 
@@ -183,10 +191,28 @@ def another(choice, title, kind, year, wanted):
     return own if apart < -1 or apart > 1 and kind == "movie" else None
 
 
+def details(choice):
+    """One line about a choice, to tell it from the others: what the provider says of it, then what its name does. Only
+    numbers, a date and Den's own words, so nothing else a provider says gets to the apps."""
+    def count(k, one):
+        n = choice.get(k)
+        return [f"{n:,} {one}{'' if n == 1 else 's'}"] if type(n) is int and 0 <= n < 10 ** 9 else []
+
+    said = count("seeders", "seeder") + count("leechers", "leecher") + (count("episodes", "episode") if choice.get("episodes") else [])
+    said += [words for group in IN_NAME for words in [next((w for found, w in group if found.search(choice["name"])), None)] if words]
+    try:
+        day = date.fromisoformat(choice["added"][:10])
+        said.append(f"Added {day.day} {day:%b} {day.year}")
+    except (KeyError, TypeError, ValueError):
+        pass
+    return " · ".join(said)
+
+
 def offered(given, most, env, title, kind, year, wanted):
     """The provider can't decide between these. They go to den_worker.py in the file DEN_CHOICES names, for whoever asked."""
     rows = [{"id": c["id"], "name": c["name"], "size": c.get("size") if type(c.get("size")) is int and c["size"] > 0 else None,
-             "own": another(c, title, kind, year, wanted), "episodes": c.get("episodes") if type(c.get("episodes")) is int and c["episodes"] > 0 else None}
+             "own": another(c, title, kind, year, wanted), "episodes": c.get("episodes") if type(c.get("episodes")) is int and c["episodes"] > 0 else None,
+             "about": details(c)}
             for c in given if isinstance(c, dict) and all(isinstance(c.get(k), str) and c[k].strip() for k in ("id", "name"))]
     if len(rows) != len(given):
         raise Problem("The provider gave a choice without an id and a name.")
@@ -203,7 +229,7 @@ def offered(given, most, env, title, kind, year, wanted):
         Path(env["DEN_CHOICES"]).write_text(json.dumps(fits), "utf-8")
     else:  # Tried by hand.
         for c in fits:
-            print(f"To choose from: {c['name']}")
+            print(f"To choose from: {c['name']}" + (f" ({c['about']})" if c["about"] else ""))
 
 
 def install(name, folder=None):

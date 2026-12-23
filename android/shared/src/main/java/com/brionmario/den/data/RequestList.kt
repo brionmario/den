@@ -20,6 +20,8 @@ data class RequestChoice(
     val size: Long? = null,
     /** It isn't the title asked for but another one, saved under its own name: `movie`, `series`, or `title` when the kind isn't known. */
     val other: String? = null,
+    /** What sets it apart, written by the computer: "54 seeders · 1080p · HEVC". */
+    val about: String? = null,
 ) {
     /** What kind of other title it is, in words. */
     val otherWords: String? get() = when (other) {
@@ -28,6 +30,9 @@ data class RequestChoice(
         "series" -> "Another show"
         else -> "Another title"
     }
+
+    /** The line under its name, or null when there is nothing to say. */
+    val line: String? get() = listOfNotNull(otherWords, about?.ifEmpty { null }).joinToString(" · ").ifEmpty { null }
 
     companion object {
         /** Above the choices: whether the title itself is among them. */

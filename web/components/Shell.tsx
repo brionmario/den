@@ -44,7 +44,7 @@ export function Shell({ children }: { children: ReactNode }) {
       </header>
       {status === 'offline' && (
         <div className="offline" role="status">
-          <p>Can&apos;t reach your computer. Check that Den Server is running there and this device is on the same network.</p>
+          <p>Can&apos;t reach your computer. Check that Den is running there and this device is on the same network.</p>
           <button className="quiet" onClick={() => void refresh()}>Try again</button>
         </div>
       )}

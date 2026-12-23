@@ -12,6 +12,9 @@ local.properties
 *.keystore
 dist/
 
+# Swift packages
+.build/
+
 # Your own keys and signing settings
 ios/Local.xcconfig
 

@@ -942,7 +942,7 @@ class WorkerTest(unittest.TestCase):
             "import pathlib\n"
             "def run(ask, save):\n"
             "    if not ask['choice']:\n"
-            "        return [{'id': 'https://store.example/' + n, 'name': n, 'size': s} for n, s in (('Small', 5), ('Large', 9), ('Huge', 10 ** 10))]\n"
+            "        return [{'id': 'https://store.example/' + n, 'name': n, 'size': s, 'seeders': s} for n, s in (('Small', 5), ('Large', 9), ('Huge', 10 ** 10))]\n"
             "    f = pathlib.Path(ask['work'], 'x.mkv'); f.write_text(ask['choice']); save(f)\n")
         self.begin("echo Nowhere.; exit 75", titles=())
         self.config.provider, self.config.want = "mine", {"format": None, "from": None, "to": None, "most": 9}
@@ -951,6 +951,7 @@ class WorkerTest(unittest.TestCase):
         self.until("choose")
         row = self.config.requests.queue(phone)[0]
         self.assertEqual([(c["name"], c["size"]) for c in row["choices"]], [("Small", 5), ("Large", 9)])  # Never one over the maximum.
+        self.assertEqual([c["about"] for c in row["choices"]], ["5 seeders", "9 seeders"])
         self.assertNotIn("store.example", json.dumps([row, self.config.requests.shown()]))
         self.assertNotIn("choices", self.config.requests.queue(tv)[0])
         self.assertEqual(fs.Config(self.config.path).requests.queue(phone)[0], row)  # Still asked after a restart.

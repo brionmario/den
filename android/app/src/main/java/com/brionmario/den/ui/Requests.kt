@@ -29,6 +29,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
@@ -130,8 +131,12 @@ private fun Choices(app: DenApp, id: String, choices: List<RequestChoice>) {
                 colors = ButtonDefaults.colors(containerColor = Palette.raised, contentColor = Palette.text, focusedContainerColor = Palette.focus, focusedContentColor = Palette.onFocus),
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
             ) {
-                Text(choice.name, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                listOfNotNull(choice.otherWords, formatSize(choice.size)).joinToString(" · ").ifEmpty { null }?.let { Text(it, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(start = 12.dp)) }
+                Column(Modifier.weight(1f)) {
+                    Text(choice.name, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    // The button's own colour, dimmed, so it reads on the white of focus too.
+                    choice.line?.let { Text(it, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 2.dp).alpha(0.7f)) }
+                }
+                formatSize(choice.size)?.let { Text(it, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(start = 12.dp)) }
             }
         }
         problem?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Palette.muted) }

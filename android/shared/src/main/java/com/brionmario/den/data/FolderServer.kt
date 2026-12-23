@@ -286,7 +286,7 @@ object FolderServer {
         return when (reply.code) {
             200 -> body
             401 -> throw ProviderException.CredentialRejected(SERVICE)
-            404 -> throw PlaybackException("Den Server on your computer is too old for requests. Update it, then try again.")
+            404 -> throw PlaybackException("Den on your computer is too old for requests. Update it, then try again.")
             else -> throw PlaybackException(body["error"].text() ?: "Your computer answered with error ${reply.code}.")
         }
     }

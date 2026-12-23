@@ -34,11 +34,13 @@ import Testing
     @Test func readsTheListAndChoosesOne() async throws {
         let server = StubServer()
         let folder = try await paired(server)
-        server.reply(#"{"worker":true,"requests":[{"id":"a","state":"working","progress":41.7,"mine":false},{"id":"b","state":"choose","progress":null,"mine":true,"choices":[{"key":"1","name":"Dune.mkv","size":4200000000},{"key":"2","name":"Dune 2.mkv","size":null}]},{"id":"c","state":"later","progress":null,"mine":true}]}"#)
+        server.reply(#"{"worker":true,"requests":[{"id":"a","state":"working","progress":41.7,"mine":false},{"id":"b","state":"choose","progress":null,"mine":true,"choices":[{"key":"1","name":"Dune.mkv","size":4200000000,"about":"54 seeders · 1080p"},{"key":"2","name":"Dune 2.mkv","size":null}]},{"id":"c","state":"later","progress":null,"mine":true}]}"#)
         let queue = try #require(try await folder.queue())
         #expect(server.takeRequest().method == "GET")
         #expect(queue.map(\.state) == [.working, .choose, .unknown] && queue[0].progress == 41)
         #expect(queue[1].choices.map(\.size) == [4_200_000_000, nil])
+        #expect(queue[1].choices.map(\.line) == ["54 seeders · 1080p", nil])
+        #expect(RequestChoice(key: "1", name: "A", size: nil, other: "movie", about: "1 seeder").line == "Another movie · 1 seeder")
         server.reply(#"{"worker":false,"requests":[]}"#)
         #expect(try await folder.queue() == nil)
         server.reply(404, "{}") // A server too old to say.

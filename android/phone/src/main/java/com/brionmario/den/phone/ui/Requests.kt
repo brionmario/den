@@ -233,7 +233,7 @@ private fun Choices(app: PhoneApp, id: String, choices: List<RequestChoice>) {
             ) {
                 Column(Modifier.weight(1f)) {
                     Text(choice.name, style = MaterialTheme.typography.bodyMedium, color = Palette.text, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                    choice.otherWords?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Palette.muted) }
+                    choice.line?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Palette.muted) }
                 }
                 formatSize(choice.size)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Palette.muted) }
             }

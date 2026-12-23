@@ -312,7 +312,7 @@ public enum FolderServer {
         switch reply.code {
         case 200: return
         case 401: throw ProviderException.credentialRejected(service: service)
-        case 404: throw PlaybackException("Den Server on your computer is too old for requests. Update it, then try again.")
+        case 404: throw PlaybackException("Den on your computer is too old for requests. Update it, then try again.")
         default: throw PlaybackException((try? JSON.parse(reply.body))?["error"].text() ?? "Your computer answered with error \(reply.code).")
         }
     }

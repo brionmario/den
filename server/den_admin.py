@@ -564,7 +564,7 @@ class Requests:
     def _choices(row):
         """To pick from, by key: what the store calls each stays here, as it can be an address. `other` is for one that isn't the
         title asked for: "movie", "series", or "title" when only its files will say."""
-        return {"choices": [{**{k: c[k] for k in ("key", "name", "size")}, "other": (c["own"]["kind"] or "title") if c.get("own") and not c["own"].get("unsure") else None}
+        return {"choices": [{**{k: c[k] for k in ("key", "name", "size")}, "about": c.get("about") or None, "other": (c["own"]["kind"] or "title") if c.get("own") and not c["own"].get("unsure") else None}
                             for c in row["choices"]]} if row["state"] == "choose" else {}
 
     @staticmethod

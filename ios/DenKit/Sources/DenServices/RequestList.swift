@@ -11,13 +11,16 @@ public struct RequestChoice: Codable, Sendable, Equatable, Identifiable {
     public let size: Int?
     /** It isn't the title asked for but another one, saved under its own name: `movie`, `series`, or `title` when the kind isn't known. */
     public let other: String?
+    /** What sets it apart, written by the computer: "54 seeders · 1080p · HEVC". */
+    public let about: String?
     public var id: String { key }
 
-    public init(key: String, name: String, size: Int?, other: String? = nil) {
+    public init(key: String, name: String, size: Int?, other: String? = nil, about: String? = nil) {
         self.key = key
         self.name = name
         self.size = size
         self.other = other
+        self.about = about
     }
 
     /** What kind of other title it is, in words. */
@@ -28,6 +31,12 @@ public struct RequestChoice: Codable, Sendable, Equatable, Identifiable {
         case "series": "Another show"
         default: "Another title"
         }
+    }
+
+    /** The line under its name, or nil when there is nothing to say. */
+    public var line: String? {
+        let said = [otherWords, about].compactMap { $0 }.filter { !$0.isEmpty }
+        return said.isEmpty ? nil : said.joined(separator: " · ")
     }
 
     /** Above the choices: whether the title itself is among them. */

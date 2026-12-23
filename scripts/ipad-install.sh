@@ -11,8 +11,8 @@
 #   --team       your team ID. Without it, the script reads it from the Apple
 #                Development certificate Xcode made for your Apple ID.
 #   --device     the iPad's or iPhone's name or UDID. Without it, the one connected.
-#   --bundle-id  the app ID to sign as. Another Apple ID can't use
-#                com.brionmario.den, so pass your own, e.g. com.yourname.den.
+#   --bundle-id  the app ID to sign as. Without it, Den's own, com.brionmario.den, or one made
+#                from your team ID when that belongs to another Apple ID.
 #   --no-launch  install without opening the app
 #   --classic    for an iPad on iPadOS 15 or 16 (iPad Air 2, iPad mini 4 and others that stop
 #                there): builds the version with Apple's player as ios/build/Den-iPadOS15.ipa.
@@ -120,11 +120,22 @@ args=(-project Den.xcodeproj -scheme Den -configuration Release
   -destination "id=$udid" -derivedDataPath build/dd-device -skipMacroValidation
   -allowProvisioningUpdates DEVELOPMENT_TEAM="$team"
   'OTHER_SWIFT_FLAGS=$(inherited) -Xfrontend -solver-scope-threshold=10000000 -Xfrontend -solver-memory-threshold=2000000000')
-[[ -n "$bundle_id" ]] && args+=(PRODUCT_BUNDLE_IDENTIFIER="$bundle_id")
+build() { xcodebuild "${args[@]}" ${bundle_id:+PRODUCT_BUNDLE_IDENTIFIER="$bundle_id"} build >"$log" 2>&1; }
+taken="cannot be registered\|failed to register\|Failed Registering"
 echo "Building and signing (the first build takes a few minutes)…"
-if ! xcodebuild "${args[@]}" build >"$log" 2>&1; then
+built=true
+build || built=false
+if ! $built && [[ -z "$bundle_id" ]] && grep -q "$taken" "$log"; then
+  # Den's own app ID belongs to its owner's Apple ID. This one is the same every time for a team,
+  # so running the script again updates the same app and keeps its data.
+  bundle_id="com.den.t$(tr '[:upper:]' '[:lower:]' <<<"$team")"
+  echo "Den's own app ID belongs to another Apple ID, so yours is $bundle_id."
+  built=true
+  build || built=false
+fi
+if ! $built; then
   grep -E "error:" "$log" | sort -u | head -5 >&2
-  if grep -q "is not available\|cannot be registered\|failed to register" "$log"; then
+  if grep -q "$taken" "$log"; then
     echo "ipad-install.sh: that app ID belongs to another team. Pass your own: --bundle-id com.yourname.den" >&2
   elif grep -q "No Account for Team\|No signing certificate\|requires a development team" "$log"; then
     echo "ipad-install.sh: Xcode can't sign for team $team. Add your Apple ID in Xcode › Settings › Accounts." >&2

@@ -1,6 +1,9 @@
 import http.client
 import json
 import os
+import socket
+import subprocess
+import sys
 import tempfile
 import threading
 import unittest
@@ -27,6 +30,52 @@ class ConfigPathTest(unittest.TestCase):
             self.assertEqual(path, Path(base) / "den-server" / "config.json")
             self.assertEqual(json.loads(path.read_text())["name"], "Kept")
             self.assertFalse(old.exists())
+
+
+class ReportTest(unittest.TestCase):
+    """What the Mac app hears, from the server run as the app runs it."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.base = Path(tmp.name)
+        self.media = self.base / "media"
+        self.media.mkdir()
+        (self.media / "Film (2010).mp4").write_bytes(b"x")
+        with socket.socket() as s:
+            s.bind(("", 0))
+            self.port = s.getsockname()[1]
+
+    def start(self, *options):
+        # An empty PATH, so a test is never on the network's list.
+        env = {"PATH": "", "HOME": str(self.base), "PYTHONDONTWRITEBYTECODE": "1"}
+        p = subprocess.Popen([sys.executable, fs.__file__, "--report", "--on-request", "off", "--config", str(self.base / "config.json"),
+                              "--port", str(self.port), *options], env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        self.addCleanup(p.stdout.close)
+        self.addCleanup(p.wait)
+        self.addCleanup(p.kill)
+        self.addCleanup(p.stdin.close)
+        return p, json.loads(p.stdout.readline())
+
+    def test_says_what_is_shared_and_stops_with_the_app(self):
+        p, said = self.start("--folder", str(self.media), "--name", "Test")
+        self.assertEqual((said["state"], said["name"], said["port"], said["videos"]), ("sharing", "Test", self.port, 1))
+        self.assertEqual((said["watching"], said["mustChange"], said["restart"]), (0, True, False))
+        self.assertRegex(said["code"], r"^\d{6}$")
+        # A second one sees that Den already has the port.
+        other, why = self.start()
+        self.assertEqual((why["state"], why["port"], other.wait(10)), ("running", self.port, 1))
+        p.stdin.close()
+        self.assertEqual(p.wait(10), 0)
+
+    def test_says_why_it_did_not_start(self):
+        self.assertEqual(self.start()[1]["state"], "folder")
+        gone = self.start("--folder", str(self.base / "gone"))[1]
+        self.assertEqual((gone["state"], gone["only"], Path(gone["folder"]).name), ("missing", True, "gone"))
+        with socket.socket() as s:
+            s.bind(("", self.port))
+            s.listen()
+            self.assertEqual(self.start("--folder", str(self.media))[1]["state"], "port")
 
 
 class ServerTest(unittest.TestCase):

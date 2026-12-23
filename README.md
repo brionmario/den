@@ -34,6 +34,7 @@
 
 - [What it does](#what-it-does)
 - [Set it up](#set-it-up)
+- [Den for the Mac](#den-for-the-mac)
 - [The admin page](#the-admin-page)
 - [Name your files](#name-your-files)
 - [In a browser](#in-a-browser)
@@ -67,39 +68,82 @@
 
 ## Set it up
 
-You need a Mac with [Xcode](https://developer.apple.com/xcode/) to install the
-app, and Python 3.9 or later on the computer that has your videos.
+There is nothing to download yet: you build Den from this folder, and one script does it.
 
-**1. Install the app.** Connect your iPhone or iPad, turn on Developer Mode on
-it, add your Apple ID in Xcode › Settings › Accounts, then run:
+**1. Share your videos.** On the Mac or Linux computer that has them:
 
 ```sh
-brew install xcodegen
-scripts/ipad-install.sh --bundle-id com.yourname.theden
+git clone https://github.com/brionmario/den.git
+cd den
+./setup.sh computer
 ```
 
-The script builds the app, signs it with your Apple ID, installs it, and says
-when the signature runs out: 7 days with a free Apple ID, a year with a paid
-one. Run it again before then; your library and pairing are kept. With more than
-one device connected, name one with `--device`.
+It looks for what it needs, which is Python 3.9 or later, Node.js 20.9 or later and, on a Mac,
+Apple's command line tools, and asks before it installs anything. On a Mac,
+[Den](#den-for-the-mac) then opens in the menu bar: choose your videos folder, and
+its menu shows a six-digit code. On Linux, or a Mac older than macOS 14, the server runs in
+the window; keep it open while you watch.
 
-**2. Share a folder.** Open [`server/`](server) and double-click
-**Start Den Server**. On Windows or Linux, run `python3 den_server.py`
-there. Choose your videos folder, and a six-digit code appears. Keep the window
-open while you watch.
+On Windows, install [Python](https://www.python.org/downloads/) and
+[Node.js](https://nodejs.org), then run these in the `den` folder. The last one starts the server:
 
-**3. Pair.** In Den, tap your picture at the top right, open
+```bat
+cd web
+npm ci
+npm run build
+cd ..
+python server\den_server.py
+```
+
+**2. Watch.** Open the address it shows [in a browser](#in-a-browser) on any device at home, and
+type the code. That is all you need. For an app instead, run one of these:
+
+| Command | Puts Den on | You need |
+| --- | --- | --- |
+| `./setup.sh iphone` | The iPhone or iPad connected to your Mac | [Xcode](https://developer.apple.com/xcode/), and your Apple ID added in Xcode › Settings › Accounts |
+| `./setup.sh android` | The Android phone connected to your computer | Java 17 and the Android SDK, which it can install on a Mac |
+| `./setup.sh tv` | An Android TV on your network | The same |
+
+An iPhone or iPad app is signed with your Apple ID and stops opening after 7 days with a free
+one, or a year with a paid one. Run the command again before then; your library and pairing are
+kept. With more than one device connected, use `scripts/ipad-install.sh --device` and its name.
+
+**3. Pair the app.** In Den, tap your picture at the top right, open
 **Settings › My folder**, tap your computer and type the code.
 
 If your computer isn't listed, check that both are on the same network and that
 *Local Network* is on for Den in the Settings app, or type the address shown
 beside the code.
 
+**Or all at once.** `make` sets up this computer, then asks about an iPhone or iPad, an Android
+phone and an Android TV in turn. `make help` lists what else it can do.
+
+**To update,** run `git pull`, then the same commands again.
+
+## Den for the Mac
+
+Den for the Mac sits in the menu bar and runs the folder server for you, with no window to
+keep open. Click **den** at the top of the screen:
+
+- See whether it is running, the pairing code, the address, and how many videos are shared.
+- **Open Admin Page**, or **Open Den in Browser**.
+- **Stop Server**, **Start Server** or **Restart Server**.
+- **Open at Login** starts it with your Mac.
+
+Quitting it stops the server. When something is in the way, such as a drive that isn't
+connected, the menu says what, and what to do about it.
+
+It needs macOS 14 or later, Python 3.9 or later, and Xcode or its command line tools to build
+it. It runs the server in the folder you built it from, with the same settings, so keep that
+folder, and run `./setup.sh computer` again if you move it. Stop a server you started in
+a Terminal window first: only one can use the port. A Mac may ask whether Den can read
+a folder or a drive the first time.
+
 ## The admin page
 
 The server has an admin page for everything that is set once for all your
-devices. Open the **Admin** address it shows, such as
-`http://192.168.1.20:8642/admin`, on any device at home.
+devices. Choose **Open Admin Page** in Den's menu on the Mac, or open the **Admin** address the
+Terminal window shows, such as `http://192.168.1.20:8642/admin`, on any device at home.
 
 1. Sign in with user name `admin` and password `admin`.
 2. Choose a new password. The page does nothing else until you have: anyone on
@@ -241,6 +285,9 @@ easy to read.
 
 ## Server options
 
+These are for a server started in a Terminal window. All but `DEN_LOOK_IN`,
+`--reset` and `--reset-password` are remembered, also by Den for the Mac.
+
 | Option | Or set | What |
 | --- | --- | --- |
 | `--folder PATH` | `DEN_MEDIA_DIR` | The folder to share. Repeat the option for several. |
@@ -380,6 +427,8 @@ ignores them. Den only holds it to the maximum, and never saves a file over it.
 
 When a provider can't decide, it returns a list. Den leaves out those over the maximum
 and asks whoever wanted the title to choose, in the popup or with a notification.
+Under each name is what helps to pick: the quality, source and format its name gives, and `seeders`,
+`leechers`, `episodes` and `added` (a date, such as `"2024-05-01"`) when the provider puts them in the dict.
 **Requests** on the admin page says *Waiting for a choice* and has **Choose** too. The provider then
 runs again with the answer in `ask["choice"]`, which is kept if the download fails.
 
@@ -463,14 +512,10 @@ Both play from your folder: open **Settings › My folder**, pick your computer 
 type the code.
 
 **Phone.** Den for Android follows Material 3, with the same profiles, My Den
-and themes as the iPhone app, shared through your computer. There is no download of it so far: build it, with Java 17 and the Android SDK, and install it
-on a phone that has USB debugging on.
+and themes as the iPhone app, shared through your computer. There is no download of it so far: `./setup.sh android` builds it and installs it
+on a connected phone that has USB debugging on.
 
-```sh
-cd android && ./gradlew :phone:installDebug
-```
-
-**TV.** Build the Android TV app from here with `./gradlew :app:installDebug`.
+**TV.** `./setup.sh tv` does the same for an Android TV, over your network.
 
 ## Work on it
 
@@ -479,17 +524,16 @@ cd android && ./gradlew :phone:installDebug
 | [`ios/`](ios) | The iPhone and iPad app: Swift and SwiftUI |
 | [`ios/DenKit`](ios/DenKit) | Its rules and services, apart from the screens |
 | [`docs/brand`](docs/brand) | The logo, app icon and favicon |
+| [`mac/`](mac) | Den for the Mac, the folder server's menu in the Mac's menu bar |
 | [`server/`](server) | The folder server, standard library only, and Den in a browser (`web/`) |
 | [`android/`](android), [`site/`](site) | The Android phone and TV apps, and the website |
 
 ```sh
-brew install xcodegen
-cd ios && xcodegen generate && open Den.xcodeproj   # the app
-
-(cd ios/DenKit && swift test)     # rules and services
-(cd server && python3 -m unittest)   # the folder server
-node --test server/web/names.test.js # file names, on the admin page
-cd web && npm ci && npm test && npm run build # Den in a browser, which the server then serves
+make xcode     # the iPhone and iPad app, in Xcode (needs: brew install xcodegen)
+make server    # the folder server, in this window
+make web       # build Den in a browser, which the server then serves
+make web-dev   # the same with live changes
+make test      # every test, or one part: test-server, test-web, test-mac, test-ios, test-android
 ```
 
 Conventions are in [docs/development.md](docs/development.md).

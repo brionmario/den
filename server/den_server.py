@@ -15,6 +15,7 @@ with the code can see the list or play anything.
 """
 import argparse
 import base64
+import errno
 import hashlib
 import hmac
 import ipaddress
@@ -30,6 +31,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qsl, unquote, urlsplit
@@ -42,6 +44,7 @@ from den_worker import Worker
 
 VERSION = "1.1.0"
 SERVICE = "_den._tcp"
+REPORT_SECONDS = 2
 DEFAULT_PORT = 8642
 VIDEO = {".mkv", ".mp4", ".m4v", ".mov", ".avi", ".webm", ".ts", ".m2ts", ".mpg", ".mpeg", ".wmv", ".flv"}
 SUBTITLE = {".srt", ".vtt", ".ass", ".ssa"}
@@ -108,6 +111,14 @@ def default_config_path():
         except OSError:
             return old / "config.json"
     return new / "config.json"
+
+
+class CantStart(SystemExit):
+    """Why the server didn't start: words for a Terminal window, and a short name for it for the Mac app."""
+
+    def __init__(self, words, why, **more):
+        super().__init__(words)
+        self.why, self.more = why, more
 
 
 class Config:
@@ -663,7 +674,7 @@ class Server(ThreadingHTTPServer):
         self.admin = Admin(self)
         self.worker = Worker(config, self.say)
         self.announcer = self.awake = None
-        self.helping = self.live_code = False
+        self.helping = self.live_code = self.reports = False
         super().__init__((host, config.port), Handler)
 
     def share(self, folders):
@@ -685,7 +696,7 @@ class Server(ThreadingHTTPServer):
 
     def start_helpers(self):
         self.helping = True
-        self.config.log.add("Den Server started.")
+        self.config.log.add("Den started.")
         self.settings_changed(True, True)
         self.worker.start()
 
@@ -706,7 +717,31 @@ class Server(ThreadingHTTPServer):
         stop(self.awake)
         self.worker.stop()
 
+    def report(self):
+        """What the Mac app shows. Only it gets this, over its own pipe: the code is never on the network."""
+        code, left = self.pairing.current()
+        rows = self.config.devices.list()
+        if self.library.scanned is None:
+            self.library.list()
+        # The count is from the last time the folders were read, so a drive can rest.
+        return {"state": "sharing", "name": self.config.name, "address": local_address(), "port": self.server_port,
+                "videos": len(self.library.items), "watching": sum(r["watching"] for r in rows),
+                "mustChange": self.config.account.must_change, "restart": self.config.port != self.server_port,
+                "code": code, "codeUntil": int(time.time()) + left}
+
+    def keep_reporting(self):
+        last = None
+        while self.reports:
+            now = self.report()
+            same = {k: v for k, v in now.items() if k != "codeUntil"}  # It moves by a second now and then.
+            if same != last:
+                last = same
+                tell(now)
+            time.sleep(REPORT_SECONDS)
+
     def say(self, words):
+        if self.reports:
+            return
         print(f"\r{words:<60}" if self.live_code else words, flush=True)
         self.show_code()
 
@@ -720,6 +755,33 @@ class Server(ThreadingHTTPServer):
         while self.live_code:
             self.show_code()
             time.sleep(min(self.pairing.current()[1], 15))
+
+
+def tell(report):
+    """One line of JSON for the Mac app."""
+    try:
+        print(json.dumps(report), flush=True)
+    except OSError:
+        pass  # The app is gone, and the server stops as soon as it notices.
+
+
+def stop_with_app():
+    """The app holds the other end of stdin. When it closes that, or is itself closed or crashes, the server stops."""
+    try:
+        while os.read(0, 1024):
+            pass
+    except OSError:
+        pass
+    os.kill(os.getpid(), signal.SIGTERM)
+
+
+def den_on(port):
+    """Whether what already uses this port here is a Den server."""
+    try:
+        with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(f"http://127.0.0.1:{port}/api/info", timeout=2) as r:
+            return json.loads(r.read(65536)).get("app") == "den-server"
+    except (OSError, ValueError, AttributeError):
+        return False
 
 
 def stop(process):
@@ -782,6 +844,7 @@ def parse_args(argv):
     p.add_argument("--choose", action="store_true", help="choose the folder again")
     p.add_argument("--reset", action="store_true", help="forget every paired device")
     p.add_argument("--reset-password", action="store_true", help="set the admin page back to admin/admin")
+    p.add_argument("--report", action="store_true", help="for the Mac app: say how it goes in lines of JSON, and stop when the app closes")
     p.add_argument("--allow-sleep", action="store_true", help="let this Mac sleep while sharing")
     return p.parse_args(argv)
 
@@ -794,12 +857,13 @@ def configure(args, env, ask=ask_for_folder):
     elif args.choose or not config.folders:
         picked = ask()
         if not picked:
-            raise SystemExit("No folder chosen. Run it again, or pass --folder /path/to/videos.")
+            raise CantStart("No folder chosen. Run it again, or pass --folder /path/to/videos.", "folder")
         config.folders = [picked]
     config.folders = [str(Path(f).expanduser().resolve()) for f in config.folders]
     for folder in config.folders:
         if not Path(folder).is_dir():
-            raise SystemExit(f"{folder} isn't a folder. Pass --folder with the right one.")
+            raise CantStart(f"{folder} isn't a folder. Pass --folder with the right one.", "missing",
+                            folder=folder, only=len(config.folders) == 1)
     config.name = args.name or env.get("DEN_NAME") or config.name
     port = args.port or env.get("DEN_PORT") or config.port
     try:
@@ -826,14 +890,51 @@ def configure(args, env, ask=ask_for_folder):
 
 def main(argv=None):
     args = parse_args(argv)
-    config = configure(args, os.environ)
+    if not args.report:
+        return run(args)
+    try:
+        run(args)
+    except SystemExit as e:
+        tell({"state": getattr(e, "why", "failed"), "words": str(e), **getattr(e, "more", {})})
+        raise SystemExit(1)
+
+
+def run(args):
+    config = configure(args, os.environ, (lambda: "") if args.report else ask_for_folder)  # The app asks for it.
     pairing = Pairing()
     try:
         server = Server(config, pairing)
     except OSError as e:
-        raise SystemExit(f"Couldn't use port {config.port} ({e.strerror}). Is it already running? Try --port {config.port + 1}.")
+        why = "failed" if e.errno != errno.EADDRINUSE else "running" if den_on(config.port) else "port"
+        raise CantStart(f"Couldn't use port {config.port} ({e.strerror}). Is it already running? Try --port {config.port + 1}.",
+                        why, port=config.port)
     count = len(server.library.list())
+    server.reports = args.report
     server.start_helpers()
+    if args.report:
+        threading.Thread(target=server.keep_reporting, daemon=True).start()
+    else:
+        welcome(server, count)
+    # A closed Terminal window or a logout stops it as Control-C does, so it leaves the network's list.
+    for name in ("SIGTERM", "SIGHUP"):
+        if hasattr(signal, name) and threading.current_thread() is threading.main_thread():
+            signal.signal(getattr(signal, name), signal.default_int_handler)
+    if args.report:
+        threading.Thread(target=stop_with_app, daemon=True).start()
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        if not args.report:
+            print("\nStopped sharing.")
+    finally:
+        server.live_code = server.reports = False
+        server.stop_helpers()
+        server.server_close()
+
+
+def welcome(server, count):
+    """What the Terminal window shows."""
+    config, pairing = server.config, server.pairing
     code, _ = pairing.current()
     page = f"http://{local_address()}:{config.port}"
     print(f"""
@@ -858,18 +959,6 @@ def main(argv=None):
         threading.Thread(target=server.keep_showing_code, daemon=True).start()
     else:
         print(f"    Code      {code[:3]} {code[3:]}   (a new one every 10 minutes, on the admin page)", flush=True)
-    # A closed Terminal window or a logout stops it as Control-C does, so it leaves the network's list.
-    for name in ("SIGTERM", "SIGHUP"):
-        if hasattr(signal, name) and threading.current_thread() is threading.main_thread():
-            signal.signal(getattr(signal, name), signal.default_int_handler)
-    try:
-        server.serve_forever()
-    except KeyboardInterrupt:
-        print("\nStopped sharing.")
-    finally:
-        server.live_code = False
-        server.stop_helpers()
-        server.server_close()
 
 
 if __name__ == "__main__":

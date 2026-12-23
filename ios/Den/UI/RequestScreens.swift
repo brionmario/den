@@ -322,7 +322,7 @@ private struct Choices: View {
                     HStack(spacing: 12) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(choice.name).font(.subheadline.weight(.medium)).foregroundStyle(Palette.text).lineLimit(3).multilineTextAlignment(.leading)
-                            if let other = choice.otherWords { Text(other).font(.footnote).foregroundStyle(Palette.muted) }
+                            if let line = choice.line { Text(line).font(.footnote).foregroundStyle(Palette.muted).multilineTextAlignment(.leading) }
                         }
                         Spacer(minLength: 8)
                         if let size = formatSize(choice.size) { Text(size).font(.footnote).foregroundStyle(Palette.muted).fixedSize() }

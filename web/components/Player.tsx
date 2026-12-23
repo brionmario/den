@@ -64,7 +64,7 @@ export function Player({ playing: { title, video, fromStart } }: { playing: Play
     try {
       await fetch('/api/info')
       setProblem(`This browser can't play this ${ext.toUpperCase()} file. MP4 files with H.264 video play here; Den's own apps play the rest.`)
-    } catch { setProblem("The computer isn't answering. Check that Den Server is running there.") }
+    } catch { setProblem("The computer isn't answering. Check that Den is running there.") }
   }
   return (
     <div className="player" role="dialog" aria-modal="true" aria-label={title.name} ref={box} tabIndex={-1}>

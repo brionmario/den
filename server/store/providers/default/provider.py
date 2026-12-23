@@ -41,10 +41,13 @@ key can be in it.
 # When several fit equally well, or none fits what the owner prefers, let whoever asked decide. Return a list from
 # process(), best first and 20 at most, without downloading anything:
 #
-#   return [{"id": "8841", "name": "Metropolis, restored, 1080p, MKV", "size": 4200000000}, ...]
+#   return [{"id": "8841", "name": "Metropolis, restored, 1080p, MKV", "size": 4200000000,
+#            "seeders": 54, "leechers": 3, "added": "2024-05-01"}, ...]
 #
 #   - "name" is what they see. Say what sets it apart, in plain words, without the store's address. "size" is in bytes;
 #     leave it out if the store doesn't say. Den leaves out those over the maximum.
+#   - "seeders", "leechers" and "added" (the date, as above) are shown under the name, to help them pick. Give those the
+#     store has, as whole numbers, and leave out the rest. Den adds the quality, such as 1080p, Blu-ray or HEVC, from the name.
 #   - When nothing matches exactly, the list can have what comes closest: another movie, or a show. What is picked is
 #     then saved under its own name, not that of the title asked for. Say so with "exact": False, and what it is with "title",
 #     "year" and "category" ("movie" or "series"). "exact": True says it is the title asked for. Without "exact", Den

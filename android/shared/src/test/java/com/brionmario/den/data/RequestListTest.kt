@@ -18,8 +18,10 @@ class RequestListTest {
     private val RequestList.now get() = state.value
 
     @Test fun readsTheListWithWhatANewerServerAdds() {
-        val q = json.decodeFromString(QueuedRequest.serializer(), """{"id":"b","state":"choose","progress":41.7,"mine":true,"choices":[{"key":"1","name":"Dune.mkv","size":4200000000},{"key":"2","name":"Dune 2.mkv","size":null}]}""")
+        val q = json.decodeFromString(QueuedRequest.serializer(), """{"id":"b","state":"choose","progress":41.7,"mine":true,"choices":[{"key":"1","name":"Dune.mkv","size":4200000000,"about":"54 seeders · 1080p"},{"key":"2","name":"Dune 2.mkv","size":null}]}""")
         assertEquals(listOf(4_200_000_000, null), q.choices.map { it.size })
+        assertEquals(listOf("54 seeders · 1080p", null), q.choices.map { it.line })
+        assertEquals("Another movie · 1 seeder", RequestChoice("1", "A", other = "movie", about = "1 seeder").line)
         assertEquals(41, q.percent)
     }
 

@@ -48,7 +48,7 @@
     }).catch(function () {
       show([el('section', { class: 'pair' }, [
         el('h1', { text: "Can't reach the computer" }),
-        el('p', { class: 'muted', text: 'Check that Den Server is running there and that this device is on the same network.' }),
+        el('p', { class: 'muted', text: 'Check that Den is running there and that this device is on the same network.' }),
         el('button', { text: 'Try again', onclick: refresh })
       ])])
     })
@@ -259,7 +259,7 @@
       if (closed) return
       fetch('/api/info').then(function () {
         problem.textContent = 'This browser can\'t play this ' + ext.toUpperCase() + ' file. MP4 files with H.264 video play here; Den\'s own apps play the rest.'
-      }, function () { problem.textContent = "The computer isn't answering. Check that Den Server is running there." })
+      }, function () { problem.textContent = "The computer isn't answering. Check that Den is running there." })
     })
     f.file.subtitles.forEach(function (s) {
       var kind = s.name.split('.').pop().toLowerCase()
@@ -304,7 +304,7 @@
     } }, [
       el('img', { src: '/web/icon.png', alt: '' }),
       el('h1', { text: 'Den' }),
-      el('p', { class: 'muted', text: 'Type the six-digit code shown by Den Server on your computer.' }),
+      el('p', { class: 'muted', text: 'Type the six-digit code shown by Den on your computer.' }),
       code, button, problem
     ])])
     code.focus()

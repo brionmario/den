@@ -74,19 +74,19 @@
           </li>
           <li id="ipad">
             <h3>On an iPad</h3>
-            <p>Download <code>den-ipad-1.1.0.ipa</code> from the <a href="https://github.com/brionmario/den/releases/tag/ipad-v1.1.0">iPad release</a> and install it with <a href="https://altstore.io">AltStore</a> or <a href="https://sideloadly.io">Sideloadly</a> on a Mac or PC. They sign the app with your own Apple ID, so nobody else holds it. With a free Apple ID the app has to be signed again every 7 days (AltStore can do it by itself); a paid developer account lasts a year. With a Mac and Xcode, <code>scripts/ipad-install.sh</code> from the source builds, signs and installs it in one step; the <a href="https://github.com/brionmario/den#on-ipad">README</a> says how. The iPad needs iPadOS 18 or later. There is no QR code there: paste your keys straight into <b>Settings</b>, behind your picture in the top corner, which shows a dot until a debrid account or <a href="#my-folder">your own folder</a> is added.</p>
+            <p>Download <code>den-ipad-1.1.0.ipa</code> from the <a href="https://github.com/brionmario/den/releases/tag/ipad-v1.1.0">iPad release</a> and install it with <a href="https://altstore.io">AltStore</a> or <a href="https://sideloadly.io">Sideloadly</a> on a Mac or PC. They sign the app with your own Apple ID, so nobody else holds it. With a free Apple ID the app has to be signed again every 7 days (AltStore can do it by itself); a paid developer account lasts a year. With a Mac and Xcode, <code>./setup.sh iphone</code> from the source builds, signs and installs it in one step; the <a href="https://github.com/brionmario/den#set-it-up">README</a> says how. The iPad needs iPadOS 18 or later. There is no QR code there: paste your keys straight into <b>Settings</b>, behind your picture in the top corner, which shows a dot until a debrid account or <a href="#my-folder">your own folder</a> is added.</p>
           </li>
           <li id="my-folder">
             <h3>On iPad and iPhone: play your own videos</h3>
-            <p>On the computer with your videos, get Den's <a href="https://github.com/brionmario/den/tree/main/server">server folder</a> and double-click <b>Start Den Server</b>; on Windows or Linux, run <code>python3 den_server.py</code>. Choose your videos folder, and a six-digit code appears. In Den, open <b>Settings › My folder</b>, tap your computer and type the code. No debrid account is needed.</p>
-            <p class="tip"><b>Home network only.</b> Only devices you pair with the code can see the folder. Keep the window open on the computer while you watch.</p>
+            <p>On the computer with your videos, get <a href="https://github.com/brionmario/den">Den's folder</a>. On a Mac or Linux, run <code>./setup.sh computer</code> in it: on a Mac, <b>Den</b> opens in the menu bar. On Windows, follow <a href="https://github.com/brionmario/den#set-it-up">these steps</a>. Choose your videos folder, and a six-digit code appears, on a Mac in the menu under <b>den</b>. In Den, open <b>Settings › My folder</b>, tap your computer and type the code. No debrid account is needed.</p>
+            <p class="tip"><b>Home network only.</b> Only devices you pair with the code can see the folder. Keep Den, or the Terminal window, open on the computer while you watch. <b>Open at Login</b> in its menu starts it with your Mac.</p>
           </li>
           <li>
             <h3>Add your debrid key from your phone</h3>
             <p>Open <b>Settings › From your phone</b> and scan the QR code. On the page it opens, paste your key from <i>real-debrid.com/apitoken</i>, <i>alldebrid.com/apikeys</i> or <i>torbox.app/settings</i>. The TV checks it and ticks it off on both screens.</p>
             <div class="tv"><div class="screen"><img src="/img/phone.webp" width="1600" height="900" loading="lazy" alt="Settings, From your phone: a QR code beside a checklist with the debrid account and TMDB Connected and OpenSubtitles Not set"></div></div>
             <p class="tip"><b>Home network only.</b> The page runs on the TV itself, only while that screen is open, at an address that changes each time. You can also type keys with the remote in Settings › Debrid account.</p>
-            <p class="tip"><b>In Den</b>, every key is added once on your computer instead: open the <i>Admin</i> address the server shows, sign in with <i>admin</i> and <i>admin</i>, choose a password, and paste it under <b>API keys</b>.</p>
+            <p class="tip"><b>In Den</b>, every key is added once on your computer instead: choose <b>Open Admin Page</b> in Den's menu on your Mac, or open the <i>Admin</i> address the server shows, sign in with <i>admin</i> and <i>admin</i>, choose a password, and paste it under <b>API keys</b>.</p>
           </li>
           <li>
             <h3>Optional: add TMDB</h3>
@@ -273,7 +273,7 @@
           <dt>A source won't play</dt><dd>Choose <i>Pick another source</i>. The one that failed stays marked in the list, so you can tell them apart.</dd>
           <dt>No sound, or no picture</dt><dd>The release may use audio or video your TV can't decode, such as DTS, TrueHD or Dolby Vision. Pick another, or turn on External player and use VLC or Kodi.</dd>
           <dt>Nothing "In your account"</dt><dd>From your account only plays what's already in your debrid account; with none, the list opens. Pick one there.</dd>
-          <dt>Your computer isn't listed in My folder</dt><dd>Check that the server window is open and both are on the same network, and allow <i>Local Network</i> for Den in the Settings app. Or type the address shown beside the code.</dd>
+          <dt>Your computer isn't listed in My folder</dt><dd>Check that the server is running and both are on the same network, and allow <i>Local Network</i> for Den in the Settings app. Or type the address shown beside the code.</dd>
           <dt>A video in your folder has no poster</dt><dd>Its name couldn't be matched for certain. Add the year, or its IMDb ID: <i>Film {imdb-tt0111161}.mkv</i>.</dd>
           <dt>No people, cast or Trending</dt><dd>These need a TMDB token. Add it from your phone.</dd>
           <dt>Few or no sources</dt><dd>Switch Settings › Sources to the other provider. A title that isn't out yet has none.</dd>
