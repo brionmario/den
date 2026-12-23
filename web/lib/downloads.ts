@@ -1,0 +1,35 @@
+/** The words and sums of the admin's Downloads page. */
+interface Going { size?: number; speed?: number }
+interface Row { state: string; progress?: number; going?: Going; next?: number }
+
+export function size(bytes: number): string {
+  if (bytes < 999_500) return `${Math.round(bytes / 1e3)} KB`
+  return bytes < 999.5e6 ? `${(bytes / 1e6).toFixed(bytes < 9.95e6 ? 1 : 0)} MB` : `${(bytes / 1e9).toFixed(1)} GB`
+}
+
+/** The same words as in the apps while it runs. */
+export function stage(r: Row): { words: string; tone: '' | ' ok' | ' warn'; percent: number | null } {
+  if (r.state === 'failed') return { words: 'Failed', tone: ' warn', percent: null }
+  if (r.state === 'done') return { words: 'In your folder', tone: ' ok', percent: null }
+  if (r.state !== 'working') return { words: r.next ? 'Tries again soon' : 'Waiting', tone: '', percent: null }
+  if (r.progress === undefined) return { words: 'Looking for it', tone: '', percent: null }
+  if (r.progress >= 100) return { words: 'Adding it to your folder', tone: ' ok', percent: null }
+  return { words: 'Getting it', tone: ' ok', percent: r.progress }
+}
+
+/** How long the rest takes at this speed, or '' when that isn't known. */
+export function left(r: Row): string {
+  const { percent } = stage(r)
+  if (percent === null || !r.going?.size || !r.going.speed) return ''
+  const seconds = r.going.size * (1 - percent / 100) / r.going.speed
+  if (seconds < 60) return 'Under a minute'
+  const minutes = Math.round(seconds / 60)
+  if (minutes < 60) return `${minutes} min`
+  return minutes < 48 * 60 ? `${Math.floor(minutes / 60)} h ${minutes % 60} min` : 'Over 2 days'
+}
+
+/** The page of the program that downloads it. It answers only on the computer itself, so only a browser there gets it. */
+export function ownPage(using: string | undefined, host: string): string {
+  const here = host === 'localhost' || host === '127.0.0.1' || host === '[::1]'
+  return here && using?.toLowerCase() === 'transmission' ? 'http://localhost:9091/transmission/web/' : ''
+}

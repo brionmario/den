@@ -21,6 +21,9 @@ server/store/providers/*
 !server/store/providers/custom/
 server/store/providers/*/packages*/
 
+# What your own providers sign in with
+server/store/.env
+
 # Python's compiled files
 __pycache__/
 

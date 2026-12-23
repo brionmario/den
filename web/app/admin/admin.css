@@ -53,6 +53,17 @@ ul > li.line:first-child { border-top: 0; }
 .state.ok { color: #9bd8b4; }
 .state.warn { color: #ffc27a; }
 .line .lacks { color: #ffc27a; }
+.stats.two { grid-template-columns: repeat(2, 1fr); }
+.download .using { margin-left: 10px; color: var(--muted); font-size: 13px; }
+.download .state { display: flex; margin-top: 4px; }
+.going { height: 6px; margin-top: 10px; border-radius: 3px; background: var(--high); overflow: hidden; }
+.going i { display: block; height: 100%; border-radius: 3px; background: var(--text); transition: width .6s linear; }
+.going.moving i { width: 30%; animation: going 1.6s ease-in-out infinite alternate; }
+@keyframes going { from { transform: translateX(0); } to { transform: translateX(234%); } }
+@media (prefers-reduced-motion: reduce) { .going.moving i { width: 100%; opacity: .4; } }
+.download dl { display: flex; flex-wrap: wrap; gap: 8px 28px; margin: 12px 0 0; }
+.download dt { color: var(--muted); font-size: 13px; }
+.download dd { margin: 0; font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .fields { display: flex; flex-wrap: wrap; gap: 14px; }
 .field { flex: 1 1 220px; color: #dcdce0; font-size: 15px; text-align: left; }
 .field input { display: block; width: 100%; min-height: 50px; margin-top: 8px; padding: 0 18px; border-color: #77777f; border-radius: 16px; background: var(--ground); font-size: 17px; }

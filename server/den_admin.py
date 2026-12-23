@@ -473,6 +473,7 @@ class Requests:
         self.busy = set()  # What runs now, by ID, so one removed and asked for anew meanwhile waits for the first run to end.
         for r in self.rows:
             r.pop("progress", None)
+            r.pop("going", None)
             if "who" not in r:  # Kept by name only before.
                 r["who"] = [{"device": "", "name": n, "profile": ""} for n in r.get("by", [])]
             r.pop("by", None)
@@ -537,6 +538,12 @@ class Requests:
         with self.lock:
             if row["state"] == "working":
                 row["progress"] = percent
+
+    def going(self, row, figures):
+        """Its size, speed and peers, for the admin page only. Kept like progress."""
+        with self.lock:
+            if row["state"] == "working":
+                row["going"] = figures
 
     @staticmethod
     def _same(who, asker):
@@ -621,7 +628,7 @@ class Requests:
         with self.lock:
             if not any(r is row for r in self.rows):
                 return
-            for k in ("next", "note", "progress", "choices"):
+            for k in ("next", "note", "progress", "going", "choices"):
                 row.pop(k, None)
             row.update(state=state, **more)
         self.save()
@@ -968,6 +975,8 @@ class Admin:
             return h.json(self.state(), body=body)
         if name == "log":
             return h.json({"lines": self.config.log.list()}, body=body)
+        if name == "downloads":  # Asked for every other second, so without the rest of the state.
+            return h.json({"rows": [r for r in self.config.requests.shown() if r["state"] in ("working", "waiting", "failed", "done")], "now": int(time.time())}, body=body)
         if name == "browse":
             return h.json(self.browse(dict(parse_qsl(query)).get("path", "")), body=body)
         if name == "provider-image":

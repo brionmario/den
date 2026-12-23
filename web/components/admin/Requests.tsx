@@ -53,7 +53,7 @@ function Choose({ request: r }: { request: Request }) {
   )
 }
 
-function Art({ request: r }: { request: Request }) {
+export function Art({ request: r }: { request: Request }) {
   const { data } = useLoaded(/^tt\d{5,}$/.test(r.id) ? r.id : null, () => detail(r.kind, r.id))
   return <span className="thumb"><Picture src={data?.poster} /></span>
 }

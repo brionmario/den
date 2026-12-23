@@ -9,6 +9,7 @@ import unittest
 import zipfile
 from contextlib import redirect_stdout
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 import den_provider
@@ -68,6 +69,78 @@ import os
         self.assertEqual([(c["id"], c["size"]) for c in json.loads(asked.read_text())], [("a", 5), ("b", 6), ("d", None)])  # Not the one over the maximum.
         self.assertEqual(run(DEN_CHOICE="b"), 0)
         self.assertEqual((self.folder / self.files()[0]).read_text(), "b")
+
+    def test_how_a_download_is_doing(self):
+        path, said, now = self.base / "going.json", io.StringIO(), [0.0]
+        tell = den_provider.reporter(str(path), lambda: now[0])
+        with redirect_stdout(said):
+            tell(peers=2, using="Transmission")  # No percentage yet, so nothing that moves the bar.
+            now[0] = 1
+            tell(42.9, size=5e9, speed=3.14e6, upload=1000, peers=1)
+            now[0] = 1.5
+            tell(43)  # Too soon.
+            self.assertEqual(json.loads(path.read_text()), {"percent": 42, "size": 5 * 10 ** 9, "speed": 3140000, "upload": 1000, "peers": 1, "using": "Transmission"})  # Said once.
+            tell(100)  # Always.
+        self.assertEqual(said.getvalue().splitlines(), ["42%, 3.1 MB/s, 1 peer", "100%"])
+        self.assertEqual(json.loads(path.read_text()), {"percent": 100, "using": "Transmission"})
+        for bad in ("http://me:key@host", "", " x", "a" * 31, "a\nb", 5):
+            self.assertEqual(den_provider.figures({"using": bad}), {})
+        self.assertEqual(den_provider.figures({"percent": 200, "size": "9", "speed": float("nan"), "upload": -1, "peers": True, "url": "x"}), {"percent": 100})
+        self.assertEqual(den_provider.figures(["no"]), {})
+
+    def test_the_example_with_transmission(self):
+        sample = (den_provider.home("default") / "provider.py").read_text("utf-8")
+        lines = sample.split("#   --- example\n")[1].split("#   --- end")[0].splitlines()
+        example = "\n".join(line[4:] for line in lines)
+
+        def run(own=(), steps=(), stops=False):
+            calls, steps, sizes = [], list(steps), {"metadata_percent_complete": 1, "size_when_done": 100, "rate_download": 9, "rate_upload": 1, "peers_connected": 2, "name": "Film.mkv", "error": 0}
+
+            class Client:
+                def __init__(self, **_):
+                    pass
+
+                def get_torrents(self, arguments):
+                    return [SimpleNamespace(id=i) for i in own]
+
+                def add_torrent(self, link, download_dir):
+                    calls.append(link)
+                    self.to = Path(download_dir, "Film.mkv")
+                    return SimpleNamespace(id=1)
+
+                def get_torrent(self, _):
+                    now = {**sizes, **steps.pop(0)}
+                    if not now["left_until_done"]:
+                        self.to.write_text("film")
+                    return SimpleNamespace(**now, progress=100 - now["left_until_done"])
+
+                def remove_torrent(self, which, delete_data):
+                    calls.append(("removed", which, delete_data))
+
+            space, work = {}, tempfile.mkdtemp(dir=self.base)
+            with mock.patch.dict("sys.modules", transmission_rpc=SimpleNamespace(Client=Client)), mock.patch("time.sleep", side_effect=SystemExit if stops else None), redirect_stdout(io.StringIO()):
+                exec(example, space)
+                try:
+                    return Path(space["download"]({"work": work}, {"link": "magnet:x"})).read_text(), calls
+                except (RuntimeError, SystemExit) as e:
+                    return type(e), calls
+
+        waiting = {"left_until_done": 50, "metadata_percent_complete": 0}
+        self.assertEqual(run(steps=[waiting, {"left_until_done": 40, "error": 2}, {"left_until_done": 0}]), ("film", ["magnet:x", ("removed", 1, False)]))
+        self.assertEqual(run(steps=[{"left_until_done": 40, "error": 3}]), (RuntimeError, ["magnet:x", ("removed", 1, True)]))
+        self.assertEqual(run(steps=[waiting], stops=True), (SystemExit, ["magnet:x", ("removed", 1, True)]))
+        self.assertEqual(run(own=[1]), (RuntimeError, ["magnet:x"]))  # The owner's own stays.
+
+    def test_sign_ins(self):
+        path, env = self.base / ".env", {"KEPT": "first"}
+        den_provider.sign_ins(path, env)  # None is fine.
+        path.write_text("# mine\n\nSTORE_EMAIL=me@example.com\nSTORE_PASSWORD='a#b = $c'\nKEPT=second\n", "utf-8")
+        den_provider.sign_ins(path, env)
+        self.assertEqual(env, {"KEPT": "first", "STORE_EMAIL": "me@example.com", "STORE_PASSWORD": "a#b = $c"})
+        path.write_text("MY SECRET=hidden\n", "utf-8")
+        with self.assertRaises(Problem) as e:
+            den_provider.sign_ins(path, {})
+        self.assertNotIn("hidden", str(e.exception))
 
     def test_the_film_in_a_folder(self):
         self.assertEqual(self.run_one([

@@ -117,6 +117,7 @@ class AdminTest(unittest.TestCase):
         for name in ("key-save", "folder-add", "settings", "source", "password", "device-remove", "match", "request-remove"):
             self.assertEqual(self.admin(name)[0], 401, name)
         self.assertEqual(self.admin("log", method="GET")[0], 401)
+        self.assertEqual(self.admin("downloads", method="GET")[0], 401)
         # A paired device isn't an admin.
         self.assertEqual(self.admin("state", headers={"Authorization": "Bearer " + self.device, "Cookie": "den=" + self.device}, method="GET")[0], 401)
 
@@ -1076,6 +1077,25 @@ class WorkerTest(unittest.TestCase):
         self.assertEqual(self.config.requests.queue({"id": "Phone", "name": "Phone"}), [{"id": "tt0", "state": "working", "progress": 42, "mine": True}])
         (self.base / "go").touch()
         self.assertNotIn("progress", self.until("done")[0])
+
+    def test_how_a_download_is_doing_is_for_the_admin_page_only(self):
+        go = self.base / "go"
+        self.provider(f"""import os, time
+from den_provider import progress
+def run(ask, save):
+    progress(42.5, size=5000, speed=300, peers=7, using="Transmission")
+    while not os.path.exists({str(go)!r}):
+        time.sleep(0.02)
+""")
+        self.begin("echo Nowhere.; exit 75", titles=())
+        self.config.provider = "mine"
+        phone = {"id": "Phone", "name": "Phone"}
+        self.config.requests.add({"id": "tt1", "kind": "movie", "name": "Film"}, phone)
+        self.wait(lambda: self.config.requests.shown()[0].get("going") and self.config.requests.shown()[0].get("progress") == 42)
+        self.assertEqual(self.config.requests.shown()[0]["going"], {"percent": 42, "size": 5000, "speed": 300, "peers": 7, "using": "Transmission"})
+        self.assertEqual(self.config.requests.queue(phone), [{"id": "tt1", "state": "working", "progress": 42, "mine": True}])
+        go.touch()
+        self.assertNotIn("going", self.until("missing")[0])
 
     def test_one_waiting_to_be_tried_again_does_not_hold_up_the_rest(self):
         self.begin('[ "$DEN_ID" = tt1 ]', ["Bad", "Good"], pauses=(60,))

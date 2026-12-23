@@ -110,6 +110,7 @@ devices. Open the **Admin** address it shows, such as
 | **Overview** | See what is shared, the pairing code, and what needs you. |
 | **Library** | Add or stop sharing folders, choose a movie store and what it should download, and choose the title of a video that wasn't matched. **Play from** switches every device between your folder, TorBox, Real-Debrid and AllDebrid; with an account in use, the folder and store fold away under it. |
 | **Requests** | See the titles someone tried to play that aren't in your folder, and remove one, which also stops it when Den is getting it. See how [your script](#run-a-script-for-each-request) did, if you use one. |
+| **Downloads** | Watch what is on its way to your folder: how far it is and, when your movie store says so, its size, speed, peers, time left and the program that downloads it. Stop one, or try one again. |
 | **Logs** | Watch what the computer does for each request as it happens: where it looked, which store it asked, how far a download is and what went wrong. |
 | **API keys** | Add TMDB or OpenSubtitles, once. |
 | **Devices** | See what is paired, and remove a device. |

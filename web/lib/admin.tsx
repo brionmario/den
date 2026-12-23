@@ -22,6 +22,10 @@ export interface Request { id: string; kind: Kind; name: string; year: number | 
   note?: string
   /** The last percentage the script printed, while it runs. */
   progress?: number
+  /** What the movie store says of its download, while it runs: bytes, bytes a second, and the program that downloads it. */
+  going?: { percent?: number; size?: number; speed?: number; upload?: number; peers?: number; using?: string }
+  /** When a failed one is tried again. */
+  next?: number
   /** What the movie store has, when it can't decide. */
   choices?: Choice[]
 }

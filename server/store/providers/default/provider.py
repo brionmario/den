@@ -30,7 +30,7 @@ key can be in it.
 #      names it after the title and saves it in the shared folder, so don't write there.
 #   5. For a series, put every episode in one folder, named like S01E02, and return the folder.
 #   6. Keep the video's real extension, such as .mkv or .mp4. Subtitles go beside the video, with the same name.
-#   7. Print each step, and how far the download is. See LOGS below.
+#   7. Print each step, and call progress() with how far the download is. See LOGS and DOWNLOADS PAGE below.
 #   8. Give every request a timeout. Let errors raise: Den shows their type and line, and asks again later.
 #   9. Several of these can run at once, each for another title. Keep every temporary file in ask["work"], which is this
 #      run's own, and use no fixed port, session or settings file that two would share.
@@ -58,6 +58,11 @@ key can be in it.
 #     finds the file again.
 #   - Ask only when it matters: a clear best match shouldn't need an answer.
 #
+# SIGNING IN
+#
+# An email, password or key can be in server/store/.env, a NAME=value on each line. Den puts them in the environment for
+# each run, so read them with os.environ["MY_STORE_PASSWORD"]. Git ignores that file. Never print what is in it.
+#
 # LOGS
 #
 # What a provider prints is shown on the admin page under Logs, beside the title, as it happens. Use print(), not a file:
@@ -66,6 +71,12 @@ key can be in it.
 #   print("Page 2: 20 results, none match.")   what came back
 #   print("Downloading, 1.4 GB.")              what it chose
 #   print("42%")                               how far it is: moves the progress bar, and takes the last percentage's place
+#   progress(42, size=5e9, speed=3e6)          the same, and shows the size and speed on the admin page under Downloads
+#
+#   - Prefer progress() for a download, after `from den_provider import progress`. All of it is optional: the percentage, then
+#     size= in bytes, speed= and upload= in bytes a second, peers=, and using= for the program that downloads it: once is
+#     enough. Leave the percentage out until the download has begun. Call it as often as you like: Den lets one through each
+#     second, and prints the line for Logs itself.
 #
 #   - Say why before returning None. The last line printed is also shown beside the title under Requests.
 #   - Print a percentage only for how far the download is, and at most once a second. Any "%" in a line moves the bar.
@@ -75,6 +86,60 @@ key can be in it.
 #   - Never print the key, a header, a whole address or a whole response. Den takes out the keys and addresses it
 #     recognises, but not all of them, and the page is open to the home network.
 #   - Den adds when it starts, when it is done and what went wrong, so there is no need to print those.
+#
+# DOWNLOADS PAGE
+#
+# The admin page has a Downloads page, like that of a torrent client: a bar, the size, speed, upload, peers and time left for
+# each title. It shows only what the provider gives to progress(), and Den works out the time left. So:
+#
+#   - An ordinary download gives percent, size and speed. A torrent gives upload and peers too.
+#   - using= is the name of the program: 30 letters, numbers and spaces at most, and never an address. With "Transmission",
+#     the page links to its own page on the computer Den runs on.
+#   - Stop on that page ends the provider with SystemExit, and gives it 5 seconds. Clean up in a `finally`, as below, so
+#     nothing is left running.
+#   - When there can be one program or another, look for each in turn, and say in the error what to install or start.
+#
+# With Transmission: transmission-daemon has to run on this computer, and requirements.txt has transmission-rpc==7.0.13.
+# process() gives back "link", a magnet link or the address of a .torrent file. Get only what the owner may download.
+#
+#   --- example
+#   import os
+#   import time
+#
+#   from den_provider import progress
+#   from transmission_rpc import Client
+#
+#   QUIET = 30 * 60  # Seconds without anything new before it gives up.
+#
+#   def download(ask, found):
+#       client = Client(host="localhost", port=9091)
+#       before = {t.id for t in client.get_torrents(arguments=["id"])}
+#       torrent = client.add_torrent(found["link"], download_dir=ask["work"])
+#       if torrent.id in before:  # The owner's own: never touch it.
+#           print("Transmission has this one already. Remove it there first.")
+#           raise RuntimeError
+#       done, left, since = False, None, time.monotonic()
+#       try:
+#           while not done:
+#               t = client.get_torrent(torrent.id)
+#               if t.error == 3:  # 1 and 2 are only a tracker's, and it can go on without.
+#                   print("Transmission had a problem saving it.")
+#                   raise RuntimeError
+#               ready = t.metadata_percent_complete == 1  # Before that, a magnet link has no size yet.
+#               path = os.path.join(ask["work"], t.name)
+#               done = ready and t.left_until_done == 0 and os.path.exists(path)
+#               progress(t.progress if ready else None, size=t.size_when_done if ready else None, speed=t.rate_download,
+#                        upload=t.rate_upload, peers=t.peers_connected, using="Transmission")
+#               if (ready, t.left_until_done) != left:
+#                   left, since = (ready, t.left_until_done), time.monotonic()
+#               elif time.monotonic() - since > QUIET:
+#                   print("Nothing came for 30 minutes, so it was stopped.")
+#                   raise RuntimeError
+#               time.sleep(1)
+#           return path
+#       finally:  # Also when Stop is pressed in Den.
+#           client.remove_torrent(torrent.id, delete_data=not done)
+#   --- end
 #
 # If it needs packages, list them in the requirements.txt beside this file, one a line, with a version. Then install them:
 #

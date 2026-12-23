@@ -19,7 +19,7 @@ from pathlib import Path
 
 from den_admin import FIND, ServiceError
 from den_find import NOT_YET, UNFINISHED
-from den_provider import clear, in_env
+from den_provider import clear, figures, in_env
 from den_log import Output, hidden
 
 HERE = Path(__file__).resolve().parent
@@ -149,10 +149,15 @@ class Worker:
             return problem
         self._log(row, f"It isn't on this computer. Asking the movie store {self.config.provider}.")
         with tempfile.TemporaryDirectory() as folder:
-            choices, result = Path(folder, "choices.json"), Path(folder, "result.json")
+            choices, result, going = (Path(folder, f"{n}.json") for n in ("choices", "result", "going"))
+
+            def meanwhile():
+                self._announced(row, result)
+                self._going(row, going)
+
             said = self._run(row, [sys.executable, str(HERE / "den_provider.py"), self.config.provider],
                              {**in_env(self.config.want), "DEN_CHOICE": row.get("choice") or "", "DEN_CHOICES": str(choices),
-                              "DEN_OWN": json.dumps(row["own"]) if row.get("own") else "", "DEN_RESULT": str(result)}, lambda: self._announced(row, result))
+                              "DEN_OWN": json.dumps(row["own"]) if row.get("own") else "", "DEN_RESULT": str(result), "DEN_GOING": str(going)}, meanwhile)
             ended = json.loads(result.read_text("utf-8")) if result.is_file() else {}
             if isinstance(said, NotYet) and choices.is_file():
                 said = Choose(said)
@@ -179,6 +184,13 @@ class Worker:
             if it.get("became"):
                 self.config.accounts.passes(row["id"], it["top"], it["here"])
             seen.touch()
+
+    def _going(self, row, going):
+        """How the download is doing, when the provider says so with progress()."""
+        try:
+            self.config.requests.going(row, figures(json.loads(going.read_text("utf-8"))))
+        except (OSError, ValueError):
+            pass  # Nothing said yet.
 
     def _run(self, row, command, more={}, meanwhile=None):
         """None when the script ended well, or a line saying what went wrong."""

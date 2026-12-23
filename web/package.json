@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "test": "node --test lib/names.test.ts lib/tmdb.test.ts lib/kept.test.ts",
+    "test": "node --test lib/names.test.ts lib/tmdb.test.ts lib/kept.test.ts lib/downloads.test.ts",
     "check": "tsc --noEmit"
   },
   "browserslist": [

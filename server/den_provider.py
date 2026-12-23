@@ -9,8 +9,11 @@ page is open to the home network. Standard library only.
 
 A provider can use other packages: it lists them in a requirements.txt in its folder. `python3 den_provider.py --install
 my_store` puts them in a packages folder beside that, for this provider only. Den never installs anything by itself.
+
+What the owner's providers sign in with can be in store/.env, a NAME=value on each line. They find it in os.environ.
 """
 import json
+import math
 import os
 import re
 import shutil
@@ -25,6 +28,7 @@ from pathlib import Path
 from den_find import EXTRA, IMDB, NOT_YET, VIDEO, Problem, key, parse, place, target, titled
 
 FOLDER = Path(__file__).resolve().parent / "store" / "providers"
+SECRETS = FOLDER.parent / ".env"  # Out of git. Read for each run, so a change needs no restart.
 CODE = "provider.py"
 DEFAULT, CUSTOM = "default", "custom"
 NEEDS, PACKAGES = "requirements.txt", "packages"
@@ -35,6 +39,50 @@ KINDS = ("movie", "series")
 # What makes a choice's name that of a show: "S01", "S01E02", "1x02", "Season 1", "Complete series".
 OF_A_SHOW = re.compile(r"(?:^|[ ._\-\[(,])(?:S\d{1,2}(?:[ ._\-]?E\d{1,3})?|\d{1,2}x\d{2,3}|seasons?[ ._\-]*\d{1,2}|(?:the[ ._\-])?complete[ ._\-]series)(?![a-z0-9])", re.I)
 WORK = ".den-work-"  # Each run has its own, in the shared folder so saving is only a rename. The library leaves out names with a dot first.
+
+
+FIGURES = ("percent", "size", "speed", "upload", "peers")  # What a provider can say of a download, for the admin's Downloads page.
+
+
+USING = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._+-]{0,29}")  # A program's name, such as "Transmission". Never an address.
+
+
+def figures(given):
+    """Only the numbers that make sense, and the name of what downloads it, so nothing else a provider says gets to the page."""
+    given = given if isinstance(given, dict) else {}
+    good = {k: given[k] for k in FIGURES if type(given.get(k)) in (int, float) and math.isfinite(given[k]) and 0 <= given[k] < 1e15}
+    using = given.get("using")
+    return {**{k: min(int(v), 100) if k == "percent" else int(v) for k, v in good.items()},
+            **({"using": using} if isinstance(using, str) and USING.fullmatch(using) else {})}
+
+
+def reporter(path=None, clock=time.monotonic):
+    """Makes progress(): it prints how far a download is, for Logs and the apps, and leaves the numbers in `path` for den_worker.py.
+    A provider can call it as often as it likes: once a second gets through, and 100 always does."""
+    last, name = [None], [None]
+
+    def progress(percent=None, size=None, speed=None, upload=None, peers=None, using=None):
+        name[0] = using or name[0]  # Saying it once is enough.
+        now = figures({"percent": percent, "size": size, "speed": speed, "upload": upload, "peers": peers, "using": name[0]})
+        if last[0] is not None and clock() - last[0] < 1 and now.get("percent") != 100:
+            return
+        last[0] = clock()
+        if path:
+            part = Path(f"{path}.part")
+            part.write_text(json.dumps(now), "utf-8")
+            os.replace(part, path)
+        if "percent" in now:
+            words = [f"{now['percent']}%"]
+            if "speed" in now:
+                words.append(f"{now['speed'] / 1e6:.1f} MB/s")
+            if "peers" in now:
+                words.append(f"{now['peers']} peer{'' if now['peers'] == 1 else 's'}")
+            print(", ".join(words), flush=True)
+
+    return progress
+
+
+progress = reporter(os.environ.get("DEN_GOING"))  # For a provider: `from den_provider import progress`.
 
 
 def home(name, folder=None):
@@ -49,6 +97,26 @@ def names(folder=None):
     except OSError:
         own = []
     return [DEFAULT] * (home(DEFAULT, folder) / CODE).is_file() + own
+
+
+def sign_ins(path=SECRETS, env=os.environ):
+    """Puts the owner's NAME=value lines in the environment. What is already set there stays."""
+    try:
+        lines = Path(path).read_text("utf-8-sig").splitlines()
+    except FileNotFoundError:
+        return
+    except (OSError, UnicodeError):
+        raise Problem("server/store/.env can't be read.") from None
+    for line in lines:
+        name, given, value = line.strip().partition("=")
+        name, value = name.strip(), value.strip()
+        if not given or name.startswith("#"):
+            continue
+        if len(value) > 1 and value[0] == value[-1] and value[0] in "'\"":
+            value = value[1:-1]
+        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name) or "\0" in value:
+            raise Problem("server/store/.env has a line that isn't NAME=value.")  # Never the line itself.
+        env.setdefault(name, value)
 
 
 def image(name, folder=None):
@@ -290,6 +358,7 @@ if __name__ == "__main__":
     try:
         if len(sys.argv) == 3 and sys.argv[1] == "--install":
             sys.exit(install(sys.argv[2]))
+        sign_ins()
         sys.exit(main(sys.argv[1]))
     except Problem as e:
         sys.exit(str(e))

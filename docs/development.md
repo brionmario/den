@@ -114,9 +114,14 @@ has no focus handling to keep.
   settle whether it is a movie or a show (`really()`). The request then has `became`, the path of its first file, so the apps can say
   that one is ready. Its folder can have no IMDb ID, so `Accounts.passes` records who has it before anything is saved: otherwise a private account's would be on everyone's list. `atOnce` in
   the settings (1 to 10, 2 at first) is how many requests run at a time, each in its own thread, process and work folder.
+  A provider says how a download is doing with `progress()` from `den_provider.py`: a percentage, size, speed, peers and
+  `using`, the name of what downloads it. The page shows only what is given. It prints the
+  line for Logs and the apps, and leaves the numbers in the file in `DEN_GOING`, which `den_worker.py` reads into the request's `going`.
+  Only the admin's Downloads page shows those (`Downloads.tsx`, `lib/downloads.ts`), from `GET /admin/api/downloads` every 2 seconds; `GET /api/requests` never has them.
   What it prints goes to Logs through `den_log.Output`,
   and the comment in `default/provider.py` has the rules for that: change them together. The admin page picks one by name and can't add one,
-  for the same reason as the script. Git ignores all of them but `default`, since they can hold a key. `den_find.py` never goes online, and has
+  for the same reason as the script. Git ignores all of them but `default`, since they can hold a key. What they sign in with can be in
+  `server/store/.env` instead, a `NAME=value` on each line, also ignored: `den_provider.py` puts it in their environment for each run. `den_find.py` never goes online, and has
   the name rules of `names.js`; change them together.
   `/api/requests/ready` clears only the asker's own part. Every app polls while it is open. The bell (`web/components/Bell.tsx`, `RequestScreens.swift`, the phone's `ui/Requests.kt`) shows
   that queue for what this profile asked for, and what became ready, which is kept with the profile. `RequestList` in Swift and Kotlin has
