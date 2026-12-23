@@ -3,7 +3,7 @@ name: den
 description: Working on Den (this repository): the iPhone and iPad app (SwiftUI), the Android TV and phone apps (Kotlin, Compose, Media3) and the folder server (Python). Use before changing its UI, providers, player, site or docs, adding a feature, recording GIFs, or cutting a release.
 ---
 
-Read [docs/development.md](../../../docs/development.md) first. It is short and
+Read [the development notes](../../../docs/web/content/docs/development.mdx) first. It is short and
 holds the rules; this file only points at it.
 
 - Layout, build, install on a TV, tests: *Where things are* and *Build, run,
@@ -13,7 +13,7 @@ holds the rules; this file only points at it.
   build; ask before you do.
 - What may be sent where: *Privacy*. A new service needs a Settings line that
   says what it gets.
-- What a service accepts: [docs/provider-protocols.md](../../../docs/provider-protocols.md).
+- What a service accepts: [provider protocols](../../../docs/web/content/docs/provider-protocols.mdx).
 - PRs, GIFs and releases: *Pull requests and releases*.
-- Settings as viewers see them: the docs in `docs/content/docs/`. Change them
+- Settings as viewers see them: the docs in `docs/web/content/docs/`. Change them
   with the setting.

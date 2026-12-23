@@ -65,10 +65,13 @@ Everything lives at **[brionmario.github.io/den](https://brionmario.github.io/de
 
 ## Contributing
 
-Bug reports, code and documentation improvements are all welcome. [docs/development.md](docs/development.md) has the layout,
+Bug reports, code and documentation improvements are all welcome. The [development notes](https://brionmario.github.io/den/docs/development) have the layout,
 the commands and the conventions; `make help` lists the commands.
 
 ## Licence
+
+Den began as a fork of [Filora](https://github.com/PasinduYeshan/filora) by Pasindu Yeshan, and is now developed independently. It also includes work
+from Kinema by Thilina Lakshan.
 
 Apache License 2.0. See [LICENSE](LICENSE), [NOTICE](NOTICE) and the
 [credits](https://brionmario.github.io/den/docs/credits), also for the films pictured above.

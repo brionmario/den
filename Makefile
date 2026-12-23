@@ -37,11 +37,11 @@ web: web/node_modules ## Build Den in a browser, which the server then serves
 web-dev: web/node_modules ## Run Den in a browser with live changes, against the server on this computer
 	cd web && npm run dev
 
-docs: docs/node_modules ## Build the website and check its links
-	cd docs && npm run check && npm run build && npm run links
+docs: docs/web/node_modules ## Build the website and check its links
+	cd docs/web && npm run check && npm run build && npm run links
 
-docs-dev: docs/node_modules ## Run the website with live changes
-	cd docs && npm run dev
+docs-dev: docs/web/node_modules ## Run the website with live changes
+	cd docs/web && npm run dev
 
 xcode: ## Make the Xcode project and open it
 	cd ios && xcodegen generate && open Den.xcodeproj
@@ -50,8 +50,8 @@ web/node_modules: web/package-lock.json
 	cd web && npm ci --no-audit --no-fund
 	@touch $@
 
-docs/node_modules: docs/package-lock.json
-	cd docs && npm ci --no-audit --no-fund
+docs/web/node_modules: docs/web/package-lock.json
+	cd docs/web && npm ci --no-audit --no-fund
 	@touch $@
 
 ##@ Test
