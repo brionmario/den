@@ -1,10 +1,11 @@
 name: Website
 # Builds the landing page and the docs in docs/web/ and publishes them on GitHub Pages.
+# Runs on every push to main that changes anything in docs/.
 on:
   push:
     branches: [main]
     paths:
-      - "docs/web/**"
+      - "docs/**"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
 permissions: { contents: read, pages: write, id-token: write }

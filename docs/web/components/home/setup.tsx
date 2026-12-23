@@ -11,11 +11,11 @@ const CLONE = 'git clone https://github.com/brionmario/den.git';
 
 /** The commands of the docs' "Get started" page: change the two together. */
 const WAYS: { label: string; icon: LucideIcon; commands: string[]; hint: string }[] = [
-  { label: 'Computer', icon: Laptop, commands: [CLONE, 'cd den && make computer'], hint: 'Do this first, on the Mac or Linux computer that has your videos. Then watch in any browser at home.' },
+  { label: 'Everything', icon: House, commands: [CLONE, 'cd den && make'], hint: 'This computer first, then it asks about each phone, tablet and TV in turn.' },
+  { label: 'Computer', icon: Laptop, commands: [CLONE, 'cd den && make computer'], hint: 'On the Mac or Linux computer that has your videos, before any other device. Then watch in any browser at home.' },
   { label: 'iPhone or iPad', icon: Tablet, commands: ['make iphone'], hint: 'From a Mac with Xcode, with the device connected.' },
   { label: 'Android phone', icon: Smartphone, commands: ['make android'], hint: 'With the phone connected and USB debugging on.' },
   { label: 'Android TV', icon: Tv, commands: ['make tv'], hint: 'Over your home network.' },
-  { label: 'Everything', icon: House, commands: [CLONE, 'cd den && make'], hint: 'This computer first, then it asks about each phone, tablet and TV in turn.' },
 ];
 
 const WALL: TitleKey[][] = [
