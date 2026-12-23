@@ -1,0 +1,46 @@
+---
+title: Android phone and TV
+description: Two apps, one for touch and one for the remote.
+---
+
+Both need Android 7.0 or later. To build them you need Java 17 and the Android SDK, which `make` can install on a Mac.
+
+## Android phone
+
+1. Open **Settings › About phone** and tap **Build number** seven times.
+2. Turn on **USB debugging** in Developer options, connect the phone with a cable and tap **Allow**.
+3. Install it:
+
+```bash
+make android
+```
+
+It has the same profiles, My Den and accent colours as the iPhone app, shared through your computer.
+
+## Android TV
+
+1. Open **Settings › System › About** and press **Android TV OS build** seven times.
+2. Turn on USB or network debugging in Developer options. The TV's address is under **Settings › Network**.
+3. Install it over your network, and choose **Allow** if the TV asks:
+
+```bash
+make tv
+```
+
+The TV app has no profiles, and no bell for requests: an *Asked for* row is on Home instead.
+
+### With the remote
+
+| While | Key | Does |
+| --- | --- | --- |
+| Playing | OK | Pauses and shows the controls |
+| Playing | Left, Right | Goes back or forward 10 seconds |
+| Playing | Back | Pauses and opens the title panel |
+| Title panel | Back | Leaves for the title's page; your place is saved |
+| On an episode | Hold OK | Marks it watched, or not |
+
+Press Down from the seek bar for subtitles and audio, speed and sources.
+
+## Pair
+
+In either app, open **Settings › My folder**, choose your computer and type the code.

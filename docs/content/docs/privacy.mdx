@@ -1,0 +1,28 @@
+---
+title: Privacy
+description: What stays at home, and what doesn't.
+---
+
+- **No account, no ads, no tracking.** Den has no server of its own on the internet.
+- **Home network only.** The server answers devices on your home network that were paired with the code. Remove one under **Devices** on
+  the admin page.
+- **Your files aren't changed.** Den reads them. It adds a file to the folder only for a [request](/docs/requests).
+- **Keys stay on your computer**, in a settings file that only your user account can read. The apps never get one: they ask your
+  computer, and it asks the service. So TMDB, subtitle search and an online account work while the server runs. Keys saved in an older
+  version of Den are deleted from that device when it updates: add them on the admin page once.
+
+## What leaves your network
+
+| Goes to | What | Why |
+| --- | --- | --- |
+| Cinemeta or TMDB | A title and year | Posters and details |
+| OpenSubtitles | The title, and a fingerprint of the file | Only when you search for subtitles |
+| IntroDB | The IMDb ID, season and episode | Skipping intros; turn it off in Settings |
+
+A [movie store](/docs/movie-stores), a [script](/docs/scripts) or an [online account](/docs/online-sources) that you add gets what it
+needs too. None of them is on until you choose it.
+
+<Callout type="warn">
+The connection at home isn't encrypted, so your admin password, and a key while you add it, could be read by someone else on the
+network. Use Den on a network you trust.
+</Callout>

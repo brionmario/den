@@ -1,0 +1,84 @@
+---
+title: Get started
+description: Share your videos, then watch them on another device.
+---
+
+There is nothing to download yet: you build Den from its source, and one command does it.
+
+<Steps>
+<Step>
+
+### Share your videos
+
+Do this on the computer that has them.
+
+<Tabs items={['Mac or Linux', 'Windows']}>
+<Tab value="Mac or Linux">
+
+```bash
+git clone https://github.com/brionmario/den.git
+cd den
+make computer
+```
+
+It looks for what it needs, which is Python 3.9 or later, Node.js 20.9 or later and, on a Mac, Apple's command
+line tools. It asks before it installs anything. Without `make`, run `./setup.sh computer`: it does the same.
+
+On a Mac, [Den](/docs/den-for-mac) then opens in the menu bar. Choose your videos folder, and its menu shows a six-digit
+code. On Linux, or a Mac older than macOS 14, the server runs in the window: keep it open while you watch.
+
+</Tab>
+<Tab value="Windows">
+
+Install [Python](https://www.python.org/downloads/) and [Node.js](https://nodejs.org), get the
+[`den` folder](https://github.com/brionmario/den), and run these in it. The last one starts the server:
+
+```bat
+cd web
+npm ci
+npm run build
+cd ..
+python server\den_server.py
+```
+
+Keep the window open while you watch.
+
+</Tab>
+</Tabs>
+
+</Step>
+<Step>
+
+### Watch
+
+Open the address it shows in [a browser](/docs/browser) on any device at home, and type the code. That is all you need.
+
+</Step>
+<Step>
+
+### Add an app, if you want one
+
+| Command | Puts Den on | You need |
+| --- | --- | --- |
+| `make iphone` | [The iPhone or iPad](/docs/iphone-ipad) connected to your Mac | Xcode, and your Apple ID added in it |
+| `make android` | [The Android phone](/docs/android) connected to your computer | Java 17 and the Android SDK, which it can install on a Mac |
+| `make tv` | [An Android TV](/docs/android#android-tv) on your network | The same |
+
+Then open **Settings › My folder** in the app, choose your computer and type the code.
+
+</Step>
+</Steps>
+
+<Callout>
+If your computer isn't listed, check that both are on the same network, or type the address shown beside the code. On an
+iPhone or iPad, also check that **Local Network** is on for Den in the Settings app.
+</Callout>
+
+## All at once
+
+`make` sets up this computer, then asks about an iPhone or iPad, an Android phone and an Android TV in turn. `make help`
+lists what else it can do.
+
+## Update
+
+Run `git pull`, then the same commands again. Your settings and library are kept.

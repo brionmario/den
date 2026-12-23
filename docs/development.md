@@ -1,7 +1,7 @@
 # Development notes
 
-Short rules for working on this app, for people and coding agents. The
-README's [Set it up](../README.md#set-it-up) has the setup;
+Short rules for working on this app, for people and coding agents. [Get
+started](content/docs/getting-started.mdx) has the setup;
 [provider-protocols.md](provider-protocols.md) has what each service sends and
 accepts.
 
@@ -21,12 +21,13 @@ accepts.
 | `ios/DenKit/.../Profiles.swift`, `Kept.swift` | Who is watching, and what each keeps on every device. Each profile has its own `KeptStore` (`Library`, `RecentSearches`, `RequestList`, `Account`) and accent; `AppModel.use` swaps them. The folder and the other settings are shared by all. `ios/Den/UI/Animals.swift` draws the animals. |
 | `ios/Den/UI/Glass.swift` | `glass(_:)`: Liquid Glass on iOS 26, material before it. Use it for controls that float over pictures, not for rows of content. |
 | `server/` | The folder server: shares folders of videos with the apps. Standard library only. `den_server.py` has the library, pairing and files; `den_admin.py` the admin account, devices, profiles, service keys and `/admin/api`; `den_kept.py` what each profile keeps, a file each in `profiles/` beside the settings; `den_provider.py` runs a provider from `store/providers/`, which gets titles from elsewhere; `den_log.py` keeps the last 500 things that happened, in memory, for the Logs page, and takes keys and web addresses out of what scripts print; `den_worker.py` runs a script for each request: `den_find.py`, which looks for the title on this computer, or the owner's own. |
-| `web/` | Den in a browser, and its admin pages under `app/admin/`: Next.js, exported as plain files to `web/out/`, which the folder server serves at `/`. It has to run on iPadOS 15's Safari. `npm run dev` there sends its calls to a folder server on this computer (`DEN_SERVER` for another). |
-| `web/lib/profiles.tsx`, `kept.ts`, `themes.ts` | Who is watching in a browser, and what each keeps on every device. `Shell.tsx` shows `Who` until someone is chosen, for as long as the tab is open, and `DenProvider` starts afresh for each profile. The Guest's `localStorage` keys are the plain names; each other one's start with `profile:<id>:` (`keyFor`). The animals, their colours, the theme (`THEMES`) and its five accents (`ACCENTS`) are those of the apps: change them together. An avatar never takes the accent's colours. `server/web/` has no profiles. |
-| `server/web/` | The earlier browser and admin pages, served until `web/` is built. Plain files, no newer syntax. `names.js` and `web/lib/names.ts` have the rules of `FolderName.swift` and `FolderName.kt`; change the four together. |
+| `web/` | Den in a browser, and its admin pages under `app/admin/`: Next.js, exported as plain files to `web/out/`, which the folder server serves at `/`. The server has no other pages, so setting up the computer needs Node.js. The web version has to run on iPadOS 15's Safari. `npm run dev` there sends its calls to a folder server on this computer (`DEN_SERVER` for another). |
+| `server/den_convert.py`, `web/lib/plays.ts` | Video for a browser that can't play the file: ffmpeg makes 6-second pieces of H.264 as they are asked for (`/file/<id>/play/`: `about`, `index.m3u8` and the pieces), and `Player.tsx` plays them with hls.js. `converts()` decides which files need it. The apps play the file itself and never use this. |
+| `web/lib/profiles.tsx`, `kept.ts`, `themes.ts` | Who is watching in a browser, and what each keeps on every device. `Shell.tsx` shows `Who` until someone is chosen, for as long as the tab is open, and `DenProvider` starts afresh for each profile. The Guest's `localStorage` keys are the plain names; each other one's start with `profile:<id>:` (`keyFor`). The animals, their colours, the theme (`THEMES`) and its five accents (`ACCENTS`) are those of the apps: change them together. An avatar never takes the accent's colours. |
+| `web/lib/names.ts` | The movie or episode a file's name means, by the rules of `FolderName.swift`, `FolderName.kt` and `den_find.py`; change the four together. |
 | `android/shared/.../data/Folder*.kt` | The folder on Android: finding the server, pairing, the library and what plays. Both apps use it. |
 | `mac/` | Den for the Mac, the menu bar app: a Swift package. `ServerKit` runs `server/den_server.py --report` and reads what it says, and is tested; `DenServer` is the menu. |
-| `site/` | The website (GitHub Pages): home, features, guide, roadmap. |
+| `docs/` | The website: a landing page (`app/(home)/page.tsx`) and the docs at `/docs`, one `.mdx` file each in `content/docs/`, listed in its `meta.json`. Next.js and Fumadocs, exported as plain files; `pages.yml` puts them on GitHub Pages, under `/den`. The commands in `components/install-tabs.tsx` are those of `getting-started.mdx`: change them together. This file, `brand/`, `design/`, `media/` and `screenshots/` are in the folder too, but not on the site. |
 | `setup.sh` | What newcomers run. It checks for the tools each part needs, offers to install them, builds `web/out/` when it is missing or old, and calls the scripts below. |
 | `Makefile` | Short names for `setup.sh` and the build and test commands. Plain `make` runs `./setup.sh everything`; what setting up needs goes in `setup.sh`, not here. |
 | `scripts/` | `tv-install.sh`, `ipad-install.sh`, `mac-install.sh`, `mac-icon.swift`, `release.sh`, `make-gif.swift`. |
@@ -47,6 +48,10 @@ scripts/ipad-install.sh --classic                 # an .ipa for iPadOS 15 and 16
 scripts/mac-install.sh                            # Den for the Mac, in this Mac's menu bar
 (cd mac && swift test)                            # what runs the server and reads its reports
 (cd android && ./gradlew testDebugUnitTest lintDebug)  # all three modules
+make xcode                                        # the iPhone and iPad app, in Xcode (needs: brew install xcodegen)
+make server                                       # the folder server, in this window
+make web                                          # build Den in a browser, which the server then serves; "make web-dev" for live changes
+make docs-dev                                     # the website with live changes; "make docs" builds it and checks its links
 ```
 
 The iPad app has two targets. `Den` needs iPadOS 18 and plays through
@@ -58,7 +63,7 @@ State uses swift-perception (`@Perceptible`, and each view body in
 longer install on iPadOS 15, so the classic `.ipa` goes on with Sideloadly or
 AltStore.
 
-Den for the Mac takes the place of the Terminal window, so like that window it shows the
+The Mac app is called Den; only its menu says "Den Server", for what it controls. It takes the place of the Terminal window, so like that window it shows the
 pairing code and the way to the admin page. It isn't one of the apps for watching, which never do. It
 manages nothing itself beyond the first folder and a port that is taken: the rest is on the admin
 page. It runs the server in the folder it was built from (`DenFolder` in its Info.plist), so the owner's
@@ -139,7 +144,7 @@ has no focus handling to keep.
   and the comment in `default/provider.py` has the rules for that: change them together. The admin page picks one by name and can't add one,
   for the same reason as the script. Git ignores all of them but `default`, since they can hold a key. What they sign in with can be in
   `server/store/.env` instead, a `NAME=value` on each line, also ignored: `den_provider.py` puts it in their environment for each run. `den_find.py` never goes online, and has
-  the name rules of `names.js`; change them together.
+  the name rules of `web/lib/names.ts`; change them together.
   `/api/requests/ready` clears only the asker's own part. Every app polls while it is open. The bell (`web/components/Bell.tsx`, `RequestScreens.swift`, the phone's `ui/Requests.kt`) shows
   that queue for what this profile asked for, and what became ready, which is kept with the profile. `RequestList` in Swift and Kotlin has
   the rules and words of the web version: change the three together. The TV has the popup and an *Asked for* row, but no bell. Search asks the

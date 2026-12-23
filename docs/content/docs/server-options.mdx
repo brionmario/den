@@ -1,0 +1,22 @@
+---
+title: Server options
+description: For a server you start in a Terminal window.
+---
+
+```bash
+python3 server/den_server.py --folder ~/Movies --name "Living room"
+```
+
+| Option | Or set | What |
+| --- | --- | --- |
+| `--folder PATH` | `DEN_MEDIA_DIR` | The folder to share. Repeat the option for several |
+| `--choose` | | Choose the folder again. Also on the admin page |
+| `--name NAME` | `DEN_NAME` | The name shown in Den |
+| `--port PORT` | `DEN_PORT` | The port; 8642 by default |
+| `--on-request SCRIPT` | `DEN_ON_REQUEST` | [Run this for each request](/docs/scripts). `off` for nothing, `find` to look on this computer again |
+| | `DEN_LOOK_IN` | [Where to look](/docs/requests) for a title that is asked for. Set it each time |
+| `--reset` | | Forget every paired device |
+| `--reset-password` | | Set the admin password back to `admin` |
+| `--allow-sleep` | | Let a Mac sleep while sharing |
+
+All but `DEN_LOOK_IN`, `--reset` and `--reset-password` are remembered, also by [Den for the Mac](/docs/den-for-mac).

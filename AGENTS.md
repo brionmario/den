@@ -16,7 +16,7 @@ finished until these match it:
    screen that changed, adding or removing boards as screens come and go. Draw
    them from the code, or from the running app if the owner agreed to
    screenshots. The owner has the link to the canvas.
-2. **The words.** `README.md`, `docs/development.md` and `site/guide/index.html`,
+2. **The words.** `README.md`, `docs/development.md` and the docs in `docs/content/docs/`,
    where they describe it.
 
 Ask the owner first, each time, before you:
@@ -39,7 +39,7 @@ you report the change.
   isn't set up, say only what isn't available. The one exception is
   *More options* in a private account's **Edit profile**, which shows what it keeps
   after a password. Keep it subtle: it never says what it is for.
-- Never commit a key, token or password. `ios/Local.xcconfig`, `web/out/` and
-  `web/node_modules/` stay out of git.
+- Never commit a key, token or password. `ios/Local.xcconfig`, `out/`, `.next/` and
+  `node_modules/` in `web/` and `docs/` stay out of git.
 - Run the tests of every part you changed. For a UI change, offer to look at it
   running.

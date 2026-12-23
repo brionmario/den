@@ -15,5 +15,5 @@ holds the rules; this file only points at it.
   says what it gets.
 - What a service accepts: [docs/provider-protocols.md](../../../docs/provider-protocols.md).
 - PRs, GIFs and releases: *Pull requests and releases*.
-- Settings as viewers see them: `site/guide/index.html`. Change it with the
-  setting.
+- Settings as viewers see them: the docs in `docs/content/docs/`. Change them
+  with the setting.

@@ -1,0 +1,10 @@
+{
+  "title": "Den",
+  "pages": [
+    "index", "getting-started",
+    "---Watch---", "iphone-ipad", "android", "browser", "watching", "profiles",
+    "---Your videos---", "name-your-files", "requests", "movie-stores", "scripts",
+    "---Your computer---", "den-for-mac", "admin", "private-accounts", "online-sources", "server-options",
+    "---Help---", "troubleshooting", "privacy", "roadmap", "credits"
+  ]
+}

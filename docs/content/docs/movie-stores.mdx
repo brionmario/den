@@ -1,0 +1,92 @@
+---
+title: Movie stores
+description: Write a provider that gets a title from a place of your own.
+---
+
+A movie store is a small Python program, called a provider, that Den runs when a requested title isn't on your computer. Den comes
+with a `default` one that finds nothing: it is a start for your own.
+
+```
+server/store/providers/
+  default/                 comes with Den
+  custom/                  yours, one folder each
+    my_store/
+      provider.py
+      requirements.txt     the packages it needs, if any
+      image.png            its picture, if you want one
+```
+
+## Make one
+
+1. Copy the `default` folder into `custom` under a new name, such as `my_store`. Git ignores everything in there, so your address
+   and key can be in it.
+2. Fill in `process(ask)` and `download(ask, found)` in its `provider.py`. The comment at the top has the steps, and how to try it.
+   You can point a coding agent at it.
+3. If it needs Python packages, list them in `requirements.txt` and install them. Den never installs any by itself:
+
+   ```bash
+   python3 server/den_provider.py --install my_store
+   ```
+
+4. To give it a picture, add an `image.png` (or `.jpg`, `.webp`). Wide ones fit best.
+5. Choose it on the admin page, under **Library › Movie store**. It is asked at once for what is missing.
+
+```python title="provider.py"
+def process(ask):
+    # ask: query, category ("movie" or "series"), page (1), year, id, work,
+    # format, size_from, size_to, size_max (in bytes), choice
+    print("Asking the store.")  # Shown under Logs.
+    with urllib.request.urlopen("https://store.example/search?" + urllib.parse.urlencode({"q": ask["query"]}), timeout=30) as answer:
+        films = json.load(answer)  # [{"id": "8841", "name": "Metropolis, 1080p, MKV", "size": 4200000000}, ...]
+    if ask["choice"]:  # Someone picked this one from the list.
+        films = [f for f in films if f["id"] == ask["choice"]] or films
+    return films[0] if len(films) == 1 else films or None
+
+def download(ask, found):
+    film = pathlib.Path(ask["work"], "film.mkv")
+    with urllib.request.urlopen("https://store.example/film/" + found["id"], timeout=30) as answer, open(film, "wb") as f:
+        shutil.copyfileobj(answer, f)
+    return film
+```
+
+## What each part gives back
+
+- `process` finds the title. It returns a dict for the one that matches, a list when it can't decide, or `None`.
+- `download` gets it, and returns the path of the file or folder. `ask["work"]` is an empty folder on the same disk, deleted
+  afterwards. A file from anywhere else is copied and left where it is.
+
+Den names the result after the title and saves it in your folder, with its subtitles. From a folder it takes the film, or every
+episode named like `S01E02`.
+
+A provider is never told who asked. If it fails, **Requests** says on which line, and Den asks it again the next time it looks.
+
+## Let someone choose
+
+When a provider returns a list, Den leaves out those over the maximum size and asks whoever wanted the title. Under each name is
+what helps to pick: quality, source and format from the name, and `seeders`, `leechers`, `episodes` and `added` (a date) when the
+dict has them. **Requests** on the admin page says *Waiting for a choice* and has **Choose** too. The provider then runs again with the
+answer in `ask["choice"]`, which is kept if the download fails.
+
+The list can also have what comes closest. What is picked is then saved under its own name, not that of the title asked for; a
+show keeps every numbered episode. Whoever asked is told that one is ready, and the request clears. If what was picked can't be
+used, such as a show without episode numbers, Den asks the store again instead of downloading it twice.
+
+A choice can say what it is with `title`, `year`, `category`, `exact` and `episodes`; otherwise Den goes by its name, so start that
+with the title and year.
+
+## Sizes and formats
+
+**Downloads**, below the stores in Library, sets how many requests run at once, and the format and size to prefer. The provider gets
+these in `ask` and has to follow them itself. Den enforces only the maximum size, for each film or episode, and
+never saves a file over it.
+
+## Logs
+
+What a provider prints is shown under **Logs** as it happens. Print each step, and why when nothing is found. A percentage, such as
+`42%`, moves the progress bar. Logs keeps the newest 300 lines of each run and clears older ones.
+
+<Callout type="warn">
+A provider runs as you, and any paired device can set it off, so use only ones you trust. They can be added only on the
+computer: the admin page just chooses one. Never print a key: Den takes out the ones
+it recognises, but not all.
+</Callout>

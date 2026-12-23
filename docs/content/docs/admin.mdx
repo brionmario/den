@@ -1,0 +1,36 @@
+---
+title: The admin page
+description: Everything that is set once for all your devices.
+---
+
+Choose **Open Admin Page** in Den's menu on the Mac, or open the **Admin** address the Terminal window shows, such as
+`http://192.168.1.20:8642/admin`, on any device at home.
+
+1. Sign in with user name `admin` and password `admin`.
+2. Choose a new password. The page does nothing else until you have: anyone on your network can open it, and everyone knows `admin`.
+
+| Page | What you do there |
+| --- | --- |
+| **Overview** | See what is shared, the pairing code, and what needs you |
+| **Library** | Share folders, choose a [movie store](/docs/movie-stores), match a video by hand, and choose where every device [plays from](/docs/online-sources) |
+| **Requests** | See the [titles people asked for](/docs/requests), and remove one, which also stops it. See how [your script](/docs/scripts) did, if you use one |
+| **Downloads** | Watch what is on its way: how far it is and, when the store says so, its size, speed, peers, time left and the program that downloads it. Stop one, or try one again |
+| **Logs** | Watch what the computer does for each request as it happens: where it looked, which store it asked and what went wrong |
+| **API keys** | Add TMDB or OpenSubtitles, once |
+| **Devices** | See what is paired, and remove a device |
+| **Accounts** | Set what each profile saves and shares, make one [private](/docs/private-accounts), or remove it |
+| **Server** | The name, port and password |
+
+Forgot the password? Stop the server and start it with `--reset-password`.
+
+## Add TMDB
+
+Den works without any key, using Cinemeta. With your own free [TMDB](https://www.themoviedb.org) key it knows more titles, and adds
+Trending, Top rated, cast, *More like this* and more filters.
+
+1. Copy the **API Key** or the **API Read Access Token** from
+   [themoviedb.org/settings/api](https://www.themoviedb.org/settings/api). Either works.
+2. Open **API keys**, paste it and press **Check and save**.
+
+The apps pick it up by themselves. TMDB then runs Home, Movies, Shows and Search, and matches the videos in your folder; Cinemeta
+fills in what it lacks. The key stays [on your computer](/docs/privacy).

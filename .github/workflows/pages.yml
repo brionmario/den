@@ -1,8 +1,16 @@
 name: Website
+# Builds the landing page and the docs in docs/ and publishes them on GitHub Pages.
 on:
   push:
     branches: [main]
-    paths: ["site/**", ".github/workflows/pages.yml"]
+    paths:
+      - "docs/**"
+      - "!docs/*.md"
+      - "!docs/brand/**"
+      - "!docs/design/**"
+      - "!docs/media/**"
+      - "!docs/screenshots/**"
+      - ".github/workflows/pages.yml"
   workflow_dispatch:
 permissions: { contents: read, pages: write, id-token: write }
 concurrency: { group: pages, cancel-in-progress: true }
@@ -10,10 +18,20 @@ jobs:
   deploy:
     runs-on: ubuntu-latest
     environment: { name: github-pages, url: "${{ steps.deploy.outputs.page_url }}" }
+    defaults: { run: { working-directory: docs } }
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/configure-pages@v5
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm, cache-dependency-path: docs/package-lock.json }
+      - id: pages
+        uses: actions/configure-pages@v5
+      - run: npm ci
+      - name: Build, and check every link
+        run: npm run build && npm run links
+        env:
+          NEXT_PUBLIC_BASE_PATH: ${{ steps.pages.outputs.base_path }}
+          NEXT_PUBLIC_SITE_URL: ${{ steps.pages.outputs.base_url }}
       - uses: actions/upload-pages-artifact@v3
-        with: { path: site }
+        with: { path: docs/out }
       - id: deploy
         uses: actions/deploy-pages@v4

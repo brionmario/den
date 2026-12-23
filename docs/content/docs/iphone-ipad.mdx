@@ -1,0 +1,54 @@
+---
+title: iPhone and iPad
+description: Build Den, put it on your device and keep it there.
+---
+
+The app needs iOS or iPadOS 18 or later, and a Mac with [Xcode](https://developer.apple.com/xcode/) to build it. It has Liquid
+Glass on iOS and iPadOS 26, and the system's blur before that.
+
+<Steps>
+<Step>
+
+### Prepare
+
+1. Connect the iPhone or iPad with a cable, unlock it and tap **Trust**.
+2. On it, turn on **Settings › Privacy & Security › Developer Mode**.
+3. On the Mac, add your Apple ID in **Xcode › Settings › Accounts**. A free one works.
+
+</Step>
+<Step>
+
+### Install
+
+```bash
+make iphone
+```
+
+With more than one device connected, use `scripts/ipad-install.sh --device` and its name.
+
+</Step>
+<Step>
+
+### Pair
+
+Tap your picture at the top right, open **Settings › My folder**, tap your computer and type the code.
+
+</Step>
+</Steps>
+
+<Callout type="warn" title="It stops opening after a while">
+The app is signed with your Apple ID. It works for 7 days with a free one, or a year with a paid one. Run the command again
+before then: your library and pairing are kept.
+</Callout>
+
+## iPadOS 15 and 16
+
+An older iPad, such as an iPad Air 2, can have the classic build:
+
+```bash
+scripts/ipad-install.sh --classic
+```
+
+It makes `ios/build/Den-iPadOS15.ipa`, which you install with [Sideloadly](https://sideloadly.io) or
+[AltStore](https://altstore.io) and your Apple ID. It plays MP4 and MOV, not MKV. With a free Apple ID it has to be
+installed again every 7 days.

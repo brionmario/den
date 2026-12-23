@@ -1,0 +1,47 @@
+---
+title: Run a script for each request
+description: Replace Den's own search with a script of yours.
+---
+
+What the script does is up to you: send yourself a message, or fetch the film from another computer.
+
+1. Write it. This one keeps a list:
+
+   ```sh title="on-request.sh"
+   #!/bin/sh
+   echo "$DEN_TITLE ($DEN_YEAR)" >> "$HOME/den-requests.txt"
+   ```
+
+2. Let it run: `chmod +x ~/on-request.sh`.
+3. Start the server with it once. It is remembered after that:
+
+   ```sh
+   python3 server/den_server.py --on-request ~/on-request.sh
+   ```
+
+| Variable | What |
+| --- | --- |
+| `DEN_TITLE` | The title, such as `Night Train` |
+| `DEN_YEAR` | The year, or empty |
+| `DEN_KIND` | `movie` or `series` |
+| `DEN_ID` | The catalog's ID, such as `tt0111161` |
+| `DEN_FOLDER` | The first folder you share |
+
+## How it runs
+
+- Two at a time, oldest first, starting with any already on the list. Change that under **Library › Downloads**, from 1 to 10. Choose 1 if your script can't run twice at once.
+- One that ends with an error is tried again after 1 minute, then after 10. After that **Requests** shows *Failed* with the last line
+  it printed, and **Try again**.
+- A run is stopped after 6 hours. If you stop the server during a run, that request runs again next time.
+- Removing a request doesn't stop a run that has started.
+- **Show progress** by printing a percentage now and then, such as `42%`. The popup goes from *Find it* to *Get it* at the first one,
+  even 0%, and to *Ready* at 100%. Tools like `rsync --progress` print one already.
+- **Not there yet?** End with exit code 75. Den asks your movie store if you chose one, and runs the script again later.
+
+*Script finished* means only that the script ended well. The request clears when the video is in your folder. Copy a large file under a name that isn't a video's, such as
+`Film (2019).part`, and rename it at the end, so nobody plays half of it.
+
+<Callout type="warn">
+The script runs as you, and any paired device can set it off. Keep the quotes around `"$DEN_TITLE"`: the text comes from the device.
+The script can be chosen only on the computer, never on the admin page.
+</Callout>

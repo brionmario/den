@@ -1,0 +1,24 @@
+---
+title: Den for the Mac
+description: The server in your menu bar, with no window to keep open.
+---
+
+`make computer` builds it on macOS 14 or later. Click **den** at the top of the screen:
+
+- See whether it is running, the pairing code, the address, and how many videos are shared. The icon beside the code
+  copies it.
+- Open the admin page, or Den in a browser.
+- **Stop Server**, **Start Server** or **Restart Server**.
+- **Open at Login** starts it with your Mac.
+
+The address is your Mac's name on the network, such as `my-mac.local:8642`, which stays the same when its IP address changes. The IP
+address is under it, for a device that can't open names ending in `.local`.
+
+Quitting it stops the server. When something is in the way, such as a drive that isn't connected, the menu says what, and what to do.
+
+## Good to know
+
+- Building it needs Python 3.9 or later, and Xcode or its command line tools.
+- It runs the server in the folder you built it from. Keep that folder, and run `make computer` again if you move it.
+- Stop a server you started in a Terminal window first: only one can use the port.
+- A Mac may ask whether Den can read a folder or a drive the first time.

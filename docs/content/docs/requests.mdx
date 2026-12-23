@@ -1,0 +1,44 @@
+---
+title: Requests
+description: What happens when someone plays a title that isn't in your folder.
+---
+
+While Den plays from **My folder**, Home, Movies and Shows still list titles to browse. Pressing Play on one you don't have
+adds it to **Requests** on [the admin page](/docs/admin).
+
+1. **Den looks on your computer**: in Downloads, Movies (or Videos) and connected drives. A match is copied into your folder,
+   with the subtitles beside it. The original stays where it is.
+2. **If it isn't there, Den asks your [movie store](/docs/movie-stores)**, when you have chosen one. Without one, the request
+   waits.
+3. **Den looks again** after 10 minutes, then less and less often, up to every 6 hours. **Look again** does it at once.
+
+You can also add the file yourself. Either way the request clears, and the device that asked says *Ready to watch*. When several
+devices ask for the same title it is on the list once, and each is told.
+
+Removing a request on the admin page stops it, also halfway through a download.
+
+## Follow one
+
+In a browser and in the phone and tablet apps, the bell at the top right lists what your profile asked for: how far each title
+is, any that need a choice, and those that are ready. The number on it counts what is new. *Asked for* in **My Den** has the same titles. On a TV they are in a row on
+Home.
+
+The popup goes through three steps: *Find it*, *Get it* and *Ready*. The apps show it while they are open, and never over a video. A
+browser can also [notify you](/docs/browser#notifications).
+
+## What Den can find
+
+A film's name needs its year, such as `Dune (2021).mkv` or `Dune.2021.1080p.mkv`, or its IMDb ID. Without either, Den says it
+found the file but doesn't guess. For a show it copies [every episode it can name](/docs/name-your-files). After you rename a file,
+press **Look again**.
+
+## Look somewhere else, or not at all
+
+Set `DEN_LOOK_IN` to the folders when you start the server, with `:` between them (`;` on Windows). A Mac
+may ask whether Terminal can read Downloads or a drive. To turn the search off, start
+the server once with `--on-request off`; `--on-request find` turns it on again.
+
+<Callout type="warn">
+Any paired device can ask for a title, and so have a matching video copied into the folder you share. Turn this off if those places
+hold videos you wouldn't share.
+</Callout>

@@ -1,0 +1,38 @@
+---
+title: When something's wrong
+description: The usual fixes.
+---
+
+### My computer isn't listed in My folder
+
+Check that the server is running and that both devices are on the same network. On an iPhone or iPad, allow **Local Network** for Den
+in the Settings app. Or type the address shown beside the code.
+
+### The browser says Den isn't available on this computer
+
+The browser version hasn't been built. Run `make computer` again, or on Windows the `npm` commands in
+[Get started](/docs/getting-started).
+
+### The server says it couldn't use the port
+
+Another Den is probably running, in the menu bar or in a window. Stop it first, or choose another port with `--port`.
+
+### A video has no poster
+
+Its name couldn't be matched for certain. [Add the year or its IMDb ID](/docs/name-your-files), or choose its title on the admin page.
+
+### A video plays in the app but not in a browser
+
+Install [ffmpeg](https://ffmpeg.org) on the computer that has your videos. See [In a browser](/docs/browser#videos-a-browser-cant-play).
+
+### The iPhone or iPad app no longer opens
+
+Its signature has run out. Run `make iphone` again; your library is kept.
+
+### There is no cast, Trending or More like this
+
+These need a [TMDB key](/docs/admin#add-tmdb).
+
+### Something else
+
+[Open an issue](https://github.com/brionmario/den/issues) with your device, and Den's version from **Settings**.
