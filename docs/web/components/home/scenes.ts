@@ -50,25 +50,19 @@ export function transformAt(device: Device, progress: number, wide: boolean) {
   };
 }
 
-/** Where each app stops while its device is up, in hundredths of its screen's width. */
-const STOPS: Record<Device, [number, number, number]> = {
-  tv: [0, 36.4, 66], browser: [0, 20, 35], ipad: [0, 30, 63], iphone: [0, 72, 129], android: [0, 62, 121],
-};
+/** How far each app scrolls while its device is up, in hundredths of its screen's width. */
+const LENGTH: Record<Device, number> = { tv: 66, browser: 35, ipad: 63, iphone: 129, android: 121 };
 
 /** How far through its own scene a device is, from 0 to 1. */
 export const within = (device: Device, progress: number) => clamp((progress - DEVICES.indexOf(device) - 1 + HOLD) / (2 * HOLD));
 
-/** How far the app on a device has scrolled, and which of its three notes show. */
+/** How far the app on a device has scrolled, and which of its three points that is about. */
 export function appAt(device: Device, progress: number) {
-  const own = DEVICES.indexOf(device) + 1;
   const q = within(device, progress);
-  const [a, b, c] = STOPS[device];
-  const back = clamp((progress - own - HOLD) / (1 - 2 * HOLD));
-  const note = (from: number, to: number) => Math.abs(progress - own) < HOLD && q > from && q < to;
-  return {
-    y: (a + (b - a) * smooth((q - 0.24) / 0.16) + (c - b) * smooth((q - 0.62) / 0.16)) * (1 - back),
-    notes: [note(0.03, 0.27), note(0.37, 0.65), note(0.75, 0.98)],
-  };
+  // One slow glide. It goes back to the top once the device is out of sight; the last one never is, so it goes back on its way.
+  const next = DEVICES.indexOf(device) + 2;
+  const back = next < LAST ? Number(progress >= next) : smooth((progress - next + 1 - HOLD) / (1 - 2 * HOLD));
+  return { y: LENGTH[device] * smooth((q - 0.14) / 0.74) * (1 - back), point: q < 0.36 ? 0 : q < 0.68 ? 1 : 2 };
 }
 
 /** How clearly the words of a scene show. */

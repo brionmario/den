@@ -9,47 +9,37 @@ import { appAt, DEVICES, LAST, transformAt, within, wordsAt, type Device } from 
 import { SCREENS } from './screens';
 import css from './stage.module.css';
 
-/** A place on the screen in percent, the side its words are on, and the words. */
-type Note = [x: number, y: number, side: 'left' | 'right', words: string];
-
-const ABOUT: Record<Device, { name: string; icon: LucideIcon | typeof AndroidIcon; title: string; body: string; href: string; more: string; notes: Note[] }> = {
+const ABOUT: Record<Device, { name: string; icon: LucideIcon | typeof AndroidIcon; title: string; body: string; href: string; more: string; points: [string, string, string] }> = {
   tv: {
     name: 'TV', icon: Tv, title: 'The big screen first', href: '/docs/android#android-tv', more: 'Put Den on a TV',
     body: 'Films from your own computer, on the wall. Made for the remote: OK to play, Back when you’re done.',
-    notes: [[9, 70.5, 'right', 'OK on the remote plays it'], [18, 86, 'right', 'Starts where you stopped'], [36, 62, 'right', 'Shows, with their seasons']],
+    points: ['Your newest film, up front', 'Starts where you stopped', 'Shows, with their seasons'],
   },
   browser: {
     name: 'Browser', icon: AppWindow, title: 'Any browser will do', href: '/docs/browser', more: 'Watch in a browser',
     body: 'Nothing to install. Open the address, type the code and watch. What a browser can’t play is converted on the way.',
-    notes: [[53, 42, 'right', 'Artwork is added for you'], [15, 54, 'right', 'Added while you were asleep'], [66, 68, 'left', 'New films and old favourites']],
+    points: ['Artwork is added for you', 'Added while you were asleep', 'New films and old favourites'],
   },
   ipad: {
     name: 'iPad', icon: Tablet, title: 'Curl up with it', href: '/docs/iphone-ipad', more: 'Put Den on an iPad',
-    body: 'A native app with Picture in Picture and AirPlay. Continue watching starts where you stopped.',
-    notes: [[17, 60.5, 'right', 'Save it for later'], [17, 52.5, 'right', 'Starts where you stopped'], [42, 68, 'right', 'Shows, with their seasons']],
+    body: 'A native app with Picture in Picture and AirPlay, for the big screen on your lap.',
+    points: ['Save it for later', 'Starts where you stopped', 'Shows, with their seasons'],
   },
   iphone: {
     name: 'iPhone', icon: Smartphone, title: 'Finish it in bed', href: '/docs/iphone-ipad', more: 'Put Den on an iPhone',
     body: 'Your place, your watchlist and your colour come along, because your computer keeps them.',
-    notes: [[76, 60.5, 'right', 'Play it, or save it for later'], [22, 57, 'left', 'Everyone keeps their own place'], [89, 8, 'right', 'Your own picture and colour']],
+    points: ['Play it, or save it for later', 'Everyone keeps their own place', 'Your own picture and colour'],
   },
   android: {
     name: 'Android', icon: AndroidIcon, title: 'Android, too', href: '/docs/android', more: 'Put Den on an Android phone',
     body: 'Its own app, made for touch, with the same profiles as the iPhone and the browser.',
-    notes: [[44, 54, 'right', 'The same watchlist as your iPhone'], [42, 51.5, 'right', 'Starts where you stopped'], [90, 94, 'right', 'Find any film or show']],
+    points: ['The same watchlist as your iPhone', 'Starts where you stopped', 'Find any film or show'],
   },
 };
 const BROWSERS = ['Safari', 'Chrome', 'Brave'];
 
 function Frame({ device }: { device: Device }) {
-  const screen = (
-    <div className={css.screen}>
-      {SCREENS[device]}
-      {ABOUT[device].notes.map(([x, y, side, words]) => (
-        <div key={words} className={css.note} data-note data-side={side} style={{ left: `${x}%`, top: `${y}%` }}><i /><span>{words}</span></div>
-      ))}
-    </div>
-  );
+  const screen = <div className={css.screen}>{SCREENS[device]}</div>;
   if (device === 'tv') return <><div className={css.tv}>{screen}</div><div className={css.feet} /></>;
   if (device === 'browser')
     return <div className={css.browser}><div className={css.bar}><i /><i /><i /><span>my-mac.local:8642</span></div>{screen}</div>;
@@ -70,7 +60,7 @@ export function Stage() {
       device: box.dataset.device as Device,
       page: box.querySelector<HTMLElement>('[data-page]')!,
       shade: box.querySelector<HTMLElement>('[data-shade]')!,
-      notes: [...box.querySelectorAll<HTMLElement>('[data-note]')],
+      points: [...el.querySelectorAll<HTMLElement>(`[data-points=${box.dataset.device}] li`)],
     }));
     const words = all('words');
     const marks = all('mark');
@@ -79,20 +69,21 @@ export function Stage() {
     let last = 0;
 
     const draw = (now: number) => {
-      const follow = 1 - Math.exp(-Math.min(100, now - last) / 85); // The same pace at any frame rate.
+      // The same pace at any frame rate. After a rest there is no last frame to count from.
+      const follow = 1 - Math.exp(-Math.min(50, last ? now - last : 16) / 110);
       last = now;
       frame = 0;
       if (still.matches) return;
       const { top, height } = el.getBoundingClientRect();
       const target = Math.min(LAST, Math.max(0, (-top / (height - innerHeight)) * LAST));
-      shown = shown < 0 || Math.abs(target - shown) < 0.002 ? target : shown + (target - shown) * follow;
+      shown = shown < 0 || Math.abs(target - shown) < 0.0004 ? target : shown + (target - shown) * follow;
       // Each part is set on its own, not through a variable on the device, which would style everything in it again.
-      for (const { box, device, page, shade, notes } of devices) {
+      for (const { box, device, page, shade, points } of devices) {
         const app = appAt(device, shown);
         Object.assign(box.style, transformAt(device, shown, wide.matches));
         page.style.transform = `translate3d(0, ${-app.y.toFixed(3)}cqw, 0)`;
         shade.style.opacity = String(Math.min(1, app.y / 12));
-        notes.forEach((note, i) => note.toggleAttribute('data-on', app.notes[i]));
+        points.forEach((point, i) => point.toggleAttribute('data-on', i === app.point));
       }
       words.forEach((w, i) => {
         const opacity = wordsAt(i, shown);
@@ -107,6 +98,7 @@ export function Stage() {
       el.style.setProperty('--marks', String(Math.min(1, Math.max(0, shown * 5 - 1.9))));
       el.style.setProperty('--marks-shown', shown < 0.39 ? 'hidden' : 'visible');
       if (shown !== target) frame = requestAnimationFrame(draw);
+      else last = 0;
     };
     const ask = () => { frame ||= requestAnimationFrame(draw); };
 
@@ -141,7 +133,7 @@ export function Stage() {
         </div>
 
         {DEVICES.map((device, i) => {
-          const { title, body, href, more } = ABOUT[device];
+          const { title, body, points, href, more } = ABOUT[device];
           return (
             <div key={device} className={css.words} data-words style={{ order: i * 2 + 1 }}>
               <h2 className={device === 'android' ? css.withRobot : undefined}>{device === 'android' ? <AndroidIcon size="0.8em" className={css.robot} /> : null}{title}</h2>
@@ -152,6 +144,7 @@ export function Stage() {
                   <span>and any other new one</span>
                 </div>
               ) : null}
+              <ul className={css.points} data-points={device}>{points.map((point) => <li key={point}>{point}</li>)}</ul>
               <Link href={href}>{more} <ArrowRight aria-hidden /></Link>
             </div>
           );
