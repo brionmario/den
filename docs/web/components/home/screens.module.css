@@ -6,7 +6,8 @@
 .iphone { --w: 390; --h: 844; --pad: 18; --head: 19; --cover: 110; --gap: 12; --space: 26; --button: 44; --top: 50; --tab: 14; }
 .android { --w: 390; --h: 844; --pad: 20; --head: 20; --cover: 116; --gap: 12; --still: 232; --still-h: 130; --small: 16; --space: 26; --hero: 520; --hero-end: 36; --hero-title: 42; --hero-text: 15; --button: 48; --top: 54; --tab: 15; }
 
-.page { transform: translateY(calc(var(--y, 0) * -1cqw)); padding-bottom: calc(60 * var(--u)); }
+/* A layer of its own, so scrolling moves it without drawing it again. */
+.page { will-change: transform; padding-bottom: calc(60 * var(--u)); }
 .iphone .page { padding-top: calc(102 * var(--u)); }
 
 /* Bars that stay. */
@@ -22,7 +23,7 @@
 .tabs span:first-child { color: #ffc27a; }
 .tabs svg { width: calc(22 * var(--u)); height: auto; }
 /* Comes up behind the bar as the page starts to scroll. */
-.shade { position: absolute; z-index: 1; inset: 0 0 auto; height: calc((var(--top) + var(--tab) * 5) * var(--u)); background: linear-gradient(#0b0716 72%, #0b071600); opacity: calc(var(--y, 0) / 12); }
+.shade { position: absolute; z-index: 1; inset: 0 0 auto; height: calc((var(--top) + var(--tab) * 5) * var(--u)); background: linear-gradient(#0b0716 72%, #0b071600); opacity: 0; will-change: opacity; }
 
 /* Buttons. */
 .play { display: inline-flex; align-items: center; justify-content: center; gap: 0.55em; height: calc(var(--button) * var(--u)); padding: 0 calc(var(--button) * 0.55 * var(--u)); border-radius: 99px; background: #ffc27a; color: #1a0f05; font-size: calc(var(--button) * 0.38 * var(--u)); font-weight: 600; }

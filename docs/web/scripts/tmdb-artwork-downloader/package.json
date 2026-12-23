@@ -1,0 +1,36 @@
+{
+  "private": true,
+  "name": "@brionmario/tmdb-artwork-downloader",
+  "version": "1.0.0",
+  "description": "Download TMDB backdrops and posters at configured dimensions.",
+  "keywords": [
+    "den",
+    "tmdb",
+    "artwork",
+    "posters",
+    "backdrops"
+  ],
+  "homepage": "https://github.com/brionmario/den#readme",
+  "bugs": {
+    "url": "https://github.com/brionmario/den/issues"
+  },
+  "license": "Apache-2.0",
+  "author": "Brion Mario",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/brionmario/den"
+  },
+  "type": "module",
+  "scripts": {
+    "start": "node src/index.js",
+    "download": "node src/index.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "archiver": "^7.0.1",
+    "dotenv": "^16.4.7",
+    "sharp": "^0.33.5"
+  }
+}

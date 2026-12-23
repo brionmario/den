@@ -73,12 +73,12 @@ const Hero = ({ picture, title, about, story }: { picture: string; title: string
   </div>
 );
 
-/** The bars stay; the page under them follows `--y`, which the stage sets. */
+/** The bars stay; the stage moves the page under them, and brings up the shade behind them. */
 const Screen = ({ device, bars, children }: { device: Device; bars: ReactNode; children: ReactNode }) => (
   <div className={`${css.screen} ${css[device]}`}>
-    <div className={css.shade} />
+    <div className={css.shade} data-shade />
     {bars}
-    <div className={css.page}>{children}</div>
+    <div className={css.page} data-page>{children}</div>
   </div>
 );
 

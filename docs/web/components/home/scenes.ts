@@ -58,13 +58,13 @@ const STOPS: Record<Device, [number, number, number]> = {
 /** How far through its own scene a device is, from 0 to 1. */
 export const within = (device: Device, progress: number) => clamp((progress - DEVICES.indexOf(device) - 1 + HOLD) / (2 * HOLD));
 
-/** How far the app on a device has scrolled, and how clearly each of its three notes shows. */
+/** How far the app on a device has scrolled, and which of its three notes show. */
 export function appAt(device: Device, progress: number) {
   const own = DEVICES.indexOf(device) + 1;
   const q = within(device, progress);
   const [a, b, c] = STOPS[device];
   const back = clamp((progress - own - HOLD) / (1 - 2 * HOLD));
-  const note = (from: number, to: number) => (Math.abs(progress - own) < HOLD ? clamp(Math.min((q - from) / 0.05, (to - q) / 0.05)) : 0);
+  const note = (from: number, to: number) => Math.abs(progress - own) < HOLD && q > from && q < to;
   return {
     y: (a + (b - a) * smooth((q - 0.24) / 0.16) + (c - b) * smooth((q - 0.62) / 0.16)) * (1 - back),
     notes: [note(0.03, 0.27), note(0.37, 0.65), note(0.75, 0.98)],

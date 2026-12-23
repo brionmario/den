@@ -1,7 +1,27 @@
 {
-  "name": "den-web",
-  "version": "1.0.0",
   "private": true,
+  "name": "@brionmario/den-web",
+  "version": "1.0.0",
+  "description": "Den in a browser: play the videos in a folder on your computer, with the admin pages.",
+  "keywords": [
+    "den",
+    "video",
+    "video-player",
+    "media-server",
+    "home-theatre",
+    "hls",
+    "nextjs"
+  ],
+  "homepage": "https://github.com/brionmario/den#readme",
+  "bugs": {
+    "url": "https://github.com/brionmario/den/issues"
+  },
+  "license": "Apache-2.0",
+  "author": "Brion Mario",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/brionmario/den"
+  },
   "scripts": {
     "dev": "next dev",
     "build": "next build",

@@ -45,8 +45,8 @@ function Frame({ device }: { device: Device }) {
   const screen = (
     <div className={css.screen}>
       {SCREENS[device]}
-      {ABOUT[device].notes.map(([x, y, side, words], i) => (
-        <div key={words} className={css.note} data-side={side} style={{ left: `${x}%`, top: `${y}%`, opacity: `var(--note-${i}, 0)` }}><i /><span>{words}</span></div>
+      {ABOUT[device].notes.map(([x, y, side, words]) => (
+        <div key={words} className={css.note} data-note data-side={side} style={{ left: `${x}%`, top: `${y}%` }}><i /><span>{words}</span></div>
       ))}
     </div>
   );
@@ -65,7 +65,13 @@ export function Stage() {
     const wide = matchMedia('(min-width: 900px)');
     const still = matchMedia('(prefers-reduced-motion: reduce)');
     const all = (name: string) => [...el.querySelectorAll<HTMLElement>(`[data-${name}]`)];
-    const devices = all('device');
+    const devices = all('device').map((box) => ({
+      box,
+      device: box.dataset.device as Device,
+      page: box.querySelector<HTMLElement>('[data-page]')!,
+      shade: box.querySelector<HTMLElement>('[data-shade]')!,
+      notes: [...box.querySelectorAll<HTMLElement>('[data-note]')],
+    }));
     const words = all('words');
     const marks = all('mark');
     let shown = -1; // What is drawn now; it follows the scroll with a little delay.
@@ -77,15 +83,16 @@ export function Stage() {
       last = now;
       frame = 0;
       if (still.matches) return;
-      const box = el.getBoundingClientRect();
-      const target = Math.min(LAST, Math.max(0, (-box.top / (box.height - innerHeight)) * LAST));
+      const { top, height } = el.getBoundingClientRect();
+      const target = Math.min(LAST, Math.max(0, (-top / (height - innerHeight)) * LAST));
       shown = shown < 0 || Math.abs(target - shown) < 0.002 ? target : shown + (target - shown) * follow;
-      for (const d of devices) {
-        const device = d.dataset.device as Device;
-        const { y, notes } = appAt(device, shown);
-        Object.assign(d.style, transformAt(device, shown, wide.matches));
-        d.style.setProperty('--y', y.toFixed(3));
-        notes.forEach((n, i) => d.style.setProperty(`--note-${i}`, n.toFixed(2)));
+      // Each part is set on its own, not through a variable on the device, which would style everything in it again.
+      for (const { box, device, page, shade, notes } of devices) {
+        const app = appAt(device, shown);
+        Object.assign(box.style, transformAt(device, shown, wide.matches));
+        page.style.transform = `translate3d(0, ${-app.y.toFixed(3)}cqw, 0)`;
+        shade.style.opacity = String(Math.min(1, app.y / 12));
+        notes.forEach((note, i) => note.toggleAttribute('data-on', app.notes[i]));
       }
       words.forEach((w, i) => {
         const opacity = wordsAt(i, shown);

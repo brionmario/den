@@ -1,0 +1,5 @@
+.env
+node_modules/
+artwork/
+artwork.zip
+.DS_Store

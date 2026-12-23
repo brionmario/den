@@ -1,7 +1,25 @@
 {
-  "name": "den-docs",
-  "version": "1.0.0",
   "private": true,
+  "name": "@brionmario/den-docs",
+  "version": "1.0.0",
+  "description": "Den's website and documentation.",
+  "keywords": [
+    "den",
+    "documentation",
+    "website",
+    "fumadocs",
+    "nextjs"
+  ],
+  "homepage": "https://github.com/brionmario/den#readme",
+  "bugs": {
+    "url": "https://github.com/brionmario/den/issues"
+  },
+  "license": "Apache-2.0",
+  "author": "Brion Mario",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/brionmario/den"
+  },
   "type": "module",
   "scripts": {
     "dev": "next dev",
