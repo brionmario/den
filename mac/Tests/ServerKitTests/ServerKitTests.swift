@@ -5,9 +5,14 @@ final class ServerKitTests: XCTestCase {
     private func state(_ json: String) -> ServerState? { ServerState(line: Data(json.utf8)) }
 
     func testReadsWhatIsShared() {
-        let line = #"{"state":"sharing","name":"Mac","address":"192.168.1.20","port":8642,"videos":1,"watching":0,"mustChange":true,"restart":false,"code":"012345","codeUntil":9}"#
+        let line = #"{"state":"sharing","name":"Mac","address":"192.168.1.20","host":"my-mac.local","port":8642,"videos":1,"watching":0,"mustChange":true,"restart":false,"code":"012345","codeUntil":9}"#
         guard case .sharing(let s)? = state(line) else { return XCTFail("not sharing") }
-        XCTAssertEqual(s.admin?.absoluteString, "http://192.168.1.20:8642/admin")
+        XCTAssertEqual(s.admin?.absoluteString, "http://my-mac.local:8642/admin")
+        XCTAssertEqual(s.addresses.map(\.value), ["my-mac.local:8642", "192.168.1.20:8642"])
+        var nameless = s
+        nameless.host = ""
+        XCTAssertEqual(nameless.page?.absoluteString, "http://192.168.1.20:8642/")
+        XCTAssertEqual(nameless.addresses.map(\.value), ["192.168.1.20:8642"])
         XCTAssertEqual(s.spacedCode, "012 345")
         XCTAssertEqual(s.summary, "1 video")
         var busy = s
@@ -54,7 +59,7 @@ final class ServerKitTests: XCTestCase {
         wait(for: [reached], timeout: 10)
     }
 
-    private let sharing = #"echo '{"state":"sharing","name":"A","address":"1.2.3.4","port":1,"videos":0,"watching":0,"mustChange":false,"restart":false,"code":"123456","codeUntil":1}'"#
+    private let sharing = #"echo '{"state":"sharing","name":"A","address":"1.2.3.4","host":"","port":1,"videos":0,"watching":0,"mustChange":false,"restart":false,"code":"123456","codeUntil":1}'"#
 
     func testSharesThenStopsWhenItsInputCloses() throws {
         let runner = try runner(sharing + "\ncat >/dev/null")

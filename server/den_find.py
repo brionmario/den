@@ -29,7 +29,7 @@ SETTLED = 60  # Seconds a file has to have been left alone: it may still be down
 
 Name = namedtuple("Name", "kind title year season episode imdb")
 
-# The rules of web/names.js, FolderName.swift and FolderName.kt.
+# The rules of web/lib/names.ts, FolderName.swift and FolderName.kt.
 IMDB = re.compile(r"\b(tt\d{7,})\b")
 IMDB_TAG = re.compile(r"[\[{(]?(?:imdb(?:id)?[-=:])?tt\d{7,}[\]})]?", re.I)
 SEASON = re.compile(r"^(?:season|series|s)[ ._\-]*(\d{1,2})$|^specials$", re.I)

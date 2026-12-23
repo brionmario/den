@@ -1,5 +1,5 @@
 // The movie or episode a path names: the rules of FolderName.swift, FolderName.kt and
-// server/web/names.js. No lookbehind: iPadOS 15's Safari can't read it.
+// server/den_find.py. No lookbehind: iPadOS 15's Safari can't read it.
 export type Kind = 'movie' | 'series'
 export interface FileName { kind: Kind; title: string; year: number | null; season?: number; episode?: number; imdb: string | null }
 

@@ -174,15 +174,12 @@ class ServerTest(unittest.TestCase):
         for wrong in ("den=", "den=nope", "den", "xden=" + self.token):
             self.assertEqual(self.ask("GET", "/api/library", {"Cookie": wrong}, token=False)[0].status, 401)
 
-    def test_serves_the_browser_pages_and_nothing_beside_them(self):
-        r, data = self.ask("GET", "/", token=False)
-        self.assertEqual(r.status, 200)
-        self.assertIn(b"Den", data)
-        self.assertIn("script-src 'self'", r.getheader("Content-Security-Policy"))
-        for path in fs.PAGES:
-            self.assertEqual(self.ask("GET", path, token=False)[0].status, 200, path)
-        for path in ("/web/../den_server.py", "/web/names.test.js", "/web/"):
-            self.assertEqual(self.ask("GET", path)[0].status, 404, path)
+    def test_says_so_when_the_browser_pages_are_not_built(self):
+        for path in ("/", "/admin", "/admin/"):
+            r, data = self.ask("GET", path, token=False)
+            self.assertEqual(r.status, 404, path)
+            self.assertIn(b"isn't available", data)
+        self.assertEqual(self.ask("GET", "/api/info", token=False)[0].status, 200)
 
     def test_serves_the_built_app(self):
         out = Path(self.tmp.name) / "out"
@@ -205,7 +202,6 @@ class ServerTest(unittest.TestCase):
         self.assertIn("immutable", self.ask("GET", "/_next/static/a.js", token=False)[0].getheader("Cache-Control"))
         for path in ("/../outside.html", "/%2e%2e/outside.html", "/link", "/nothing", "/_next", "/%00"):
             self.assertEqual(self.ask("GET", path)[0].status, 404, path)
-        self.assertIn(b"admin.js", self.ask("GET", "/admin", token=False)[1])  # Until the build has its own.
         (out / "admin").mkdir()
         (out / "admin.html").write_text("Overview")
         (out / "admin" / "library.html").write_text("Library")

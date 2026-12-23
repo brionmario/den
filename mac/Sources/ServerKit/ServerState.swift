@@ -4,6 +4,8 @@ import Foundation
 public struct Sharing: Decodable, Equatable {
     public var name: String
     public var address: String
+    /// The Mac's name on the network, such as "my-mac.local", which stays when the address changes. Empty when it has none.
+    public var host: String
     public var port: Int
     public var videos: Int
     public var watching: Int
@@ -14,8 +16,14 @@ public struct Sharing: Decodable, Equatable {
     public var code: String
     public var codeUntil: Int
 
-    public var page: URL? { URL(string: "http://\(address):\(port)/") }
-    public var admin: URL? { URL(string: "http://\(address):\(port)/admin") }
+    public var page: URL? { URL(string: "http://\(lasting):\(port)/") }
+    public var admin: URL? { URL(string: "http://\(lasting):\(port)/admin") }
+    private var lasting: String { host.isEmpty ? address : host }
+
+    /// Where to open Den: the name, and the number for a device that can't look names up.
+    public var addresses: [(name: String, value: String)] {
+        host.isEmpty ? [("Address", "\(address):\(port)")] : [("Address", "\(host):\(port)"), ("IP address", "\(address):\(port)")]
+    }
     public var spacedCode: String { code.count == 6 ? "\(code.prefix(3)) \(code.suffix(3))" : code }
 
     /// "142 videos", and who is watching when someone is.

@@ -89,17 +89,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         switch state {
         case .sharing(let s):
-            add(DetailsRow(rows: [("Pairing code", s.spacedCode), ("Address", "\(s.address):\(s.port)"), ("Sharing", s.summary)]))
+            add(DetailsRow(code: s.code, spacedCode: s.spacedCode, rows: s.addresses + [("Sharing", s.summary)]))
             menu.addItem(.separator())
             if s.mustChange {
                 add(NoteRow(words: "Choose an admin password. Until you do, it is admin / admin."))
             }
             add("Open Admin Page", "a", s.mustChange ? "exclamationmark.triangle" : "slider.horizontal.3") { Self.open(s.admin) }
             add("Open Den in Browser", "o", "play.rectangle") { Self.open(s.page) }
-            add("Copy Pairing Code", "c", "doc.on.doc") {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(s.code, forType: .string)
-            }
             menu.addItem(.separator())
             add("Stop Server", "s", "stop.fill") { [runner] in runner.stop() }
             add(s.restart ? "Restart to Use the New Port" : "Restart Server", "r", "arrow.clockwise") { [runner] in runner.restart() }
@@ -132,7 +128,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(.separator())
         let login = add("Open at Login", "", nil) { [weak self] in self?.switchLogin() }
         login.state = SMAppService.mainApp.status == .enabled ? .on : .off
-        add("Quit Den", "q", nil) { NSApp.terminate(nil) }
+        add("Quit Den Server", "q", nil) { NSApp.terminate(nil) }
     }
 
     @discardableResult

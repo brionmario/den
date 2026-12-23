@@ -1,4 +1,4 @@
-// The same cases as FolderNameTests.swift, FolderNameTest.kt and server/web/names.test.js. Run: npm test
+// The same cases as FolderNameTests.swift, FolderNameTest.kt and server/test_den_find.py. Run: npm test
 import test from 'node:test'
 import assert from 'node:assert'
 import { parse, pick, key } from './names.ts'

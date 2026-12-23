@@ -41,8 +41,8 @@ offer() {
 python_ok() { python3 -c 'import sys; sys.exit(sys.version_info < (3, 9))' >/dev/null 2>&1; }
 node_ok() { have npm && node -e 'const [a, b] = process.versions.node.split(".").map(Number); process.exit(a > 20 || (a === 20 && b >= 9) ? 0 : 1)' >/dev/null 2>&1; }
 
-# Den in a browser and its admin pages. They aren't in git, and the server falls back to
-# earlier, plainer ones without them.
+# Den in a browser and its admin pages. They aren't in git, and the server has no
+# others, so this computer can't be set up without them.
 browser_pages() {
   if [[ -f web/out/index.html ]] &&
       [[ -z "$(find web -path web/node_modules -prune -o -path web/out -prune -o -path web/.next -prune -o \
@@ -50,8 +50,7 @@ browser_pages() {
     return
   fi
   if ! node_ok && ! { offer "Node.js 20.9 or later" "It builds Den in a browser and the admin pages." node && node_ok; }; then
-    say "Going on without it: the server will show its earlier, plainer pages. For the current ones, install Node.js from https://nodejs.org and run ./setup.sh computer again."
-    return
+    fail "Install Node.js 20.9 or later from https://nodejs.org, then run this again."
   fi
   say "Building Den in a browser (about a minute the first time)…"
   local log; log="$(mktemp -t den-web.XXXXXX)"
@@ -65,6 +64,8 @@ browser_pages() {
 computer() {
   python_ok || { offer "Python 3.9 or later" "The server runs on it." python && python_ok; } ||
     fail "Install Python 3.9 or later from https://www.python.org/downloads/, then run this again."
+  have ffmpeg || offer "ffmpeg (you can do without)" "It converts videos that a browser can't play, such as AVI and most MKV, while you watch." ffmpeg ||
+    say "Going on without ffmpeg. Those videos play in Den's apps, but not in a browser."
   browser_pages
   if menu_bar; then
     if ! xcode-select -p >/dev/null 2>&1; then

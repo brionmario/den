@@ -12,7 +12,7 @@ import den_server
 
 
 class NameTest(unittest.TestCase):
-    """The same cases as web/names.test.js."""
+    """The same cases as web/lib/names.test.ts."""
 
     def test_movies(self):
         for path, title, year in (

@@ -2,7 +2,8 @@
 """Den's folder server: shares the videos in your folders with Den on your home network.
 
 Run it with no options the first time. It asks which folder to share, remembers it,
-and shows a code to type in Den. It needs only Python 3.9 or later.
+and shows a code to type in Den. It needs only Python 3.9 or later. Den in a browser and
+the admin pages are built first, with Node.js: ./setup.sh computer does both.
 
     python3 server/den_server.py                        # set up, then share
     python3 server/den_server.py --folder ~/Movies      # choose the folder here instead
@@ -37,6 +38,7 @@ from pathlib import Path
 from urllib.parse import parse_qsl, unquote, urlsplit
 
 from den_admin import FIND, LOCAL, DEFAULT_USER, PRIVATE_SECONDS, Account, Accounts, Admin, Devices, Requests, ServiceError, Services, adult_query, words
+from den_convert import Busy, Converter
 from den_provider import DEFAULT, wanted_files
 from den_kept import Kept
 from den_log import Log
@@ -45,6 +47,7 @@ from den_worker import Worker
 VERSION = "1.1.0"
 SERVICE = "_den._tcp"
 REPORT_SECONDS = 2
+NAME_SECONDS = 60  # The Mac's name can be changed in System Settings.
 DEFAULT_PORT = 8642
 VIDEO = {".mkv", ".mp4", ".m4v", ".mov", ".avi", ".webm", ".ts", ".m2ts", ".mpg", ".mpeg", ".wmv", ".flv"}
 SUBTITLE = {".srt", ".vtt", ".ass", ".ssa"}
@@ -53,20 +56,8 @@ RESCAN_SECONDS = 15
 CHUNK = 256 * 1024
 OPEN = "X-Den-Open"  # What a private account's password gave. In a header, never in a link.
 COOKIE = "den"
-WEB = Path(__file__).resolve().parent / "web"
 # Den in a browser and its admin pages, once built: `npm run build` in web/ writes it here.
 APP = Path(__file__).resolve().parent.parent / "web" / "out"
-PAGES = {
-    "/": ("index.html", "text/html; charset=utf-8"),
-    "/web/app.js": ("app.js", "text/javascript; charset=utf-8"),
-    "/web/names.js": ("names.js", "text/javascript; charset=utf-8"),
-    "/web/style.css": ("style.css", "text/css; charset=utf-8"),
-    "/web/icon.png": ("icon.png", "image/png"),
-    "/web/favicon.svg": ("favicon.svg", "image/svg+xml"),
-    "/admin": ("admin.html", "text/html; charset=utf-8"),
-    "/web/admin.js": ("admin.js", "text/javascript; charset=utf-8"),
-    "/web/admin.css": ("admin.css", "text/css; charset=utf-8"),
-}
 # Scripts from here only; posters from anywhere over HTTPS; names to Cinemeta.
 PAGE_POLICY = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https:; "
                "media-src 'self' blob:; connect-src 'self' "
@@ -517,8 +508,8 @@ class Handler(BaseHTTPRequestHandler):
         built = None if path.startswith(("/api/", "/file/")) else app_file(path)
         if built:
             return self.app(built, body)
-        if path in PAGES:
-            return self.page(*PAGES[path], body)
+        if path in ("/", "/admin"):  # Not built. The Terminal window says how.
+            return self.error(404, "Den in a browser isn't available on this computer.", body=body)
         device = self.authorised()
         if not device:
             return self.error(401, "Pair this device again.", body=body)
@@ -541,6 +532,9 @@ class Handler(BaseHTTPRequestHandler):
             # Only an account that is open hears of this, so a locked one looks like any other.
             adult = keys["tmdb"] and config.accounts.adult(self.headers.get(OPEN))
             return self.json({"keys": keys, "folderOnly": config.services.playing_from() == LOCAL, **({"adult": True} if adult else {})}, body=body)
+        m = re.fullmatch(r"/file/([0-9a-f]{24})/play/(about|index\.m3u8|\d{1,6}\.ts)", path)
+        if m:
+            return self.converted(device, self.server.library.path(m[1]), m[2], body)
         m = re.fullmatch(r"/file/([0-9a-f]{24})(?:/[^/]*)?", unquote(path))
         found = m and self.server.library.path(m[1])
         if not found:
@@ -567,14 +561,6 @@ class Handler(BaseHTTPRequestHandler):
             cookie = re.search(rf"(?:^|;\s*){COOKIE}=([^;]*)", self.headers.get("Cookie", ""))
             token = cookie[1] if cookie else ""
         return self.server.config.devices.find(token) if token else None
-
-    def page(self, name, kind, body):
-        """One file of Den in a browser, from web/ beside this file."""
-        try:
-            data = (WEB / name).read_bytes()
-        except OSError:
-            return self.error(404, "The browser pages aren't here. Keep the web folder beside the server.", body=body)
-        self.send_page(data, kind, body)
 
     def app(self, path, body):
         """One file of the built Den in a browser."""
@@ -654,6 +640,37 @@ class Handler(BaseHTTPRequestHandler):
                 self.wfile.write(data)
                 left -= len(data)
 
+    def converted(self, device, found, what, body):
+        """A video for a browser that can't play the file: what is in it, the list of its pieces, or one of them."""
+        if not found:
+            return self.error(404, "That file isn't in the folder any more.", body=body)
+        converter = self.server.converter
+        about = converter.about(found)
+        if what == "about":
+            return self.json({"convert": bool(about), **({k: about[k] for k in ("video", "audio")} if about else {})}, body=body)
+        if not about:
+            return self.error(404, "This file can't be converted.", body=body)
+        if what == "index.m3u8":
+            return self.send_piece(converter.playlist(about).encode(), "application/vnd.apple.mpegurl", body)
+        try:
+            data = converter.piece(device["id"], found, about, int(what[:-3])) if body else b""
+        except Busy:
+            return self.error(503, "The computer is converting as many videos as it can. Try again soon.", body=body)
+        except OSError:
+            data = None
+        if data is None:
+            return self.error(404, "There is no such piece.", body=body)
+        self.send_piece(data, "video/mp2t", body)
+
+    def send_piece(self, data, kind, body):
+        self.send_response(200)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        if body:
+            self.wfile.write(data)
+
     def handle_one_request(self):
         # A player drops its connection on every seek; that isn't an error.
         try:
@@ -673,7 +690,9 @@ class Server(ThreadingHTTPServer):
         self.library = Library(config.folders)
         self.admin = Admin(self)
         self.worker = Worker(config, self.say)
+        self.converter = Converter(lambda who, change: config.devices.watching({"id": who}, change))
         self.announcer = self.awake = None
+        self.host = ""
         self.helping = self.live_code = self.reports = False
         super().__init__((host, config.port), Handler)
 
@@ -698,6 +717,7 @@ class Server(ThreadingHTTPServer):
         self.helping = True
         self.config.log.add("Den started.")
         self.settings_changed(True, True)
+        self.converter.tidy()
         self.worker.start()
 
     def settings_changed(self, name, awake):
@@ -716,6 +736,7 @@ class Server(ThreadingHTTPServer):
         stop(self.announcer)
         stop(self.awake)
         self.worker.stop()
+        self.converter.stop()
 
     def report(self):
         """What the Mac app shows. Only it gets this, over its own pipe: the code is never on the network."""
@@ -724,14 +745,16 @@ class Server(ThreadingHTTPServer):
         if self.library.scanned is None:
             self.library.list()
         # The count is from the last time the folders were read, so a drive can rest.
-        return {"state": "sharing", "name": self.config.name, "address": local_address(), "port": self.server_port,
+        return {"state": "sharing", "name": self.config.name, "address": local_address(), "host": self.host, "port": self.server_port,
                 "videos": len(self.library.items), "watching": sum(r["watching"] for r in rows),
                 "mustChange": self.config.account.must_change, "restart": self.config.port != self.server_port,
                 "code": code, "codeUntil": int(time.time()) + left}
 
     def keep_reporting(self):
-        last = None
+        last, asked = None, None
         while self.reports:
+            if asked is None or time.monotonic() - asked > NAME_SECONDS:
+                self.host, asked = local_name(), time.monotonic()
             now = self.report()
             same = {k: v for k, v in now.items() if k != "codeUntil"}  # It moves by a second now and then.
             if same != last:
@@ -817,6 +840,17 @@ def local_address():
         return "127.0.0.1"
     finally:
         s.close()
+
+
+def local_name():
+    """What this Mac is called on the home network, such as "my-mac.local". It stays the same when the address changes."""
+    if sys.platform != "darwin":
+        return ""
+    try:
+        name = subprocess.run(["/usr/sbin/scutil", "--get", "LocalHostName"], capture_output=True, text=True, timeout=5).stdout.strip().lower()
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    return f"{name}.local" if re.fullmatch(r"[a-z0-9-]{1,63}", name) else ""
 
 
 def ask_for_folder():
@@ -947,6 +981,9 @@ def welcome(server, count):
     Admin     {page}/admin
     Address   {local_address()}:{config.port}   (only if it isn't listed)
 """, flush=True)
+    if not app_file("/"):
+        print("  Den in a browser and the admin pages aren't built yet, so those addresses won't open.\n"
+              "  Install Node.js 20.9 or later, run \"npm ci\" and \"npm run build\" in the web folder, then reload the page.\n")
     if config.on_request == FIND:
         print("  Titles asked for are looked for on this computer and its drives, and copied in.\n")
     elif config.on_request:

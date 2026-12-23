@@ -4,7 +4,7 @@
 .DEFAULT_GOAL := setup
 
 # The folders have some of these names too, so make must not take them for files.
-.PHONY: setup computer iphone ipad android tv server web web-dev xcode \
+.PHONY: setup computer iphone ipad android tv server web web-dev docs docs-dev xcode \
 	test test-server test-web test-mac test-ios test-android help
 
 ##@ Set up
@@ -37,11 +37,21 @@ web: web/node_modules ## Build Den in a browser, which the server then serves
 web-dev: web/node_modules ## Run Den in a browser with live changes, against the server on this computer
 	cd web && npm run dev
 
+docs: docs/node_modules ## Build the website and check its links
+	cd docs && npm run check && npm run build && npm run links
+
+docs-dev: docs/node_modules ## Run the website with live changes
+	cd docs && npm run dev
+
 xcode: ## Make the Xcode project and open it
 	cd ios && xcodegen generate && open Den.xcodeproj
 
 web/node_modules: web/package-lock.json
 	cd web && npm ci --no-audit --no-fund
+	@touch $@
+
+docs/node_modules: docs/package-lock.json
+	cd docs && npm ci --no-audit --no-fund
 	@touch $@
 
 ##@ Test
@@ -52,8 +62,7 @@ test: test-server test-web $(if $(filter Darwin,$(shell uname)),test-mac test-io
 test-server: ## The folder server
 	cd server && python3 -m unittest
 
-test-web: web/node_modules ## Den in a browser, and the server's earlier pages
-	node --test server/web/names.test.js
+test-web: web/node_modules ## Den in a browser and its admin pages
 	cd web && npm test && npm run check
 
 test-mac: ## Den for the Mac
