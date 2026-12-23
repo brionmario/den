@@ -12,7 +12,7 @@ const ask = (file: string): Promise<About> => fetch(`${file}/play/about`).then((
 
 /** The browser's own player over the page, which knows what each device can do with full screen and AirPlay. */
 export function Player({ playing: { title, video, fromStart } }: { playing: Playing }) {
-  const { places, keep, setPlaying } = useDen()
+  const { places, keep, setPlaying, refresh } = useDen()
   const box = useRef<HTMLDivElement>(null)
   const view = useRef<HTMLVideoElement>(null)
   const start = useRef(fromStart ? null : partway(places[video.item.id]))
@@ -108,7 +108,11 @@ export function Player({ playing: { title, video, fromStart } }: { playing: Play
       return setHow('converted')
     }
     try {
-      await fetch('/api/info')
+      // A file that was moved or renamed has a new id, which this page may not have heard of yet.
+      if ((await fetch(file, { method: 'HEAD' })).status === 404) {
+        void refresh()
+        return setProblem('This video was moved, renamed or deleted. Close it, then play it again.')
+      }
       setProblem(converted ? `This ${ext.toUpperCase()} file couldn't be converted to play here. Den's own apps may play it.` : `This browser can't play this ${ext.toUpperCase()} file. MP4 files with H.264 video play here; Den's own apps play the rest.`)
     } catch { setProblem("The computer isn't answering. Check that Den is running there.") }
   }
