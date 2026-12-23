@@ -26,7 +26,12 @@
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/den-devices.jpg" width="100%" alt="Den drawn on a TV, an iPad, a browser window and an iPhone, with the line: Your films, in every room of the house"><br>
+  <a href="https://brionmario.github.io/den">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/banner-dark.webp">
+      <img src="docs/screenshots/banner-light.webp" width="100%" alt="Den drawn on a TV, an iPad, an iPhone, an Android phone and in a browser, with the line: Your films, in every room of the house">
+    </picture>
+  </a><br>
   <sub>Drawings of the design. The TV app works today, but doesn't look like this yet.</sub>
 </p>
 
