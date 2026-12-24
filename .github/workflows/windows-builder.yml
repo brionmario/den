@@ -1,0 +1,40 @@
+name: Windows builder
+# Tests the folder server on Windows, and sets Den up there with setup.ps1 as a newcomer
+# would. It runs on main after a push that changes either, and for a pull request only when
+# a maintainer adds the "trigger-pr-builder" label, the same one the other builders use.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled]
+    paths: ["server/**", "web/**", "setup.ps1", ".github/workflows/windows-builder.yml"]
+  push:
+    branches: [main]
+    paths: ["server/**", "web/**", "setup.ps1", ".github/workflows/windows-builder.yml"]
+  workflow_dispatch:
+permissions: { contents: read }
+concurrency:
+  group: windows-builder-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    if: >-
+      github.event_name == 'workflow_dispatch' || github.event_name == 'push' ||
+      (contains(github.event.pull_request.labels.*.name, 'trigger-pr-builder') &&
+       (github.event.action != 'labeled' || github.event.label.name == 'trigger-pr-builder'))
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.13" }
+      - uses: actions/setup-node@v4
+        with: { node-version: "22" }
+      - name: Folder server tests
+        working-directory: server
+        run: python -m unittest
+      # In the PowerShell that comes with Windows, not the newer one the other steps use.
+      - name: Set up with setup.ps1
+        if: always()
+        shell: cmd
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File setup.ps1 -NoStart
+      - name: The browser version was built
+        run: if (-not (Test-Path web/out/index.html)) { exit 1 }

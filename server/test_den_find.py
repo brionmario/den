@@ -109,6 +109,15 @@ class FindTest(unittest.TestCase):
         self.assertEqual(wire()[0], 0)
         self.assertEqual(len(self.copied()), 1)
 
+    def test_windows_drives_are_looked_in_but_not_the_one_it_is_on(self):
+        system, other = "C:\\", self.base / "other"
+        self.put("Dune (2021).mkv", root=other / "Films")
+        self.put("Dune (2021).mkv", 99, root=other / "$RECYCLE.BIN")
+        with mock.patch.object(den_find, "drives", lambda: [system, str(other)]), mock.patch.object(den_find.Path, "is_dir", lambda p: True):
+            roots, chosen = den_find.places({"SystemDrive": "c:"})
+        self.assertEqual((other in roots, Path(system) in roots, chosen), (True, False, False))
+        self.assertEqual([p.parent.name for p, _ in den_find.videos([other], set(), [])], ["Films"])
+
     def test_it_never_guesses(self):
         self.put("Dune.1984.mkv")
         self.assertEqual(self.find(), (den_find.NOT_YET, "Not found in the folders Den looks in.\n"))

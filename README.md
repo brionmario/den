@@ -49,7 +49,8 @@ make computer
 
 Choose your folder, open the address it shows in a browser on any device at home, and type the six-digit code.
 
-For an app, run `make iphone`, `make android` or `make tv`. On Windows, or if something is missing, see
+For an app, run `make iphone`, `make android` or `make tv`. On Windows, run
+`powershell -ExecutionPolicy Bypass -File setup.ps1` instead of `make computer`. If something is missing, see
 [Get started](https://brionmario.github.io/den/docs/getting-started).
 
 ## Documentation

@@ -30,18 +30,17 @@ code. On Linux, or a Mac older than macOS 14, the server runs in the window: kee
 </Tab>
 <Tab value="Windows">
 
-Install [Python](https://www.python.org/downloads/) and [Node.js](https://nodejs.org), get the
-[`den` folder](https://github.com/brionmario/den), and run these in it. The last one starts the server:
+[Download Den](https://github.com/brionmario/den/archive/refs/heads/main.zip) and unpack it, or clone it with Git. Open
+PowerShell in its folder and run:
 
-```bat
-cd web
-npm ci
-npm run build
-cd ..
-python server\den_server.py
+```powershell
+powershell -ExecutionPolicy Bypass -File setup.ps1
 ```
 
-Keep the window open while you watch.
+It looks for Python 3.9 or later and Node.js 20.9 or later, and offers to install what is missing. Then it builds the browser
+version and starts the server. If Windows asks, allow Python on **private networks**, or no other device can reach it.
+
+Keep the window open while you watch. Next time, open **Start Den Server.bat** in the `server` folder.
 
 </Tab>
 </Tabs>
@@ -81,4 +80,5 @@ lists what else it can do.
 
 ## Update
 
-Run `git pull`, then the same commands again. Your settings and library are kept.
+Run `git pull`, then the same commands again. Your settings and library are kept. If you downloaded
+Den instead of cloning it, download it again, and copy anything you added to `server/store/` into the new folder.

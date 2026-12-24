@@ -8,9 +8,12 @@ description: The usual fixes.
 Check that the server is running and that both devices are on the same network. On an iPhone or iPad, allow **Local Network** for Den
 in the Settings app. Or type the address shown beside the code.
 
+A Windows computer is listed only when Apple's Bonjour is installed, so type its address. If that doesn't work either, open
+**Allow an app through Windows Firewall** and allow Python on private networks.
+
 ### The browser says Den isn't available on this computer
 
-The browser version hasn't been built. Run `make computer` again, or on Windows the `npm` commands in
+The browser version hasn't been built. Run `make computer` again, or `setup.ps1` on Windows, as in
 [Get started](/docs/getting-started).
 
 ### The server says it couldn't use the port

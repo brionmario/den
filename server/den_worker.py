@@ -198,7 +198,8 @@ class Worker:
         env = {**os.environ, "DEN_ID": row["id"], "DEN_KIND": row["kind"], "DEN_TITLE": row["name"],
                "DEN_YEAR": str(row["year"] or ""), "DEN_FOLDER": next(iter(self.config.folders), ""),
                "DEN_FOLDERS": os.pathsep.join(self.config.folders),
-               "PYTHONUNBUFFERED": "1", **more}  # So what a Python script prints is in the log at once.
+               "PYTHONUNBUFFERED": "1",  # So what a Python script prints is in the log at once,
+               "PYTHONIOENCODING": "utf-8", **more}  # and Windows lets it print a title in any alphabet.
         try:
             with self.lock:
                 if self.stopping.is_set() or not self.config.requests.wanted(row):
@@ -265,7 +266,13 @@ class Worker:
 
     @staticmethod
     def _end(process):
-        """The script and whatever it started: asked to stop, then made to."""
+        """The script and whatever it started: asked to stop, then made to. Windows can only make them."""
+        if sys.platform == "win32":
+            try:
+                subprocess.run(["taskkill", "/F", "/T", "/PID", str(process.pid)], stdin=subprocess.DEVNULL,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10)
+            except (OSError, subprocess.TimeoutExpired):
+                pass
         for how in ("SIGTERM", "SIGKILL"):
             try:
                 if hasattr(os, "killpg"):

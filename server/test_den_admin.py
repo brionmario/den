@@ -2,6 +2,8 @@ import http.client
 import json
 import os
 import shutil
+import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -21,6 +23,17 @@ from den_worker import Worker
 KEY = "made-up-key-for-tests"
 den_admin.ITERATIONS = 1000  # Quick tests; the real number is checked below.
 REAL_ITERATIONS = 310_000
+
+
+WINDOWS = sys.platform == "win32"
+OWN = 0o666 if WINDOWS else 0o600  # Windows has no such modes: there a file is as private as the folder it is in.
+
+
+def shell():
+    """What runs the tests' scripts on Windows: the one that comes with Git."""
+    git = shutil.which("git")
+    beside = [p / "bin" / "sh.exe" for p in Path(git).resolve().parents] if git else []
+    return next((str(p) for p in beside if p.is_file()), None) or shutil.which("sh")
 
 
 class Service(BaseHTTPRequestHandler):
@@ -110,7 +123,7 @@ class AdminTest(unittest.TestCase):
     # ---- Sign-in
 
     def test_real_password_hashing_is_slow(self):
-        self.assertIn(f"ITERATIONS = {REAL_ITERATIONS:_}", Path(den_admin.__file__).read_text())
+        self.assertIn(f"ITERATIONS = {REAL_ITERATIONS:_}", Path(den_admin.__file__).read_text("utf-8"))
 
     def test_nothing_without_signing_in(self):
         self.assertEqual(self.state()[0], 401)
@@ -211,6 +224,17 @@ class AdminTest(unittest.TestCase):
         self.assertTrue((self.base / "more" / "Other.mkv").exists())
         self.assertEqual(self.admin("browse?path=" + str(self.base), method="GET")[1]["folders"], ["media", "more"])
 
+    def test_the_folder_picker_reaches_every_drive_on_windows(self):
+        self.sign_in()
+        look = lambda path: self.admin("browse?path=" + quote(path), method="GET")[1]
+        top = Path(self.base.anchor)
+        with mock.patch.object(den_admin, "drives", lambda: []):
+            self.assertIsNone(look(str(top))["parent"])
+            self.assertIn("error", look(den_admin.DRIVES))  # Only a folder that isn't there.
+        with mock.patch.object(den_admin, "drives", lambda: ["C:\\", "D:\\"]):
+            self.assertEqual(look(str(self.base))["parent"], str(self.base.parent))
+            self.assertEqual(look(look(str(top))["parent"]), {"path": "This computer", "parent": None, "folders": ["C:\\", "D:\\"], "drives": True})
+
     def test_a_chosen_title_reaches_the_apps(self):
         self.sign_in()
         film = self.state()[1]["items"][0]["id"]
@@ -289,7 +313,7 @@ class AdminTest(unittest.TestCase):
         self.assertEqual(self.config.services.keys, {})
         self.assertEqual(self.admin("key-save", {"service": "tmdb", "key": KEY})[0], 200)
         self.assertNotIn(KEY, json.dumps(self.state()[1]))
-        self.assertEqual(self.config.path.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(self.config.path.stat().st_mode & 0o777, OWN)
         self.assertEqual(fs.Config(self.config.path).services.keys["tmdb"]["key"], KEY)
         self.admin("key-remove", {"service": "tmdb"})
         self.assertNotIn(KEY, self.config.path.read_text())
@@ -557,7 +581,7 @@ class AdminTest(unittest.TestCase):
         self.assertLess(self.config.kept.open["main"]["records"]["place:tt9"]["at"], 9 * 10 ** 15)
         # It is kept when the server ends, for this user only.
         path = self.config.path.parent / "profiles" / "main.json"
-        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(path.stat().st_mode & 0o777, OWN)
         self.config.kept.open.clear()
         self.assertEqual(sync(phone)[1], {"place:tt9": {"ms": 1}})
         # The owner's switches hold on every device, and what was kept comes back.
@@ -811,8 +835,14 @@ class WorkerTest(unittest.TestCase):
 
     def begin(self, script, titles=("Film",), at_once=1, **options):
         path = self.base / "get.sh"
-        path.write_text("#!/bin/sh\n" + script)
+        path.write_bytes(b"#!/bin/sh\n" + script.encode())
         path.chmod(0o755)
+        if WINDOWS:  # It can't run one itself.
+            if not shell():
+                self.skipTest("needs the sh that comes with Git")
+            path = path.with_suffix(".bat")
+            path.write_text(f'@"{shell()}" "%~dp0get.sh"\n')
+        self.script = path
         self.config = fs.configure(fs.parse_args(["--folder", str(self.base / "media"), "--config", str(self.base / "c.json"), "--on-request", str(path)]), {})
         for n, name in enumerate(titles):
             self.config.requests.add({"id": f"tt{n}", "kind": "movie", "name": name, "year": 2010}, {"id": "Phone", "name": "Phone"})
@@ -1108,7 +1138,7 @@ def run(ask, save):
 
     def test_a_script_that_is_gone_fails(self):
         self.begin("", titles=(), pauses=())
-        (self.base / "get.sh").unlink()
+        self.script.unlink()
         self.config.requests.add({"id": "tt1", "kind": "movie", "name": "Film"}, {"id": "Phone", "name": "Phone"})
         self.assertIn("couldn't start", self.until("failed")[0]["note"])
 
@@ -1126,6 +1156,7 @@ def run(ask, save):
         (self.base / "go-tt3").touch()
         self.until("done", "done", "done", "done")
 
+    @unittest.skipIf(WINDOWS, "a script isn't asked to stop there")
     def test_removing_a_request_ends_its_run_and_no_other(self):
         self.begin(f'trap "touch {self.base}/ended-$DEN_ID; exit 1" TERM; echo $$ > "{self.base}/ran-$DEN_ID"; sleep 30 & wait', ["A", "B"], at_once=2)
         self.until("working", "working")
@@ -1186,12 +1217,36 @@ def run(ask, save):
         self.until("waiting")
         self.assertEqual(fs.Config(self.config.path).requests.list()[0]["state"], "waiting")
 
+    def test_what_a_script_started_ends_with_it(self):
+        beat = self.base / "beat"
+        child = f"import pathlib, time\nwhile True:\n    pathlib.Path({str(beat)!r}).write_text(str(time.time()))\n    time.sleep(0.02)"
+        parent = subprocess.Popen([sys.executable, "-c", f"import subprocess, sys\nsubprocess.run([sys.executable, '-c', {child!r}])"], start_new_session=True)
+        self.addCleanup(parent.kill)
+        end = time.monotonic() + 10
+        while time.monotonic() < end and not beat.exists():
+            time.sleep(0.01)
+        self.assertTrue(beat.exists())
+        Worker._end(parent)
+        time.sleep(0.3)
+        last = beat.read_text()
+        time.sleep(0.3)
+        self.assertEqual(beat.read_text(), last)
+
+    def test_a_script_can_print_any_title(self):
+        # What Windows would use for a program whose output isn't a window can't write most alphabets.
+        with mock.patch.dict(os.environ, PYTHONIOENCODING="ascii"):
+            self.begin(f'"{sys.executable}" -c "print(chr(0x5343)); print(chr(0x2019))"')
+            self.until("done")
+        time.sleep(0.05)
+        self.assertEqual([words for kind, words in self.log() if kind == "output"], ["\u5343", "\u2019"])
+
     def test_only_this_computer_chooses_the_script(self):
         args = ["--folder", str(self.base / "media"), "--config", str(self.base / "c.json")]
         plain = self.base / "plain.txt"
         plain.write_text("x")
-        with self.assertRaises(SystemExit):
-            fs.configure(fs.parse_args([*args, "--on-request", str(plain)]), {})
+        if not WINDOWS:  # Any file may run there.
+            with self.assertRaises(SystemExit):
+                fs.configure(fs.parse_args([*args, "--on-request", str(plain)]), {})
         plain.chmod(0o755)
         fs.configure(fs.parse_args([*args, "--on-request", str(plain)]), {})
         self.assertEqual(fs.configure(fs.parse_args(args), {}).on_request, str(plain))  # Remembered.

@@ -148,7 +148,8 @@ function Store({ name, image, used, missing }: { name: string; image: number | n
   )
 }
 
-interface Inside { path: string; parent: string | null; folders: string[]; error?: string }
+/** On Windows the drives are above every folder. That list isn't a folder itself, so it can't be shared. */
+interface Inside { path: string; parent: string | null; folders: string[]; error?: string; drives?: boolean }
 function AddFolder({ onClose }: { onClose: () => void }) {
   const { act } = useReady()
   const [path, setPath] = useState('')
@@ -171,12 +172,12 @@ function AddFolder({ onClose }: { onClose: () => void }) {
     <Sheet title="Add a folder" onClose={onClose}>
       <p className="path">{at?.path ?? 'Opening…'}</p>
       <div className="list" key={at?.path}>
-        {at?.parent && <button className="pick" onClick={() => setPath(at.parent!)}><Icon name="left" />Up one folder</button>}
-        {at?.folders.map((name) => <button key={name} className="pick" onClick={() => setPath(at.path.replace(/[\\/]$/, '') + slash + name)}><Icon name="folder" />{name}</button>)}
+        {at?.parent && <button className="pick" onClick={() => setPath(at.parent!)}><Icon name="left" />{at.parent === ':drives' ? 'All drives' : 'Up one folder'}</button>}
+        {at?.folders.map((name) => <button key={name} className="pick" onClick={() => setPath(at.drives ? name : at.path.replace(/[\\/]$/, '') + slash + name)}><Icon name="folder" />{name}</button>)}
         {at && !at.folders.length && !at.error && <p className="muted">No folders inside this one.</p>}
       </div>
       <p className="error" role="alert">{problem}</p>
-      <div className="actions"><button className="quiet" onClick={onClose}>Cancel</button><button disabled={busy || !at || !!at.error} onClick={() => void share()}>Share this folder</button></div>
+      <div className="actions"><button className="quiet" onClick={onClose}>Cancel</button><button disabled={busy || !at || !!at.error || !!at.drives} onClick={() => void share()}>Share this folder</button></div>
     </Sheet>
   )
 }

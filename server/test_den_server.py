@@ -1,6 +1,7 @@
 import http.client
 import json
 import os
+import signal
 import socket
 import subprocess
 import sys
@@ -8,6 +9,7 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import den_server as fs
 
@@ -32,6 +34,25 @@ class ConfigPathTest(unittest.TestCase):
             self.assertFalse(old.exists())
 
 
+class AwakeTest(unittest.TestCase):
+    def test_windows_is_kept_awake_until_told_otherwise(self):
+        asked, ready = [], threading.Event()
+
+        def ask(state):
+            asked.append((state.value, threading.get_ident()))
+            ready.set()
+
+        windll = mock.Mock()
+        windll.kernel32.SetThreadExecutionState = ask
+        with mock.patch.object(fs.sys, "platform", "win32"), mock.patch.object(fs.ctypes, "windll", windll, create=True):
+            awake = fs.keep_awake()
+            self.assertTrue(ready.wait(5))
+            self.assertEqual([state for state, _ in asked], [0x80000001])
+            fs.stop(awake)
+        self.assertEqual([state for state, _ in asked], [0x80000001, 0x80000000])
+        self.assertEqual(len({thread for _, thread in asked}), 1)  # It counts for the thread that asked.
+
+
 class ReportTest(unittest.TestCase):
     """What the Mac app hears, from the server run as the app runs it."""
 
@@ -48,7 +69,8 @@ class ReportTest(unittest.TestCase):
 
     def start(self, *options):
         # An empty PATH, so a test is never on the network's list.
-        env = {"PATH": "", "HOME": str(self.base), "PYTHONDONTWRITEBYTECODE": "1"}
+        env = {"PATH": "", "HOME": str(self.base), "PYTHONDONTWRITEBYTECODE": "1",
+               **{k: v for k, v in os.environ.items() if k.upper() == "SYSTEMROOT"}}  # Windows opens no socket without it.
         p = subprocess.Popen([sys.executable, fs.__file__, "--report", "--on-request", "off", "--config", str(self.base / "config.json"),
                               "--port", str(self.port), *options], env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
         self.addCleanup(p.stdout.close)
@@ -66,7 +88,7 @@ class ReportTest(unittest.TestCase):
         other, why = self.start()
         self.assertEqual((why["state"], why["port"], other.wait(10)), ("running", self.port, 1))
         p.stdin.close()
-        self.assertEqual(p.wait(10), 0)
+        self.assertEqual(p.wait(10), signal.SIGTERM if sys.platform == "win32" else 0)
 
     def test_says_why_it_did_not_start(self):
         self.assertEqual(self.start()[1]["state"], "folder")
@@ -220,7 +242,7 @@ class ServerTest(unittest.TestCase):
     def test_settings_are_kept_and_private(self):
         again = fs.configure(fs.parse_args(["--config", str(self.config.path)]), {}, ask=lambda: self.fail("asked again"))
         self.assertEqual((len(again.devices.rows), again.folders, again.name), (1, self.config.folders, "Test"))
-        self.assertEqual(self.config.path.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(self.config.path.stat().st_mode & 0o777, 0o666 if sys.platform == "win32" else 0o600)
         reset = fs.configure(fs.parse_args(["--config", str(self.config.path), "--reset"]), {})
         self.assertEqual(reset.devices.rows, [])
         self.assertNotIn(self.token, self.config.path.read_text())

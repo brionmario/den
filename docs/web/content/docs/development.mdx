@@ -30,6 +30,7 @@ accepts.
 | `mac/` | Den for the Mac, the menu bar app: a Swift package. `ServerKit` runs `server/den_server.py --report` and reads what it says, and is tested; `DenServer` is the menu. |
 | `docs/web/` | The website: a landing page (`app/(home)/page.tsx`) and the docs at `/docs`, one `.mdx` file each in `content/docs/`, listed in its `meta.json`. Next.js and Fumadocs, exported as plain files; `pages.yml` puts them on GitHub Pages, under `/den`, on every push to `main` that changes anything in `docs/`. The home page is in `components/home/`: `stage.tsx` has the devices that take turns as you scroll, `scenes.ts` where they stand and how far their apps scroll, `screens.tsx` the apps drawn on them, and `titles.ts` the films and shows. Posters are in `public/img/posters` and wide pictures in `public/img/stills`; list where a new one is from in `credits.mdx`. The commands in `setup.tsx` are those of `getting-started.mdx`: change them together. Every guide is a page here and nowhere else, this one too. The rest of `docs/` is pictures: `brand/`, `design/`, `media/` and `screenshots/`. |
 | `setup.sh` | What newcomers run. It checks for the tools each part needs, offers to install them, builds `web/out/` when it is missing or old, and calls the scripts below. |
+| `setup.ps1`, `server/Start Den Server.bat` | The same for a Windows computer that shares videos, and what to double-click there after that. `setup.ps1` has to run in Windows PowerShell 5.1, so keep it to plain ASCII. Change it together with `computer` in `setup.sh`. |
 | `Makefile` | Short names for `setup.sh` and the build and test commands. Plain `make` runs `./setup.sh everything`; what setting up needs goes in `setup.sh`, not here. |
 | `scripts/` | `tv-install.sh`, `ipad-install.sh`, `mac-install.sh`, `mac-icon.swift`, `release.sh`, `make-gif.swift`. |
 
@@ -206,7 +207,7 @@ has no focus handling to keep.
 - Features go through a pull request; the builders run once the
   `trigger-pr-builder` label is on. Each builds only its own app: the Android
   builder runs when `android/` changes, the iPad builder when `ios/` or `server/` changes, so
-  a pull request runs one, the other or both. Small fixes can go straight to
+  a pull request runs one, the other or both. The Windows builder runs the server's tests and `setup.ps1` when `server/` or `web/` changes, on `main` too. Small fixes can go straight to
   `main`.
 - Show UI changes with a short GIF, not a set of screenshots: record on the TV
   with `adb shell screenrecord --size 1280x720 /sdcard/k.mp4`, then

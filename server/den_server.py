@@ -16,6 +16,7 @@ with the code can see the list or play anything.
 """
 import argparse
 import base64
+import ctypes
 import errno
 import hashlib
 import hmac
@@ -697,6 +698,7 @@ class Handler(BaseHTTPRequestHandler):
 
 class Server(ThreadingHTTPServer):
     daemon_threads = True
+    allow_reuse_address = sys.platform != "win32"  # There it would let two servers have the same port.
 
     def __init__(self, config, pairing, host=""):
         self.config, self.pairing = config, pairing
@@ -724,7 +726,7 @@ class Server(ThreadingHTTPServer):
 
     @staticmethod
     def can_stay_awake():
-        return sys.platform == "darwin"
+        return sys.platform in ("darwin", "win32")
 
     def start_helpers(self):
         self.helping = True
@@ -837,8 +839,34 @@ def announce(config, port):
     return subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
+class Awake:
+    """Keeps Windows from sleeping. It does so only while the thread that asked is running, so this has one of its own."""
+
+    ON, SYSTEM = 0x80000000, 0x00000001  # ES_CONTINUOUS and ES_SYSTEM_REQUIRED.
+
+    def __init__(self):
+        self.over = threading.Event()
+        self.thread = threading.Thread(target=self._hold, daemon=True)
+        self.thread.start()
+
+    def _hold(self):
+        ask = ctypes.windll.kernel32.SetThreadExecutionState
+        ask(ctypes.c_uint(self.ON | self.SYSTEM))
+        self.over.wait()
+        ask(ctypes.c_uint(self.ON))
+
+    # Named as a process has them, for stop().
+    def terminate(self):
+        self.over.set()
+
+    def wait(self):
+        self.thread.join()
+
+
 def keep_awake():
-    """Stops a Mac from sleeping by itself while the server runs. The display can still sleep."""
+    """Stops a Mac or a Windows computer from sleeping by itself while the server runs. The display can still sleep."""
+    if sys.platform == "win32":
+        return Awake()
     if sys.platform == "darwin" and shutil.which("caffeinate"):
         return subprocess.Popen(["caffeinate", "-i", "-w", str(os.getpid())])
     return None
@@ -892,7 +920,7 @@ def parse_args(argv):
     p.add_argument("--reset", action="store_true", help="forget every paired device")
     p.add_argument("--reset-password", action="store_true", help="set the admin page back to admin/admin")
     p.add_argument("--report", action="store_true", help="for the Mac app: say how it goes in lines of JSON, and stop when the app closes")
-    p.add_argument("--allow-sleep", action="store_true", help="let this Mac sleep while sharing")
+    p.add_argument("--allow-sleep", action="store_true", help="let this computer sleep while sharing (a Mac or Windows)")
     return p.parse_args(argv)
 
 

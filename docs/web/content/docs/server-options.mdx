@@ -7,6 +7,8 @@ description: For a server you start in a Terminal window.
 python3 server/den_server.py --folder ~/Movies --name "Living room"
 ```
 
+On Windows, write `python` instead of `python3`.
+
 | Option | Or set | What |
 | --- | --- | --- |
 | `--folder PATH` | `DEN_MEDIA_DIR` | The folder to share. Repeat the option for several |
@@ -17,6 +19,6 @@ python3 server/den_server.py --folder ~/Movies --name "Living room"
 | | `DEN_LOOK_IN` | [Where to look](/docs/requests) for a title that is asked for. Set it each time |
 | `--reset` | | Forget every paired device |
 | `--reset-password` | | Set the admin password back to `admin` |
-| `--allow-sleep` | | Let a Mac sleep while sharing |
+| `--allow-sleep` | | Let a Mac or Windows computer sleep while sharing |
 
 All but `DEN_LOOK_IN`, `--reset` and `--reset-password` are remembered, also by [Den for the Mac](/docs/den-for-mac).

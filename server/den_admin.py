@@ -20,6 +20,7 @@ from pathlib import Path, PurePosixPath
 from urllib.parse import parse_qsl, quote, urlencode, urlsplit
 
 import den_provider
+from den_find import drives
 
 ADMIN_COOKIE = "den_admin"
 DEFAULT_USER = DEFAULT_PASSWORD = "admin"
@@ -32,6 +33,7 @@ DEBRID = ("real_debrid", "all_debrid", "torbox")
 LOCAL = "local"  # Play from the shared folders only.
 FIND = "find"  # What runs for a request, instead of a script's path: Den's own den_find.py.
 ID = r"[A-Za-z0-9_-]{1,64}"
+DRIVES = ":drives"  # What the folder picker asks for above every drive on Windows. No folder can have this name there.
 
 
 def digest(token):
@@ -1077,15 +1079,21 @@ class Admin:
         }
 
     def browse(self, path):
-        """The folders inside one folder, to pick from. Names only."""
+        """The folders inside one folder, to pick from. Names only. On Windows, the drives are above them all."""
+        if path == DRIVES and drives():
+            return {"path": "This computer", "parent": None, "folders": drives(), "drives": True}
         here = Path(path).expanduser() if path else Path.home()
         try:
             here = here.resolve(strict=True)
             with os.scandir(here) as found:
                 names = sorted((e.name for e in found if not e.name.startswith(".") and e.is_dir()), key=str.lower)
         except (OSError, ValueError, RuntimeError):
-            return {"path": str(here), "parent": str(here.parent), "folders": [], "error": "This computer can't open that folder."}
-        return {"path": str(here), "parent": str(here.parent) if here.parent != here else None, "folders": names[:2000]}
+            return {"path": str(here), "parent": self._above(here) or str(here), "folders": [], "error": "This computer can't open that folder."}
+        return {"path": str(here), "parent": self._above(here), "folders": names[:2000]}
+
+    @staticmethod
+    def _above(here):
+        return str(here.parent) if here.parent != here else DRIVES if drives() else None
 
     # ---- Changes
 

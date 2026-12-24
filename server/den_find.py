@@ -23,7 +23,8 @@ VIDEO = {".mkv", ".mp4", ".m4v", ".mov", ".avi", ".webm", ".ts", ".m2ts", ".mpg"
 SUBTITLE = {".srt", ".vtt", ".ass", ".ssa"}
 EXTRA = re.compile(r"(?:^|[ ._-])(?:sample|trailer|teaser|featurette)(?:[ ._-]|$)", re.I)
 # Backups, apps and photo libraries: large, and never where a film is kept.
-SKIP = (".app", ".backup", ".backupdb", ".previous", ".photoslibrary", ".fcpbundle", ".bundle", ".framework")
+SKIP = (".app", ".backup", ".backupdb", ".previous", ".photoslibrary", ".fcpbundle", ".bundle", ".framework",
+        "$recycle.bin", "system volume information")
 SPARE = 1 << 30  # Left free on the disk.
 SETTLED = 60  # Seconds a file has to have been left alone: it may still be downloading.
 
@@ -93,6 +94,14 @@ def key(name):
     return " ".join(re.split(r"[\W_]+", plain.lower())).strip()
 
 
+def drives():
+    """The drives of a Windows computer, such as D:\\. None anywhere else."""
+    if sys.platform != "win32":
+        return []
+    there = ctypes.windll.kernel32.GetLogicalDrives()  # A bit for each letter.
+    return [f"{chr(65 + n)}:\\" for n in range(26) if there >> n & 1]
+
+
 def places(env):
     """Where to look: (folders, whether they were chosen)."""
     chosen = [p for p in env.get("DEN_LOOK_IN", "").split(os.pathsep) if p]
@@ -100,11 +109,14 @@ def places(env):
         return [Path(p).expanduser() for p in chosen], True
     home = Path.home()
     found = [home / "Downloads", home / "Movies", home / "Videos"]
-    for drives in (Path("/Volumes"), Path("/media") / home.name, Path("/run/media") / home.name, Path("/mnt")):
+    for mounts in (Path("/Volumes"), Path("/media") / home.name, Path("/run/media") / home.name, Path("/mnt")):
         try:
-            found += sorted(d for d in drives.iterdir() if d.is_dir() and not d.is_symlink())
+            found += sorted(d for d in mounts.iterdir() if d.is_dir() and not d.is_symlink())
         except OSError:
             pass
+    # Not the one Windows is on: the folders above are where its films are.
+    own = env.get("SystemDrive", "C:").upper()
+    found += [Path(d) for d in drives() if d[:2] != own]
     return [p for p in found if p.is_dir()], False
 
 
