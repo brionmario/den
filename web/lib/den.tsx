@@ -6,7 +6,7 @@ import type { Title } from './catalog'
 import { current, group, nameKey, nameOf, same, type Item, type Mine, type Place, type Places, type Video } from './folder'
 import { load, store, useFound } from './found'
 import { linkTo } from './link'
-import { changes, EMPTY, MOST_NEWS, MOST_SEARCHES, spotKey, type Asked, type Kept, type News, type Spot } from './kept'
+import { changes, EMPTY, history, MOST_NEWS, MOST_SEARCHES, played, spotKey, type Asked, type Kept, type News, type Spot } from './kept'
 import { post } from './post'
 import { exchange, GUEST, keyFor, loadKept, RULES, useProfiles, type Everyone, type Profile, type Rules } from './profiles'
 
@@ -58,8 +58,16 @@ interface Den {
   refresh: () => Promise<void>
   places: Places
   keep: (title: Mine, video: Video, place: Place) => void
-  /** Titles an app took off Continue watching. */
+  /** Whether a movie or episode was watched. Undefined when it wasn't started, or while that isn't kept or shown. */
+  placeOf: (t: Title, at?: { season: number; episode: number }) => Place | undefined
+  /** Marks a movie or an episode as watched or not. Null while a history isn't kept or shown. */
+  mark: ((t: Title, done: boolean, at?: { season: number; episode: number }) => void) | null
+  /** Titles taken off Continue watching. Their places stay. */
   hidden: string[]
+  hide: (t: Title) => void
+  /** Titles watched, newest first. */
+  watched: Title[]
+  clearHistory: () => void
   /** What lets this account ask TMDB: '' when it can't, null while that isn't known yet. */
   tmdb: string | null
   watchlist: Title[]
@@ -308,7 +316,7 @@ function Own({ profile, children }: { profile: Profile | null; children: ReactNo
       delete old[f.item.id]
     }
     if (!Object.keys(moved).length) return
-    change((k) => ({ ...k, spots: { ...k.spots, ...Object.fromEntries(Object.entries(moved).filter(([key, s]) => !(k.spots[key]?.when >= s.when))) } }))
+    change((k) => ({ ...Object.entries(moved).filter(([key, s]) => !(k.spots[key]?.when >= s.when)).reduce((all, [, s]) => played(all, s), k), hidden: k.hidden }))
     store(keyFor(owner, 'places'), old)
   }, [settled, owner, mine, known, change])
   /** By file, which is how the pages ask. */
@@ -423,11 +431,28 @@ function Own({ profile, children }: { profile: Profile | null; children: ReactNo
   const keep = useCallback((t: Mine, f: Video, place: Place) => {
     if (!rules.history) return
     const spot: Spot = { ...place, title: brief(t), season: f.season, episode: f.episode }
-    change((k) => ({ ...k, spots: { ...k.spots, [spotKey(t.id, f.season, f.episode)]: spot }, hidden: k.hidden.filter((id) => id !== t.id) }))
+    change((k) => played(k, spot))
   }, [rules.history, change])
+  const remembers = rules.history && showing.history
+  const placeOf = useCallback((t: Title, at?: { season: number; episode: number }) => {
+    if (!remembers) return undefined
+    const own = find(t)
+    const file = own && (at ? own.files.find((f) => f.season === at.season && f.episode === at.episode) : own.files[0])
+    return kept.spots[spotKey(own?.id ?? t.id, at?.season, at?.episode)] ?? (file && spots[file.item.id]) ?? kept.spots[spotKey(t.id, at?.season, at?.episode)]
+  }, [remembers, find, kept.spots, spots])
+  // It isn't in the history, which is what was played.
+  const marking = useCallback((t: Title, done: boolean, at?: { season: number; episode: number }) => {
+    const title = brief(find(t) ?? t)
+    change((k) => ({ ...k, spots: { ...k.spots, [spotKey(title.id, at?.season, at?.episode)]: { at: 0, of: 0, done, when: Date.now(), title, ...at } } }))
+  }, [find, change])
+  const mark = remembers ? marking : null
+  const hide = useCallback((t: Title) => change((k) => (k.hidden.includes(t.id) ? k : { ...k, hidden: [...k.hidden, t.id] })), [change])
+  // As with the watchlist, what came from TMDB isn't shown while the account is locked.
+  const watched = useMemo(() => (remembers ? history(kept.seen).filter((t) => tmdb || (!t.tmdb && !t.adult)) : NOTHING), [remembers, kept.seen, tmdb])
+  const clearHistory = useCallback(() => change((k) => ({ ...k, seen: {} })), [change])
 
   // Kept while they aren't used, so turning them on again brings them back.
-  const places = rules.history && showing.history ? spots : NOWHERE
+  const places = remembers ? spots : NOWHERE
   const searches = showing.searches ? lastSearches : NOTHING
   const searched = useCallback((words: string) => {
     const q = words.trim().slice(0, 200)
@@ -470,8 +495,8 @@ function Own({ profile, children }: { profile: Profile | null; children: ReactNo
   }, [mine, places, ask])
 
   const value = useMemo(
-    () => ({ rules, open, unlock, lock, showing, show, searches, searched, clearSearches, status, mine, find, refresh, places, keep, hidden: kept.hidden, tmdb, watchlist, toggle, asked, queue, news, unseen, seeNews, clearNews, choose, play, playing, setPlaying, notice, setNotice }),
-    [rules, open, unlock, lock, showing, show, searches, searched, clearSearches, status, mine, find, refresh, places, keep, kept.hidden, tmdb, watchlist, toggle, asked, queue, news, unseen, seeNews, clearNews, choose, play, playing, notice],
+    () => ({ rules, open, unlock, lock, showing, show, searches, searched, clearSearches, status, mine, find, refresh, places, keep, placeOf, mark, hidden: kept.hidden, hide, watched, clearHistory, tmdb, watchlist, toggle, asked, queue, news, unseen, seeNews, clearNews, choose, play, playing, setPlaying, notice, setNotice }),
+    [rules, open, unlock, lock, showing, show, searches, searched, clearSearches, status, mine, find, refresh, places, keep, placeOf, mark, kept.hidden, hide, watched, clearHistory, tmdb, watchlist, toggle, asked, queue, news, unseen, seeNews, clearNews, choose, play, playing, notice],
   )
   return <Context.Provider value={value}>{children}</Context.Provider>
 }

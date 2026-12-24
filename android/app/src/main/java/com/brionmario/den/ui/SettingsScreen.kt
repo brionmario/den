@@ -407,7 +407,7 @@ private fun <T> ChoicePanel(
  * the same with or without focus.
  */
 @Composable
-internal fun SwitchRow(title: String, body: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+internal fun SwitchRow(title: String, body: String?, checked: Boolean, onChange: (Boolean) -> Unit) {
     var focused by remember { mutableStateOf(false) }
     Surface(
         onClick = { onChange(!checked) },
@@ -428,7 +428,7 @@ internal fun SwitchRow(title: String, body: String, checked: Boolean, onChange: 
         ) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(title, style = MaterialTheme.typography.titleSmall, color = if (focused) Palette.background else Palette.text)
-                if (focused) Text(body, style = MaterialTheme.typography.bodySmall, color = Palette.outline)
+                if (focused && body != null) Text(body, style = MaterialTheme.typography.bodySmall, color = Palette.outline)
             }
             Text(
                 if (checked) "On" else "Off",

@@ -103,6 +103,15 @@ main.page > .shelves { padding: 0; }
 .go { position: absolute; inset: 0; margin: auto; width: 48px; height: 48px; display: flex; align-items: center; justify-content: center; border-radius: 24px; background: rgba(var(--ground-rgb), .62); color: #fff; }
 .progress { position: absolute; left: 10px; right: 10px; bottom: 10px; height: 4px; border-radius: 2px; background: rgba(255, 255, 255, .32); overflow: hidden; }
 .progress i { display: block; height: 100%; background: var(--accent); }
+/* The button is over the card's corner, not in it: a button can't hold another. */
+.going { position: relative; }
+.going .poster { width: 100%; }
+.wide .row > .going { flex: 0 0 calc(var(--card) * 1.75); }
+.round.off { position: absolute; z-index: 1; top: 6px; right: 6px; width: 40px; min-height: 40px; background: rgba(var(--ground-rgb), .62); }
+.round.off .icon { width: 18px; height: 18px; }
+.heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.sure { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 8px 0 18px; }
+.sure p { flex: 1 1 260px; }
 .rank { flex: none; display: flex; align-items: flex-end; }
 .rank > span { flex: none; width: calc(var(--card) * .56); margin-right: calc(var(--card) * -.1); padding-bottom: 52px; text-align: right; font-size: calc(var(--card) * 1.02); font-weight: 800; line-height: .74; letter-spacing: -.08em; color: var(--ground); -webkit-text-stroke: 6px #77777e; paint-order: stroke fill; font-variant-numeric: lining-nums; }
 .rank:last-child > span { width: calc(var(--card) * .98); }
@@ -126,8 +135,11 @@ input::placeholder { color: #8e8e94; }
 /* Episodes */
 .episodes .chips { margin-bottom: 14px; }
 .episodes ol { list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(420px, 100%), 1fr)); gap: 8px 20px; }
-.episodes li button { width: 100%; height: 100%; align-items: flex-start; justify-content: flex-start; gap: 16px; padding: 10px; border-radius: 16px; background: none; color: var(--text); font-weight: 400; text-align: left; white-space: normal; }
-@media (hover: hover) { .episodes li button:hover { background: var(--surface) !important; } }
+.episodes li { display: flex; align-items: center; gap: 4px; }
+.episodes li > button:first-child { flex: 1; height: 100%; align-items: flex-start; justify-content: flex-start; gap: 16px; padding: 10px; border-radius: 16px; background: none; color: var(--text); font-weight: 400; text-align: left; white-space: normal; }
+@media (hover: hover) { .episodes li > button:first-child:hover { background: var(--surface) !important; } }
+.round.mark { flex: none; width: 44px; min-height: 44px; border-radius: 22px; background: none; color: var(--muted); }
+.round.mark[aria-pressed="true"] { background: var(--quiet); color: var(--text); }
 .still { position: relative; flex: 0 0 168px; aspect-ratio: 16 / 9; border-radius: 10px; overflow: hidden; background: var(--high); }
 .still > b { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 24px; }
 .still .go { width: 40px; height: 40px; }
@@ -250,11 +262,17 @@ legend { padding: 0; margin-bottom: 12px; font-size: 21px; font-weight: 700; }
 .controls { display: flex; align-items: center; gap: 12px; padding: max(10px, env(safe-area-inset-top)) 14px 10px; }
 .controls p { flex: 1; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .round { width: 48px; padding: 0 !important; background: var(--quiet); color: #fff; }
+@media (hover: hover) { .round:not(:disabled):hover { background-color: var(--quiet-high); } }
 .player > .error { padding: 16px 24px; text-align: center; }
 .player video { flex: 1; width: 100%; min-height: 0; background: #000; }
+/* Clear of the browser's own controls. */
+.next { position: absolute; right: max(20px, env(safe-area-inset-right)); bottom: calc(96px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 10px; max-width: calc(100% - 40px); padding: 18px; border-radius: 16px; background: rgba(var(--ground-rgb), .92); box-shadow: 0 12px 40px rgba(0, 0, 0, .5); }
+.next p { color: var(--muted); font-size: 14px; }
+.next div { display: flex; flex-wrap: wrap; gap: 8px; }
 
 @media (max-width: 700px) {
   h1 { font-size: 34px; }
+  .next { padding: 14px; } .next div button { flex: 1; padding: 0 14px; }
   .top { position: static; height: 0; }
   .top::before { display: none; }
   .brand { position: absolute; z-index: 3; top: max(16px, env(safe-area-inset-top)); left: var(--page); }

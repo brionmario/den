@@ -76,7 +76,7 @@ export function CatalogShelf({ title, kind, from = 'top', genre, ranked, without
 
 /** Videos left partway, newest first. A press goes on from there. */
 export function ContinueShelf() {
-  const { mine, places, hidden, play } = useDen()
+  const { mine, places, hidden, hide, play } = useDen()
   const items = mine
     .filter((t) => !hidden.includes(t.id))
     .map((t) => ({ t, video: current(t, places) }))
@@ -88,13 +88,17 @@ export function ContinueShelf() {
   return (
     <Shelf title="Continue watching" kind="wide">
       {items.map(({ t, video, place }) => (
-        <button key={t.id} className="poster" onClick={() => play(t, video.episode === undefined ? undefined : { season: video.season!, episode: video.episode })}>
+        <div key={t.id} className="going">
+        <button className="poster" onClick={() => play(t, video.episode === undefined ? undefined : { season: video.season!, episode: video.episode })}>
           <span className="art"><b>{t.name}</b><Picture src={t.background} /><span className="go"><Icon name="play" /></span>
             {partway(place) && <span className="progress"><i style={{ width: `${Math.min(100, (100 * place.at) / place.of)}%` }} /></span>}
           </span>
           <span className="name">{t.name}</span>
           <small>{[label(video), partway(place) ? `${Math.max(1, Math.round((place.of - place.at) / 60))} min left` : 'Next episode'].filter(Boolean).join(' · ')}</small>
         </button>
+        {/* Its place stays, and playing it brings it back. */}
+        <button className="round off" aria-label={`Remove ${t.name} from Continue watching`} title="Remove from Continue watching" onClick={() => hide(t)}><Icon name="close" /></button>
+        </div>
       ))}
     </Shelf>
   )

@@ -25,17 +25,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.brionmario.den.BuildConfig
 import com.brionmario.den.DenApp
+import com.brionmario.den.drawings.DenLogo
 import com.brionmario.den.data.AppRelease
-import com.brionmario.den.R
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
@@ -51,7 +48,7 @@ internal fun AboutGroup(app: DenApp, updateButton: FocusRequester, onOpenUpdate:
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             Box(Modifier.size(56.dp).background(Palette.surfaceHigh, RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) {
-                Image(painterResource(R.drawable.ic_den_mark), contentDescription = null, modifier = Modifier.height(26.dp))
+                DenLogo(38.dp, Palette.colors)
             }
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("Den for Android TV", style = MaterialTheme.typography.headlineSmall, color = Palette.text)

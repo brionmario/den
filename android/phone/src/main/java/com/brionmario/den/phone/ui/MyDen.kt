@@ -21,6 +21,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.brionmario.den.data.historyTitles
+import com.brionmario.den.drawings.AvatarDisc
 import com.brionmario.den.model.Kind
 import com.brionmario.den.model.TitleDetail
 import com.brionmario.den.model.TitleRef
@@ -47,7 +48,7 @@ fun MyDenScreen(app: PhoneApp, open: (TitleRef) -> Unit, play: (TitleRef) -> Uni
     LazyColumn(contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(Spacing.section), modifier = Modifier.fillMaxSize()) {
         item(key = "who") {
             Row(
-                Modifier.fillMaxWidth().clickable(onClickLabel = "Switch profile") { app.choosingProfile = true }.padding(horizontal = Spacing.page, vertical = 8.dp),
+                Modifier.fillMaxWidth().clickable(onClickLabel = "Switch profile") { app.viewers.choosing.value = true }.padding(horizontal = Spacing.page, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
             ) {

@@ -40,7 +40,6 @@ import androidx.tv.material3.CardDefaults
 import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.Surface
 import com.brionmario.den.data.episodeLabel
-import com.brionmario.den.data.resumable
 import com.brionmario.den.data.timeLeft
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.Arrangement
@@ -93,11 +92,8 @@ import com.brionmario.den.model.PlayTarget
 import com.brionmario.den.model.Release
 import com.brionmario.den.model.TitleDetail
 import com.brionmario.den.model.TitleRef
-import com.brionmario.den.core.Checkpoint
-import com.brionmario.den.core.Episode
 import com.brionmario.den.core.Mark
 import com.brionmario.den.core.SeasonCount
-import com.brionmario.den.core.continueEpisode
 import com.brionmario.den.core.defaultSeason
 
 /** Detail: decide to watch this title (or episode). */
@@ -169,6 +165,8 @@ private fun DetailBody(
     val inLibrary = library.titles.any { it.title.id == title.id }
     val seasons = d.seasons
     val counts = remember(d) { seasons.map { s -> SeasonCount(s.toUInt(), d.episodesIn(s).size.toUInt()) } }
+    // A private account may keep no history, so there is nothing to mark.
+    val marks = app.account.state.collectAsState().value.marks
     val scope = rememberCoroutineScope()
     val page = rememberLazyListState()
     // The panel open over the page. Kept when a title from More like this is opened, so
@@ -350,7 +348,7 @@ private fun DetailBody(
                             if (inLibrary) "In watchlist" else "Watchlist",
                             if (trailer == null) firstRound else Modifier,
                         ) { app.library.toggle(title) }
-                        if (title.kind == Kind.Movie && primaryTarget != null) {
+                        if (title.kind == Kind.Movie && primaryTarget != null && marks) {
                             val watched = library.entry(title.id)?.watched == true
                             RoundAction(if (watched) R.drawable.ic_check else R.drawable.ic_watched, if (watched) "Watched" else "Mark watched") {
                                 app.library.setWatched(title.id, null, null, !watched)
@@ -404,7 +402,7 @@ private fun DetailBody(
                             up = seasonTab,
                         )
                         }
-                        focusedEpisode?.let { EpisodeDetails(title, it, library) }
+                        focusedEpisode?.let { EpisodeDetails(title, it, library, marks) }
                     }
                 }
             }
@@ -480,11 +478,12 @@ private fun EpisodeCard(
     onPlay: (PlayTarget) -> Unit,
 ) {
     val p = library.entry(title.id, e.season, e.episode)
+    val marks = app.account.state.collectAsState().value.marks
     val fraction = p?.takeIf { !it.watched && it.positionMs > 0 }?.durationMs?.takeIf { it > 0 }?.let { (p.positionMs.toFloat() / it).coerceIn(0f, 1f) }
     Column(Modifier.width(224.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Card(
             onClick = { onPlay(PlayTarget(title, e.season, e.episode)) },
-            onLongClick = { app.library.setWatched(title.id, e.season, e.episode, p?.watched != true) },
+            onLongClick = if (!marks) null else ({ app.library.setWatched(title.id, e.season, e.episode, p?.watched != true) }),
             modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).onFocusChanged { if (it.isFocused) onFocus(e) },
             shape = CardDefaults.shape(RoundedCornerShape(8.dp)),
             scale = CardDefaults.scale(focusedScale = 1.06f),
@@ -517,7 +516,7 @@ private fun EpisodeCard(
 
 /** Under the row: the focused episode's name, date, progress and story. */
 @Composable
-private fun EpisodeDetails(title: TitleRef, e: EpisodeInfo, library: LibraryData) {
+private fun EpisodeDetails(title: TitleRef, e: EpisodeInfo, library: LibraryData, marks: Boolean) {
     val p = library.entry(title.id, e.season, e.episode)
     val state = when {
         p?.watched == true -> "Watched"
@@ -529,7 +528,7 @@ private fun EpisodeDetails(title: TitleRef, e: EpisodeInfo, library: LibraryData
         val meta = listOfNotNull(e.released?.take(10)?.let { "Aired $it" }, state)
         if (meta.isNotEmpty()) Text(meta.joinToString("  ·  "), style = MaterialTheme.typography.bodySmall, color = Palette.muted)
         e.overview?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = Palette.text, maxLines = 3, overflow = TextOverflow.Ellipsis) }
-        Text("Hold OK on an episode to mark it watched or unwatched.", color = Palette.muted, style = MaterialTheme.typography.labelSmall)
+        if (marks) Text("Hold OK on an episode to mark it watched or unwatched.", color = Palette.muted, style = MaterialTheme.typography.labelSmall)
     }
 }
 

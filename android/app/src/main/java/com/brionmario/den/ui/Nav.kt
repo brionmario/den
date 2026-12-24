@@ -55,6 +55,13 @@ object Handoff {
 
     /** The playback speed of the episode just left for the next one, by title ID. */
     @Volatile var carriedSpeed: Pair<String, Float>? = null
+
+    /** Nothing goes over from one profile to the next. */
+    fun forgetCarried() {
+        carriedTracks = null
+        carriedSpeed = null
+        switched = null
+    }
 }
 
 /**
@@ -93,6 +100,7 @@ internal fun streamKey(s: StreamCandidate) = "${s.infoHash}:${s.fileIndex}"
 object Routes {
     const val HOME = "home"
     const val SEARCH = "search"
+    const val WHO = "who"
     const val DETAIL = "detail/{key}"
     const val RESUME = "resume/{key}"
     const val SOURCES = "sources/{key}"

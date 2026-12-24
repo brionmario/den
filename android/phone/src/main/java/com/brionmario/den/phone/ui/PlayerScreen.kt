@@ -85,6 +85,7 @@ import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
+import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
@@ -227,6 +228,7 @@ fun PlayerScreen(
     var fellBack by remember { mutableStateOf(false) }
     var reconnects by remember { mutableIntStateOf(0) }
     var reconnecting by remember { mutableStateOf(false) }
+    var shape by remember { mutableStateOf(0 to 0) }
 
     // Sideways and with the system bars away while the player is up; as before when it goes.
     val activity = LocalActivity.current
@@ -468,6 +470,10 @@ fun PlayerScreen(
                 trying = null
             }
 
+            override fun onVideoSizeChanged(size: VideoSize) {
+                shape = (size.width * size.pixelWidthHeightRatio).toInt() to size.height
+            }
+
             override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying }
 
             override fun onPlaybackParametersChanged(params: PlaybackParameters) {
@@ -682,7 +688,16 @@ fun PlayerScreen(
         onDispose { view.keepScreenOn = false }
     }
 
-    // Leaving the app pauses, so the film doesn't play on unseen, and saves.
+    // In the small window there is only the video.
+    val pip = rememberPip(playing, shape.first, shape.second, onToggle = ::togglePause)
+    LaunchedEffect(pip.on) {
+        if (!pip.on) return@LaunchedEffect
+        controls = false
+        sheet = null
+    }
+
+    // Leaving the app pauses, so the film doesn't play on unseen, and saves. In the small window it is still seen;
+    // closing that comes here too.
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
         player.pause()
         save()
@@ -737,6 +752,8 @@ fun PlayerScreen(
             CircularProgressIndicator(Modifier.align(Alignment.Center).size(48.dp), color = Palette.accentHigh, strokeWidth = 3.dp)
         }
 
+        if (pip.on) return@Box
+
         jump?.let { (direction, _) ->
             Box(
                 Modifier.align(if (direction < 0) Alignment.CenterStart else Alignment.CenterEnd).padding(horizontal = 64.dp)
@@ -766,6 +783,7 @@ fun PlayerScreen(
                 },
                 onTracks = { sheet = Sheet.Tracks },
                 onSpeed = { sheet = Sheet.Speed },
+                onPip = pip.enter,
                 onSources = if (hasSources) ({ toSources() }) else null,
                 onNext = { next?.let { goNext(it) } },
             )
@@ -920,6 +938,8 @@ private fun Controls(
     onScrubDone: () -> Unit,
     onTracks: () -> Unit,
     onSpeed: () -> Unit,
+    /** Null on a phone without Picture in Picture. */
+    onPip: (() -> Unit)?,
     /** Null when there are none to change to: a file from the folder and no debrid account. */
     onSources: (() -> Unit)?,
     onNext: () -> Unit,
@@ -931,6 +951,7 @@ private fun Controls(
                 Text(title, color = Color.White, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 subtitle?.let { Text(it, color = Color.White.copy(alpha = 0.75f), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis) }
             }
+            if (onPip != null) IconButton(onClick = onPip) { AppIcon(R.drawable.ic_pip, contentDescription = "Picture in Picture", tint = Color.White) }
         }
         Row(Modifier.align(Alignment.Center), horizontalArrangement = Arrangement.spacedBy(48.dp), verticalAlignment = Alignment.CenterVertically) {
             RoundButton(R.drawable.ic_replay, "Back 10 seconds", 52) { onSeekBy(-SEEK_STEP_MS) }

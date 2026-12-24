@@ -14,7 +14,7 @@ export function TitlePage() {
   const params = useSearchParams()
   const id = params.get('id') ?? ''
   const kind = asKind(params.get('kind'))
-  const { mine, find, places, play, asked, queue, status, tmdb: pass } = useDen()
+  const { mine, find, places, play, asked, queue, status, placeOf, mark, tmdb: pass } = useDen()
   const onTmdb = tmdb.numberOf(kind, id) !== null
   const listed = onTmdb || /^tt\d+$/.test(id)
   // One of TMDB's shows only while the account may ask there. One of IMDb's is asked of TMDB when the catalog hasn't got it.
@@ -42,6 +42,7 @@ export function TitlePage() {
   const own = find(seen)
   const next = own && current(own, places)
   const place = next && partway(places[next.item.id])
+  const watched = placeOf(seen)?.done
   const wanted = /^tt\d+$/.test(seen.id) || !seen.tmdb  // Else it can't go on the request list.
   const requested = !own && asked.some((a) => same(a, seen))
   const coming = queue?.some((q) => q.id === seen.id && q.state === 'working') && stage(queue, seen.id)
@@ -57,6 +58,7 @@ export function TitlePage() {
             {(own || wanted) && <button onClick={() => play(seen)}><Icon name="play" />{place ? 'Resume' : 'Play'}{next && label(next) ? ` ${label(next)}` : ''}</button>}
             {place && next && <button className="quiet" onClick={() => play(seen, next.episode === undefined ? undefined : { season: next.season!, episode: next.episode }, true)}>Start over</button>}
             <Watchlist title={seen} />
+            {kind === 'movie' && mark && <button className="quiet" aria-pressed={!!watched} onClick={() => mark(seen, !watched)}>{watched && <Icon name="check" />}{watched ? 'Watched' : 'Mark watched'}</button>}
             {data?.trailer && <a className="button quiet" href={`https://www.youtube.com/watch?v=${data.trailer}`} target="_blank" rel="noreferrer">Trailer</a>}
           </div>
           {status === 'ready' && <p className="where">{own ? <><Icon name="check" />In your folder</> : requested ? (coming ? `${coming.words}${coming.percent ? `, ${coming.percent}%` : ''}` : 'On the request list') : wanted ? 'Not in your folder. Press Play to ask for it.' : 'Not in your folder'}</p>}
@@ -75,7 +77,7 @@ export function TitlePage() {
 
 /** The folder's episodes when it has the show, else every one, to ask for. */
 function Episodes({ title, data, own }: { title: Title; data?: Detail; own?: Mine }) {
-  const { places, play } = useDen()
+  const { places, play, placeOf, mark } = useDen()
   const all = data?.episodes ?? []
   const known = (s: number, e: number) => all.find((x) => x.season === s && x.episode === e)
   const list: Episode[] = own
@@ -96,8 +98,7 @@ function Episodes({ title, data, own }: { title: Title; data?: Detail; own?: Min
       )}
       <ol>
         {list.filter((e) => e.season === season).map((e) => {
-          const file = own?.files.find((f) => f.season === e.season && f.episode === e.episode)
-          const p = file && places[file.item.id]
+          const p = placeOf(title, e)
           return (
             <li key={e.episode}>
               <button onClick={() => play(title, { season: e.season, episode: e.episode })}>
@@ -106,6 +107,7 @@ function Episodes({ title, data, own }: { title: Title; data?: Detail; own?: Min
                 </span>
                 <span className="text"><b>{e.episode}. {e.name}</b>{p?.done && <small>Watched</small>}{e.about && <span className="plot">{e.about}</span>}</span>
               </button>
+              {mark && <button className="round mark" aria-pressed={!!p?.done} aria-label={`Episode ${e.episode} watched`} title={p?.done ? 'Mark not watched' : 'Mark watched'} onClick={() => mark(title, !p?.done, { season: e.season, episode: e.episode })}><Icon name="check" /></button>}
             </li>
           )
         })}

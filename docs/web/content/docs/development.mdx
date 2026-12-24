@@ -10,10 +10,11 @@ accepts.
 
 | Path | What |
 | --- | --- |
-| `android/shared` | What the TV and phone apps share: everything below except screens. Unit tested. |
-| `android/app/.../ui` | The TV app: Compose for TV screens. `Theme.kt` holds `Palette` and `Spacing`. |
+| `android/shared` | What the TV and phone apps share: everything below except screens, and two drawings, the logo and the animals (`drawings/`). Unit tested. |
+| `android/app/.../ui` | The TV app: Compose for TV screens. `Theme.kt` holds `Palette` and `Spacing`. `Palette` follows the profile's accent colour; focus is white in every accent. |
 | `android/phone/.../ui` | The phone app: Material 3 touch screens, with its own `Palette` and `Spacing` in `Theme.kt`. `Palette` follows the profile's accent colour. |
-| `android/shared/.../data/Profiles.kt`, `Kept.kt`, `AppTheme.kt` | Who is watching, what each keeps on every device, and the theme with its accents. The phone app uses them, with the same names, animals and colours as iOS and the web version; `PhoneApp.use` swaps the `KeptStore`. The TV app has neither yet. |
+| `android/shared/.../data/Profiles.kt`, `Kept.kt`, `AppTheme.kt` | Who is watching, what each keeps on every device, and the theme with its accents, with the same names, animals and colours as iOS and the web version. |
+| `android/shared/.../data/Viewers.kt` | Who is watching in the phone and TV apps: opens each profile's `KeptStore`, `use` swaps them, and `followAccount` keeps them the same as the computer's. |
 | `android/shared/.../providers` | One class per service (catalogs, stream addons, debrid, IntroDB). |
 | `android/shared/.../data` | Catalog, playback resolver, library, settings, the pass to the computer, `Http`. |
 | `android/shared/.../model` | Plain rules in Kotlin, such as `SkipRule`. Unit tested. |
@@ -147,9 +148,9 @@ has no focus handling to keep.
   for the same reason as the script. Git ignores all of them but `default`, since they can hold a key. What they sign in with can be in
   `server/store/.env` instead, a `NAME=value` on each line, also ignored: `den_provider.py` puts it in their environment for each run. `den_find.py` never goes online, and has
   the name rules of `web/lib/names.ts`; change them together.
-  `/api/requests/ready` clears only the asker's own part. Every app polls while it is open. The bell (`web/components/Bell.tsx`, `RequestScreens.swift`, the phone's `ui/Requests.kt`) shows
+  `/api/requests/ready` clears only the asker's own part. Every app polls while it is open. The bell (`web/components/Bell.tsx`, `RequestScreens.swift`, `ui/Requests.kt` in the phone and TV apps) shows
   that queue for what this profile asked for, and what became ready, which is kept with the profile. `RequestList` in Swift and Kotlin has
-  the rules and words of the web version: change the three together. The TV has the popup and an *Asked for* row, but no bell. Search asks the
+  the rules and words of the web version: change the three together. The TV also has an *Asked for* row on Home. Search asks the
   viewer's catalog for the words typed, and Home, Movies and Shows load its rows, in
   folder mode too.
 - The computer has the only list of profiles, and an account is one of them, by its ID. `main` is the Guest: always there, for
@@ -170,10 +171,10 @@ has no focus handling to keep.
   `adult` is set on the admin page. TMDB's lists and searches go out with `include_adult=true` only when `X-Den-Open` came from a
   private account with `adult` on, else `false`, whatever the app sent (`adult_query`). `GET /api/settings` says
   `adult` to such an open account only, never to a locked one, and only with a TMDB key. The web version then asks TMDB too
-  (`tmdb.ts`, `tmdb` in `den.tsx`); otherwise it uses Cinemeta alone. The iPhone, iPad and phone apps add *More from TMDB* to Search. A title from there has `tmdb`, and shows only while the account
+  (`tmdb.ts`, `tmdb` in `den.tsx`); otherwise it uses Cinemeta alone. The iPhone, iPad, phone and TV apps add *More from TMDB* to Search. A title from there has `tmdb`, and shows only while the account
   is open. Without an IMDb ID it can't be asked for, since `Accounts` hides what is fetched by that ID.
   `Accounts` in `den_admin.py` keeps them, and who asked for each title. `/api/library?profile=` leaves out titles
-  that only private accounts, or ones that don't share, asked for; without a profile, as the TV app calls it, all of those.
+  that only private accounts, or ones that don't share, asked for; without a profile, as an older app calls it, all of those.
   `Accounts.shared` holds the ones of a private account that the owner lets everyone see. Someone whose profile was
   removed no longer counts as having asked, unless nobody else did.
   A device says which profile it is, so only a private account's password protects anything: it has its own hash and
@@ -183,7 +184,7 @@ has no focus handling to keep.
   The apps keep the token in memory only, so closing the app locks the account.
   An app shows only *More options* at the end of a private profile (`More.tsx`, `MoreOptions` in the apps): never say there what it is for, or let
   an answer to anyone else say that a private account has or waits for a title. What only a private account has stays hidden when it is
-  removed. The TV app has no profiles, so none of this.
+  removed. The TV app does the same.
 - The admin page is closed until `admin`/`admin` is replaced: keys, folders and
   devices answer 401 before that. Five wrong passwords close sign-in for a minute.
 - Each paired device has its own pass, kept by the server as a hash, so one can

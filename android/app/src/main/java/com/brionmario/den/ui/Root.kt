@@ -10,17 +10,19 @@ import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -35,13 +37,12 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -50,7 +51,6 @@ import androidx.navigation.compose.rememberNavController
 import androidx.tv.material3.Icon
 import androidx.tv.material3.IconButton
 import androidx.tv.material3.IconButtonDefaults
-import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Tab
 import androidx.tv.material3.TabDefaults
 import androidx.tv.material3.TabRow
@@ -59,6 +59,7 @@ import androidx.tv.material3.Text
 import coil3.SingletonImageLoader
 import coil3.request.ImageRequest
 import com.brionmario.den.DenApp
+import com.brionmario.den.drawings.DenLogo
 import com.brionmario.den.R
 import com.brionmario.den.data.ResumeLink
 import com.brionmario.den.data.knownTitle
@@ -77,13 +78,54 @@ private enum class TopTab(val label: String) { Home("Home"), Movies("Movies"), S
 private val tabs = TopTab.entries
 
 private const val PAGE_FADE_MS = 150
+private val LOGO_WIDTH = 47.dp
 
+/** The app, for the profile in use; with more than one, it first asks who is watching. */
 @Composable
 fun DenRoot(
     app: DenApp,
     link: MutableStateFlow<ResumeLink?>,
     /** Den came back after Android ended it: Home starts on Continue watching, on what was being watched. */
     focusContinue: Boolean = false,
+) {
+    val profiles by app.profiles.state.collectAsState()
+    val address = app.folder.state.collectAsState().value.address?.id
+    val waiting = app.requests.state.collectAsState().value.waiting.map { it.ref.id }
+    val notice by app.asks.notice.collectAsState()
+    // When one of these changes the computer is asked, or told, again at once.
+    WhileShown(profiles.currentId, address, waiting, notice?.asked?.id, notice == null) { app.asks.follow() }
+    WhileShown(profiles.currentId, address) { app.viewers.followAccount() }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { app.viewers.leave() }
+    // A home screen's link is about the profile in use, so nobody is asked who is watching.
+    val pending by link.collectAsState()
+    LaunchedEffect(pending) { if (pending != null) app.viewers.choosing.value = false }
+    // Someone was picked, so the page under it has to be given focus.
+    var picked by remember { mutableStateOf(false) }
+    if (app.viewers.choosing.collectAsState().value) {
+        SideEffect { picked = true }
+        WhoScreen(app)
+    } else key(profiles.currentId) {
+        // Another profile starts afresh: its own pages, places and lists.
+        Pages(app, link, focusContinue && !picked, takeFocus = picked) { picked = true }
+    }
+}
+
+/** Runs [work] while the app is on screen, and afresh when one of [keys] changes. */
+@Composable
+private fun WhileShown(vararg keys: Any?, work: suspend () -> Unit) {
+    val owner = LocalLifecycleOwner.current
+    LaunchedEffect(owner, *keys) { owner.repeatOnLifecycle(Lifecycle.State.STARTED) { work() } }
+}
+
+@Composable
+private fun Pages(
+    app: DenApp,
+    link: MutableStateFlow<ResumeLink?>,
+    focusContinue: Boolean,
+    /** Focus starts on Home's tab, as "Who's watching?" had it. */
+    takeFocus: Boolean,
+    /** Another profile was picked from here. */
+    onPick: () -> Unit,
 ) {
     val nav = rememberNavController()
     var continueFocus by remember { mutableStateOf(focusContinue) }
@@ -92,6 +134,14 @@ fun DenRoot(
     // focused tab selects itself and the tab row would otherwise restore Home.
     var pendingTab by rememberSaveable { mutableStateOf<Int?>(null) }
     val tabFocus = remember { tabs.map { FocusRequester() } }
+    val profileFocus = remember { FocusRequester() }
+    // "Who's watching?" was opened from the top bar: Back from it lands on its button.
+    var fromWho by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        if (!takeFocus) return@LaunchedEffect
+        withFrameNanos { }
+        runCatching { tabFocus[tab].requestFocus() }
+    }
     // Each tab keeps its own scroll position and state while you move between tabs.
     val tabState = rememberSaveableStateHolder()
     // A press opens one page: a second one that lands while that page is still coming in
@@ -150,6 +200,13 @@ fun DenRoot(
             val scope = rememberCoroutineScope()
             val activity = LocalActivity.current
 
+            LaunchedEffect(Unit) {
+                if (!fromWho) return@LaunchedEffect
+                withFrameNanos { }
+                runCatching { profileFocus.requestFocus() }
+                fromWho = false
+            }
+
             // Back in a tab goes to the top bar; Back in the top bar asks before leaving.
             BackHandler {
                 if (barFocused) {
@@ -169,7 +226,7 @@ fun DenRoot(
                         .padding(start = 48.dp, top = 20.dp, end = 48.dp, bottom = 8.dp)
                         .onFocusChanged { barFocused = it.hasFocus }
                         // Coming up from the content lands on the tab you were on, not the nearest item.
-                        .focusProperties { onEnter = { tabFocus[tab].requestFocus() } }
+                        .focusProperties { onEnter = { (if (fromWho) profileFocus else tabFocus[tab]).requestFocus() } }
                         .focusGroup(),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -178,7 +235,7 @@ fun DenRoot(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Icon(painterResource(R.drawable.ic_den_mark), contentDescription = "Den", tint = Color.Unspecified, modifier = Modifier.height(32.dp))
+                        DenLogo(LOGO_WIDTH, Palette.colors)
                     }
                     IconButton(
                         onClick = { if (settled()) nav.navigate(Routes.SEARCH) },
@@ -206,6 +263,11 @@ fun DenRoot(
                                 Text(t.label, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
                             }
                         }
+                    }
+                    Spacer(Modifier.weight(1f))
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        BellButton(app, openTitle)
+                        ProfileButton(app, Modifier.focusRequester(profileFocus)) { if (settled()) { fromWho = true; nav.navigate(Routes.WHO) } }
                     }
                 }
                 LaunchedEffect(pendingTab) {
@@ -236,6 +298,7 @@ fun DenRoot(
                 }
             }
         }
+        composable(Routes.WHO) { WhoScreen(app, onPick = { onPick(); nav.popBackStack() }) }
         composable(Routes.SEARCH) { SearchScreen(app, openTitle, openCategory) }
         composable(Routes.CATEGORY) { entry ->
             val category = entry.arguments?.getString("key")?.let(Handoff::category)
@@ -385,11 +448,17 @@ fun DenRoot(
     LaunchedEffect(here) { app.asks.playing = here == Routes.PLAYER }
     notice?.takeIf { here != Routes.PLAYER }?.let { NoticeDialog(app, it) { title -> nav.navigate(Routes.detail(Handoff.title(title))) } }
 
-    // Follows what was asked for while Den is on screen. When one of these changes the computer is asked again at once.
-    val owner = LocalLifecycleOwner.current
-    val address = app.folder.state.collectAsState().value.address?.id
-    val waiting = app.requests.state.collectAsState().value.waiting.map { it.ref.id }
-    LaunchedEffect(owner, address, waiting, notice?.asked?.id, notice == null) { owner.repeatOnLifecycle(Lifecycle.State.STARTED) { app.asks.follow() } }
+    DisposableEffect(Unit) { onDispose { app.asks.playing = false } }
+
+    // A private account was closed: the pages open may be about something that is hidden now. A video plays on, and
+    // the profile being edited stays, with only the tabs under it.
+    val closings by app.viewers.closings.collectAsState()
+    var closed by remember { mutableIntStateOf(closings) }
+    LaunchedEffect(closings, here) {
+        if (closed == closings || here == Routes.PLAYER) return@LaunchedEffect
+        closed = closings
+        if (here != Routes.WHO) nav.popBackStack(Routes.HOME, inclusive = false)
+    }
 
     // A resume link from a home screen: the Resume screen, then its sources, which start
     // the release played last on their own (or stay up to pick one) and resume where it was.

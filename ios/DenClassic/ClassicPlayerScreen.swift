@@ -90,9 +90,17 @@ struct PlayerScreen: View {
                                 .transition(.opacity)
                         }
                         if model.upNext, let label = model.nextLabel, let next = model.next {
-                            ClassicUpNext(label: label) { model.goNext(next) } dismiss: { model.dismissUpNext() }
+                            ClassicUpNext(label: label, seconds: model.upNextLeft) { model.goNext(next) } dismiss: { model.dismissUpNext() }
                                 .padding(32)
                                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                        } else if let s = model.skipped {
+                            corner(model) {
+                                Button("\(s.kind.doneLabel) · \(s.kind.watchLabel)") { model.watchSkipped() }.buttonStyle(.borderedProminent).tint(Palette.accent).foregroundColor(Palette.onAccent)
+                            }
+                        } else if let s = model.skippable {
+                            corner(model) {
+                                Button(s.kind.skipLabel) { model.skip(s) }.buttonStyle(.borderedProminent).tint(Palette.accent).foregroundColor(Palette.onAccent)
+                            }
                         }
                     }
                 }
@@ -101,6 +109,15 @@ struct PlayerScreen: View {
                 .task(id: model.playing) { await model.scheduleHide() }
             }
         }
+    }
+
+    /// Bottom right, above the time bar while the controls are up.
+    private func corner<Content: View>(_ model: ClassicPlayerModel, @ViewBuilder _ content: () -> Content) -> some View {
+        content()
+            .controlSize(.large)
+            .padding(32)
+            .padding(.bottom, model.controls ? 48 : 0)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
     }
 
     private func subtitleSize(_ model: ClassicPlayerModel, _ size: CGSize) -> CGFloat {
@@ -183,6 +200,8 @@ private struct ClassicControls: View {
                         }
                         Spacer()
                         if !model.subtitleChoices.isEmpty { subtitles }
+                        if model.audioChoices.count > 1 { audio }
+                        speed
                         ClassicButton(symbol: model.fill ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
                                       label: model.fill ? "Fit to screen" : "Fill screen") { model.fill.toggle(); model.touch() }
                     }
@@ -215,14 +234,43 @@ private struct ClassicControls: View {
                     }
                 }
             }
-        } label: {
-            Image(systemName: model.subtitle == nil ? "captions.bubble" : "captions.bubble.fill")
-                .font(.system(size: 20, weight: .semibold))
-                .foregroundColor(.white)
-                .frame(width: 48, height: 48)
-                .background(Circle().fill(Color.black.opacity(0.35)))
-        }
+        } label: { menuLabel(model.subtitle == nil ? "captions.bubble" : "captions.bubble.fill") }
         .accessibilityLabel("Subtitles")
+    }
+
+    private var audio: some View {
+        Menu {
+            ForEach(model.audioChoices, id: \.self) { option in
+                WithPerceptionTracking {
+                    Button { model.chooseAudio(option) } label: {
+                        if model.audio == option { Label(option.displayName, systemImage: "checkmark") } else { Text(option.displayName) }
+                    }
+                }
+            }
+        } label: { menuLabel("waveform") }
+        .accessibilityLabel("Audio")
+    }
+
+    private var speed: some View {
+        Menu {
+            ForEach(ClassicTiming.speeds, id: \.self) { s in
+                WithPerceptionTracking {
+                    Button { model.setSpeed(s) } label: {
+                        if model.speed == s { Label(classicSpeed(s), systemImage: "checkmark") } else { Text(classicSpeed(s)) }
+                    }
+                }
+            }
+        } label: { menuLabel("speedometer") }
+        .accessibilityLabel("Speed")
+        .accessibilityValue(classicSpeed(model.speed))
+    }
+
+    private func menuLabel(_ symbol: String) -> some View {
+        Image(systemName: symbol)
+            .font(.system(size: 20, weight: .semibold))
+            .foregroundColor(.white)
+            .frame(width: 48, height: 48)
+            .background(Circle().fill(Color.black.opacity(0.35)))
     }
 
     private var timeBar: some View {
@@ -266,13 +314,14 @@ private struct ClassicButton: View {
 
 private struct ClassicUpNext: View {
     let label: String
+    let seconds: Int
     let play: () -> Void
     let dismiss: () -> Void
 
     var body: some View {
         WithPerceptionTracking {
             VStack(alignment: .leading, spacing: 12) {
-                Text("Up next").font(.subheadline.weight(.semibold)).foregroundColor(.white.opacity(0.75))
+                Text("Next episode in \(seconds) s").font(.subheadline.weight(.semibold)).foregroundColor(.white.opacity(0.75))
                 Text(label).font(.headline).foregroundColor(.white).lineLimit(2)
                 HStack(spacing: 12) {
                     Button("Play now", action: play).buttonStyle(.borderedProminent).tint(Palette.accent)

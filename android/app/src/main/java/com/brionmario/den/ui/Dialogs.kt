@@ -56,6 +56,8 @@ fun ConfirmDialog(
     onSecond: () -> Unit,
     onDismiss: () -> Unit,
     wide: Boolean = false,
+    /** False when something in [content] takes focus itself. */
+    focusFirst: Boolean = true,
     /** Between the words and the answers. */
     content: @Composable () -> Unit = {},
 ) {
@@ -86,14 +88,14 @@ fun ConfirmDialog(
                 Icon(painterResource(icon), contentDescription = null, tint = Palette.accent, modifier = Modifier.size(20.dp))
             }
             Text(title, style = MaterialTheme.typography.titleLarge, color = Palette.text, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 4.dp))
-            Text(body, style = MaterialTheme.typography.bodySmall, color = Palette.muted, textAlign = TextAlign.Center)
+            if (body.isNotEmpty()) Text(body, style = MaterialTheme.typography.bodySmall, color = Palette.muted, textAlign = TextAlign.Center)
             content()
             Spacer(Modifier.height(4.dp))
             DialogButton(first, onFirst, Modifier.focusRequester(firstFocus))
             if (second != null) DialogButton(second, onSecond)
         }
     }
-    LaunchedEffect(Unit) { runCatching { firstFocus.requestFocus() } }
+    LaunchedEffect(Unit) { if (focusFirst) runCatching { firstFocus.requestFocus() } }
 }
 
 private val OK_KEYS = setOf(Key.DirectionCenter, Key.Enter, Key.NumPadEnter)

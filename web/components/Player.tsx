@@ -13,6 +13,11 @@ const vtt = (text: string) => 'WEBVTT\n\n' + text.replace(/^\uFEFF/, '').replace
 /** What is in a file, and whether the computer can convert it. */
 const ask = (file: string): Promise<About> => fetch(`${file}/play/about`).then((r) => (r.ok ? r.json() : { convert: false })).catch(() => ({ convert: false }))
 
+/** Seconds before the end that the next episode is offered, and how long its countdown is. */
+const BEFORE_END = 30, COUNT = 10
+/** Whether the video is alone on the screen or in a small window, where nothing else of the page shows. */
+const alone = (v: HTMLVideoElement) => !!document.fullscreenElement || document.pictureInPictureElement === v || (v as { webkitDisplayingFullscreen?: boolean }).webkitDisplayingFullscreen === true || (v as { webkitPresentationMode?: string }).webkitPresentationMode === 'picture-in-picture'
+
 /** The browser's own player over the page, which knows what each device can do with full screen and AirPlay. */
 export function Player({ playing: { title, video, fromStart } }: { playing: Playing }) {
   const { places, keep, setPlaying, refresh } = useDen()
@@ -32,6 +37,9 @@ export function Player({ playing: { title, video, fromStart } }: { playing: Play
   const file = `/file/${video.item.id}`
   /** The file as it is, or converted by the computer while it plays. Null until that is known. */
   const [how, setHow] = useState<'file' | 'converted' | null>(USUAL.includes(ext) ? 'file' : null)
+
+  /** The countdown to the next episode. Null until the end is near; false once it was sent away. */
+  const [left, setLeft] = useState<number | null | false>(null)
 
   const save = useCallback((done = false) => {
     const v = view.current
@@ -58,6 +66,24 @@ export function Player({ playing: { title, video, fromStart } }: { playing: Play
       before?.focus?.()
     }
   }, [save, close])
+
+  // It waits while the video is paused, or shows without the page: there the next one starts when this one ends.
+  const counting = typeof left === 'number'
+  useEffect(() => {
+    if (!counting) return
+    const timer = setInterval(() => {
+      const v = view.current
+      if (v && !v.paused && !alone(v)) setLeft((n) => (typeof n === 'number' ? Math.max(0, n - 1) : n))
+    }, 1000)
+    return () => clearInterval(timer)
+  }, [counting])
+  useEffect(() => { if (left === 0) { save(); goOn() } }, [left, save, goOn])
+  const near = (v: HTMLVideoElement) => {
+    if (!next || !Number.isFinite(v.duration) || v.duration <= BEFORE_END * 4) return
+    const soon = v.duration - v.currentTime <= BEFORE_END
+    if (soon && left === null) setLeft(COUNT)
+    if (!soon && left !== null) setLeft(null)  // Gone back to an earlier part.
+  }
 
   useEffect(() => {
     let live = true
@@ -166,11 +192,21 @@ export function Player({ playing: { title, video, fromStart } }: { playing: Play
       <video
         ref={view} src={how === 'file' ? `${file}/video.${encodeURIComponent(ext)}` : undefined} controls playsInline autoPlay preload="metadata"
         onLoadedMetadata={(e) => { if (start.current) e.currentTarget.currentTime = start.current.at }}
-        onTimeUpdate={(e) => { if (Math.abs(e.currentTarget.currentTime - saved.current) > 10) { saved.current = e.currentTarget.currentTime; save() } }}
+        onTimeUpdate={(e) => { near(e.currentTarget); if (Math.abs(e.currentTarget.currentTime - saved.current) > 10) { saved.current = e.currentTarget.currentTime; save() } }}
         onPause={() => save()} onEnded={() => { save(true); goOn() }} onError={(e) => { if (e.currentTarget.getAttribute('src')) void failed() }}
       >
         {tracks.map((t) => <track key={t.src} kind="subtitles" src={t.src} srcLang={t.lang} label={t.label} onError={() => { if (shown.current === t.src) setUnread(true) }} />)}
       </video>
+      {counting && next && !problem && (
+        <section className="next" aria-label="Next episode">
+          <p role="status">Next episode in <span aria-live="off">{left} s</span></p>
+          <b>{label(next)}</b>
+          <div>
+            <button className="quiet" onClick={() => setLeft(false)}>Watch credits</button>
+            <button onClick={() => { save(); goOn() }}><Icon name="play" />Play now</button>
+          </div>
+        </section>
+      )}
     </div>
   )
 }

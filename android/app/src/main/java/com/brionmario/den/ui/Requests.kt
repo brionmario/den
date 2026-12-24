@@ -1,5 +1,21 @@
 package com.brionmario.den.ui
 
+import android.text.format.DateFormat
+import android.text.format.DateUtils
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.key
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.tv.material3.IconButton
+import androidx.tv.material3.IconButtonDefaults
+import coil3.compose.AsyncImage
+import java.util.Date
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -51,13 +67,106 @@ import com.brionmario.den.data.RequestStage
 import com.brionmario.den.model.TitleRef
 import kotlinx.coroutines.launch
 
+/** Beside the profile in the top bar, with how many things are new or need an answer. Not there until a folder is connected. */
+@Composable
+internal fun BellButton(app: DenApp, open: (TitleRef) -> Unit) {
+    if (app.folder.state.collectAsState().value.address == null) return
+    val unseen = app.requests.state.collectAsState().value.unseen
+    var shown by remember { mutableStateOf(false) }
+    Box {
+        IconButton(
+            onClick = { shown = true },
+            modifier = Modifier.semantics { contentDescription = if (unseen > 0) "Notifications, $unseen new" else "Notifications" },
+            colors = IconButtonDefaults.colors(focusedContainerColor = Palette.focus, focusedContentColor = Palette.onFocus),
+        ) { Icon(painterResource(R.drawable.ic_bell), contentDescription = null) }
+        if (unseen > 0) Text(
+            if (unseen > 9) "9+" else "$unseen",
+            style = MaterialTheme.typography.labelSmall,
+            color = Palette.onAccent,
+            modifier = Modifier.align(Alignment.TopEnd).clearAndSetSemantics {}.background(Palette.accent, CircleShape).padding(horizontal = 5.dp),
+        )
+    }
+    if (shown) NewsDialog(app, onClose = { shown = false }, open)
+}
+
+/** Every title asked for and how it is coming along, then what became ready. The words are those of the phone and the web version. */
+@Composable
+private fun NewsDialog(app: DenApp, onClose: () -> Unit, open: (TitleRef) -> Unit) {
+    val list = app.requests
+    val state by list.state.collectAsState()
+    val empty = state.waiting.isEmpty() && state.ready.isEmpty()
+    val firstRow = remember { FocusRequester() }
+    // What comes while it is open has been seen too.
+    LaunchedEffect(state.unseen) { list.see() }
+    LaunchedEffect(Unit) { if (!empty) runCatching { firstRow.requestFocus() } }
+    ConfirmDialog(
+        icon = R.drawable.ic_bell,
+        title = "Notifications",
+        body = if (empty) "Nothing yet. When you play a title that isn't in your folder, how it is coming along shows here." else "",
+        first = "Close",
+        onFirst = onClose,
+        second = if (state.ready.isNotEmpty()) "Clear ready" else null,
+        onSecond = { list.clearNews(); onClose() },
+        onDismiss = onClose,
+        wide = true,
+        focusFirst = empty,
+    ) {
+        Column(Modifier.fillMaxWidth().heightIn(max = 260.dp).verticalScroll(rememberScrollState()).padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            val waiting = state.waiting.asReversed()
+            waiting.forEachIndexed { n, asked ->
+                val stage = state.stage(asked.ref.id)
+                key("a-" + asked.ref.id) {
+                    NewsRow(asked.ref, stage.line(), if (n == 0) Modifier.focusRequester(firstRow) else Modifier, strong = stage.choose || stage.failed, bar = stage.bar) {
+                        onClose()
+                        app.asks.open(FolderNotice.following(asked.ref, stage.failed))
+                    }
+                }
+            }
+            state.ready.forEachIndexed { n, news ->
+                key("n-" + news.ref.id) {
+                    NewsRow(news.ref, "Ready to watch · ${moment(news.at)}", if (n == 0 && waiting.isEmpty()) Modifier.focusRequester(firstRow) else Modifier) { onClose(); open(news.ref) }
+                }
+            }
+        }
+    }
+}
+
+/** The time of something today, else its day. */
+@Composable
+private fun moment(at: Long): String =
+    if (DateUtils.isToday(at)) DateFormat.getTimeFormat(LocalContext.current).format(Date(at))
+    else DateUtils.formatDateTime(LocalContext.current, at, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH or DateUtils.FORMAT_NO_YEAR)
+
+@Composable
+private fun NewsRow(title: TitleRef, words: String, modifier: Modifier, strong: Boolean = false, bar: RequestStage.Bar = RequestStage.Bar.None, onClick: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    Button(
+        onClick = onClick,
+        modifier = modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused },
+        scale = ButtonDefaults.scale(focusedScale = 1f),
+        shape = ButtonDefaults.shape(RoundedCornerShape(12.dp)),
+        colors = ButtonDefaults.colors(containerColor = Palette.raised, contentColor = Palette.text, focusedContainerColor = Palette.focus, focusedContentColor = Palette.onFocus),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+    ) {
+        Box(Modifier.size(36.dp, 54.dp).clip(RoundedCornerShape(6.dp)).background(Palette.surfaceHigh)) {
+            if (title.poster != null) AsyncImage(model = title.poster, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())
+        }
+        Column(Modifier.weight(1f).padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(title.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(words, style = MaterialTheme.typography.bodySmall, color = if (strong) (if (focused) Palette.accentOnFocus else Palette.accent) else if (focused) Palette.outline else Palette.muted)
+            if (bar != RequestStage.Bar.None) StepBar(bar, onFocus = focused)
+        }
+    }
+}
+
 /** The popup about a request: how the title asked for is coming along, which one to get, or what is ready. */
 @Composable
 internal fun NoticeDialog(app: DenApp, notice: FolderNotice, open: (TitleRef) -> Unit) {
     val list by app.requests.state.collectAsState()
     val asked = notice.asked
     val ready = notice.ready
-    val choices = asked?.let { list.queued(it.id) }?.choices.orEmpty()
+    val queued = asked?.let { list.queued(it.id) }
+    val choices = queued?.choices.orEmpty()
     val close = app.asks::close
     ConfirmDialog(
         icon = if (ready != null) R.drawable.ic_check else R.drawable.ic_folder,
@@ -73,7 +182,8 @@ internal fun NoticeDialog(app: DenApp, notice: FolderNotice, open: (TitleRef) ->
         when {
             asked == null -> {}
             choices.isNotEmpty() -> Choices(app, asked.id, choices)
-            list.queued(asked.id) != null -> Coming(asked.id, list.stage(asked.id))
+            // While downloads are hidden the title doesn't come up when it is here, so there is nothing more to wait for.
+            queued != null -> Coming(asked.id, if (list.hidden && queued.state == "done") RequestStage.READY else list.stage(asked.id))
         }
     }
 }
@@ -100,17 +210,24 @@ private fun Coming(id: String, stage: RequestStage) {
                 }
             }
         }
-        if (!stage.failed) Text("You can close this. Den says when it is ready to watch.", style = MaterialTheme.typography.bodySmall, color = Palette.muted)
+        if (!stage.failed && stage.step != RequestStage.STEPS.size) Text("You can close this. Den says when it is ready to watch.", style = MaterialTheme.typography.bodySmall, color = Palette.muted)
     }
 }
 
 @Composable
-private fun StepBar(bar: RequestStage.Bar) {
-    if (bar is RequestStage.Bar.At) return ProgressLine(bar.percent / 100f, Modifier.fillMaxWidth())
+private fun StepBar(bar: RequestStage.Bar, onFocus: Boolean = false) {
+    val track = if (onFocus) Palette.onFocus.copy(alpha = 0.2f) else Palette.outline
+    val fill = if (onFocus) Palette.accentOnFocus else Palette.accent
+    if (bar is RequestStage.Bar.At) {
+        Box(Modifier.fillMaxWidth().height(4.dp).background(track, RoundedCornerShape(2.dp))) {
+            Box(Modifier.fillMaxWidth(bar.percent / 100f).height(4.dp).background(fill, RoundedCornerShape(2.dp)))
+        }
+        return
+    }
     // Only moves its own layer, so nothing is laid out again while it runs.
     val at by rememberInfiniteTransition(label = "step").animateFloat(0f, 1f, infiniteRepeatable(tween(1_400, easing = LinearEasing)), label = "step")
-    Box(Modifier.fillMaxWidth().height(4.dp).clipToBounds().background(Palette.outline, RoundedCornerShape(2.dp))) {
-        Box(Modifier.fillMaxWidth(0.35f).height(4.dp).graphicsLayer { translationX = size.width * (at * 1.35f / 0.35f - 1f) }.background(Palette.accent, RoundedCornerShape(2.dp)))
+    Box(Modifier.fillMaxWidth().height(4.dp).clipToBounds().background(track, RoundedCornerShape(2.dp))) {
+        Box(Modifier.fillMaxWidth(0.35f).height(4.dp).graphicsLayer { translationX = size.width * (at * 1.35f / 0.35f - 1f) }.background(fill, RoundedCornerShape(2.dp)))
     }
 }
 

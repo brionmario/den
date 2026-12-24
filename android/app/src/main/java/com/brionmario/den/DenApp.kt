@@ -22,7 +22,11 @@ import com.brionmario.den.data.Releases
 import com.brionmario.den.data.Updater
 import com.brionmario.den.data.UpdaterHost
 import com.brionmario.den.providers.IntroDb
+import com.brionmario.den.data.Account
 import com.brionmario.den.data.Asks
+import com.brionmario.den.data.ProfileStore
+import com.brionmario.den.data.Viewers
+import com.brionmario.den.ui.Handoff
 import com.brionmario.den.data.RequestList
 import com.brionmario.den.providers.OpenSubtitles
 import kotlinx.coroutines.CoroutineScope
@@ -32,7 +36,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.util.concurrent.CountDownLatch
 import java.io.File
 
@@ -40,17 +43,20 @@ import java.io.File
 class DenApp : Application(), SingletonImageLoader.Factory, UpdaterHost {
     lateinit var secrets: SecretStore
     lateinit var settings: Settings
-    lateinit var library: Library
     lateinit var finder: FolderFinder
     lateinit var folder: FolderLibrary
     lateinit var catalog: Catalog
-    lateinit var recentSearches: RecentSearches
     lateinit var playback: Playback
     lateinit var openSubtitles: OpenSubtitles
-    /** What was asked for on this TV that isn't in the folder yet, and what became ready. */
-    lateinit var requests: RequestList
-    lateinit var asks: Asks
     override lateinit var updater: Updater
+    /** Who is watching, and what each of them keeps. */
+    lateinit var viewers: Viewers
+    val profiles: ProfileStore get() = viewers.profiles
+    val library: Library get() = viewers.library
+    val recentSearches: RecentSearches get() = viewers.recentSearches
+    val requests: RequestList get() = viewers.requests
+    val account: Account get() = viewers.account
+    val asks: Asks get() = viewers.asks
     val introDb = IntroDb()
 
     /** Open once onCreate has set everything up; [ContinueProvider] waits on it. */
@@ -69,29 +75,13 @@ class DenApp : Application(), SingletonImageLoader.Factory, UpdaterHost {
             Http.client
         }
         settings = Settings(this)
-        library = Library(filesDir)
         finder = FolderFinder(this)
         folder = FolderLibrary(filesDir, { secrets.get(Secret.FolderToken) }, { secrets.set(Secret.FolderToken, it) }, finder::locate, deviceName(), "Den for TV") { server ->
             if (settings.follow(server)) playback.onCredentialChanged()
             catalog.retryTmdb()
         }
         catalog = Catalog(settings, folder)
-        recentSearches = RecentSearches(this)
-        requests = RequestList(filesDir)
-        folder.takeEarlierRequests().takeIf { it.isNotEmpty() }?.let { earlier ->
-            requests.belong(folder.state.value.address?.id)
-            earlier.forEach { requests.add(it, by = "") }
-        }
-        asks = Asks(
-            folder, { requests },
-            imdb = { catalog.detail(it).ref.imdbId },
-            look = {
-                withContext(Dispatchers.Default) { folder.refresh(now = true, quiet = true, match = catalog::match) }
-                asks.arrived()
-            },
-            refused = { refreshFolder(now = true) },
-            scope = appScope,
-        )
+        viewers = Viewers(this, folder, { catalog }, appScope, onChange = Handoff::forgetCarried)
         updater = Updater(this, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE.toLong(), Releases.APK_NAME, device = "TV")
         playback = Playback(settings, folder)
         openSubtitles = OpenSubtitles(
@@ -103,7 +93,7 @@ class DenApp : Application(), SingletonImageLoader.Factory, UpdaterHost {
         // Tells a home screen reading Continue watching that it changed, at most every two
         // seconds: the player saves its position often.
         appScope.launch {
-            library.state.drop(1).conflate().collect {
+            viewers.watched.drop(1).conflate().collect {
                 contentResolver.notifyChange(ContinueProvider.URI, null)
                 delay(2_000)
             }
@@ -118,12 +108,7 @@ class DenApp : Application(), SingletonImageLoader.Factory, UpdaterHost {
         android.provider.Settings.Global.getString(contentResolver, android.provider.Settings.Global.DEVICE_NAME)?.takeIf { it.isNotBlank() } ?: android.os.Build.MODEL
 
     /** Reads the folder again in the background; at most every half minute unless [now]. */
-    fun refreshFolder(now: Boolean = false) {
-        appScope.launch {
-            folder.refresh(now, match = catalog::match)
-            asks.arrived()
-        }
-    }
+    fun refreshFolder(now: Boolean = false) = viewers.refresh(now)
 
     suspend fun connectFolder(host: String, port: Int, code: String) {
         folder.pair(host, port, code)

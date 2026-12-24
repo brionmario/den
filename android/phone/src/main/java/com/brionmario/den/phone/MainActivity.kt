@@ -5,6 +5,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.collectAsState
+import com.brionmario.den.phone.ui.Palette
 import com.brionmario.den.phone.ui.PhoneRoot
 import com.brionmario.den.phone.ui.PhoneTheme
 
@@ -18,6 +20,9 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val app = application as PhoneApp
         setContent {
+            // Before anything is drawn with them: the colours are those of whoever is watching.
+            val colors = app.profiles.state.collectAsState().value.current.colors
+            if (Palette.colors != colors) Palette.colors = colors
             PhoneTheme { PhoneRoot(app) }
         }
     }

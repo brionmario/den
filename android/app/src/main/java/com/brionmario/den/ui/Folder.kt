@@ -17,7 +17,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -26,8 +25,9 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
-import androidx.tv.material3.FilterChip
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.brionmario.den.DenApp
@@ -37,8 +37,6 @@ import com.brionmario.den.data.FolderFinder
 import com.brionmario.den.data.FolderStatus
 import com.brionmario.den.data.FolderTitle
 import com.brionmario.den.model.Kind
-import com.brionmario.den.model.Page
-import com.brionmario.den.model.TitleRef
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -154,12 +152,12 @@ private fun FolderSetup(app: DenApp) {
             }
         }
         if (typing) {
-            Field(typed, "192.168.1.20:8642", KeyboardType.Uri, onDone = ::next) { typed = it.trim().take(80); error = null }
+            Field(typed, "192.168.1.20:8642", KeyboardOptions(keyboardType = KeyboardType.Uri), onDone = ::next) { typed = it.trim().take(80); error = null }
             OutlinedButton(onClick = ::next) { Text("Next") }
         }
     } else {
         Label("3. Type the code from $name")
-        Field(code, "Six-digit code", KeyboardType.Number, onDone = ::connect) { t -> code = t.filter(Char::isDigit).take(6); error = null }
+        Field(code, "Six-digit code", KeyboardOptions(keyboardType = KeyboardType.Number), onDone = ::connect) { t -> code = t.filter(Char::isDigit).take(6); error = null }
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.buttons)) {
             OutlinedButton(onClick = ::connect) { Text(if (busy) "Connecting…" else "Connect") }
             OutlinedButton(onClick = { host = null; code = ""; error = null }) { Text("Pick another") }
@@ -173,7 +171,7 @@ private fun Help(text: String) = Text(text, style = MaterialTheme.typography.bod
 
 /** A one-line box that takes focus when it opens. */
 @Composable
-private fun Field(value: String, hint: String, keyboard: KeyboardType, onDone: () -> Unit, onChange: (String) -> Unit) {
+internal fun Field(value: String, hint: String, keyboard: KeyboardOptions, onDone: () -> Unit, hidden: Boolean = false, onChange: (String) -> Unit) {
     var focused by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
@@ -183,7 +181,8 @@ private fun Field(value: String, hint: String, keyboard: KeyboardType, onDone: (
         singleLine = true,
         textStyle = MaterialTheme.typography.bodyLarge.copy(color = Palette.text),
         cursorBrush = SolidColor(Palette.accent),
-        keyboardOptions = KeyboardOptions(keyboardType = keyboard, imeAction = ImeAction.Done),
+        keyboardOptions = keyboard.copy(imeAction = ImeAction.Done),
+        visualTransformation = if (hidden) PasswordVisualTransformation() else VisualTransformation.None,
         keyboardActions = KeyboardActions(onDone = { onDone() }),
         modifier = Modifier
             .fillMaxWidth()

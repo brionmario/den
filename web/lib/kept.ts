@@ -5,6 +5,8 @@ import type { Place } from './folder'
 
 /** Where a movie or episode was left. */
 export interface Spot extends Place { title: Title; season?: number; episode?: number }
+/** A movie or episode in the history, which only watching it puts there. */
+export interface Seen { title: Title; season?: number; episode?: number; at: number }
 export interface Saved extends Title { added: number }
 /** `as` is the profile's name when it was asked for: the request list has it by that, whatever the name is now. */
 export interface Asked extends Title { as?: string }
@@ -15,6 +17,8 @@ export interface Kind { key: string; at: number; value: Value | null }
 export interface Kept {
   /** By `spotKey`. */
   spots: Record<string, Spot>
+  /** By `spotKey` too. */
+  seen: Record<string, Seen>
   /** Newest first, as are `news` and `searches`. */
   watchlist: Saved[]
   asked: Asked[]
@@ -26,11 +30,43 @@ export interface Kept {
   cursor: string
   sent: Record<string, { at: number; mark: string | null }>
 }
-export const EMPTY: Kept = { spots: {}, watchlist: [], asked: [], news: [], searches: [], hidden: [], cursor: '', sent: {} }
+export const EMPTY: Kept = { spots: {}, seen: {}, watchlist: [], asked: [], news: [], searches: [], hidden: [], cursor: '', sent: {} }
 export const MOST_NEWS = 30, MOST_SEARCHES = 8
+/** A full history, as in the apps. */
+const MOST_SEEN = 300
 const A_MINUTE = 60
 
 export const spotKey = (id: string, season?: number, episode?: number) => (season === undefined || episode === undefined ? id : `${id}:${season}:${episode}`)
+
+const newest = (seen: Record<string, Seen>): Record<string, Seen> => {
+  const all = Object.entries(seen)
+  return all.length <= MOST_SEEN ? seen : Object.fromEntries(all.sort((a, b) => b[1].at - a[1].at).slice(0, MOST_SEEN))
+}
+/** What a video leaves as it plays. It is in the history once it ran for a minute, or to its end. */
+export function played(k: Kept, spot: Spot): Kept {
+  const key = spotKey(spot.title.id, spot.season, spot.episode)
+  const seen = spot.done || spot.at >= A_MINUTE ? newest({ ...k.seen, [key]: { title: spot.title, season: spot.season, episode: spot.episode, at: spot.when } }) : k.seen
+  return { ...k, spots: { ...k.spots, [key]: spot }, seen, hidden: k.hidden.filter((id) => id !== spot.title.id) }
+}
+/** Titles watched, newest first, each once. */
+export function history(seen: Record<string, Seen>): Title[] {
+  const by = new Map<string, Title>()
+  for (const s of Object.values(seen).sort((a, b) => b.at - a.at)) if (!by.has(s.title.id)) by.set(s.title.id, s.title)
+  return [...by.values()]
+}
+/**
+ * What a browser stored before it had a history of its own: that was made from the places each time. All of it is
+ * read from the computer again, which has the real one, and only what it hasn't heard of is made from a place.
+ */
+export function complete(old: Partial<Kept>): Kept {
+  const k: Kept = { ...EMPTY, ...old }
+  if (old.seen) return k
+  const seen: Record<string, Seen> = {}
+  for (const [key, s] of Object.entries(k.spots)) {
+    if (!k.sent[`place:${shared(key)}`] && (s.done || s.at >= A_MINUTE)) seen[key] = { title: s.title, season: s.season, episode: s.episode, at: s.when }
+  }
+  return { ...k, seen, cursor: '', sent: Object.fromEntries(Object.entries(k.sent).filter(([key]) => kindOf(key) !== 'seen')) }
+}
 
 // A title only the folder knows goes by its name. Each app has its own ID for one.
 const shared = (id: string) => (id.includes('|') ? `folder|${id}` : id)
@@ -62,7 +98,9 @@ function records(k: Kept, known: (id: string) => boolean): Map<string, { value: 
     if (!known(s.title.id)) continue
     const where = { title: out(s.title), season: s.season, episode: s.episode }
     all.set(`place:${shared(key)}`, { value: { ...where, ms: Math.round(s.at * 1000), of: s.of ? Math.round(s.of * 1000) : null, done: s.done }, at: s.when })
-    if (s.done || s.at >= A_MINUTE) all.set(`seen:${shared(key)}`, { value: { ...where, at: s.when }, at: s.when })
+  }
+  for (const [key, s] of Object.entries(k.seen)) {
+    if (known(s.title.id)) all.set(`seen:${shared(key)}`, { value: { title: out(s.title), season: s.season, episode: s.episode, at: s.at }, at: s.at })
   }
   for (const id of k.hidden) all.set(`hidden:${shared(id)}`, { value: {} })
   for (const a of k.asked) all.set(`asked:${shared(a.id)}`, { value: { title: out(a), as: a.as ?? '' } })
@@ -82,7 +120,10 @@ export function changes(k: Kept, now: number, known: (id: string) => boolean = (
     else if (at! > last.at) found.push({ key, value, at: at! })
   }
   for (const [key, last] of Object.entries(k.sent)) {
-    if (last.mark !== null && !all.has(key) && !timed(key)) found.push({ key, value: null, at: Math.max(now, last.at + 1) })
+    if (last.mark === null || all.has(key) || kindOf(key) === 'place') continue
+    // One whose title isn't looked up yet is still here, and the oldest leave a full history by themselves. Only one that was cleared goes everywhere.
+    if (kindOf(key) === 'seen' && (k.seen[own(key.slice('seen:'.length))] || Object.keys(k.seen).length >= MOST_SEEN)) continue
+    found.push({ key, value: null, at: Math.max(now, last.at + 1) })
   }
   return found
 }
@@ -112,6 +153,13 @@ export function follow(k: Kept, pushed: Kind[], given: Kind[], cursor: string, n
           const which = title ?? { id: season === undefined || episode === undefined ? id : id.replace(/:\d+:\d+$/, ''), kind: season === undefined ? 'movie' as const : 'series' as const, name: '' }
           next.spots[id] = { title: which, season: season ?? undefined, episode: episode ?? undefined, at: ms / 1000, of: (of ?? 0) / 1000, done: done === true, when: r.at }
         } else delete next.spots[id]
+        break
+      }
+      case 'seen': {
+        const { season, episode } = (r.value ?? {}) as { season?: number; episode?: number }
+        next.seen = { ...next.seen }
+        if (title) next.seen = newest({ ...next.seen, [id]: { title, season: season ?? undefined, episode: episode ?? undefined, at: r.at } })
+        else delete next.seen[id]
         break
       }
       case 'hidden':

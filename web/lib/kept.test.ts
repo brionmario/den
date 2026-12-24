@@ -1,7 +1,7 @@
 // Two devices and the computer between them. The same cases as KeptTests.swift and KeptTest.kt. Run: npm test
 import test from 'node:test'
 import assert from 'node:assert'
-import { changes, EMPTY, follow, type Kept, type Kind } from './kept.ts'
+import { changes, complete, EMPTY, follow, history, played, type Kept, type Kind } from './kept.ts'
 
 const film = (id: string, more = {}) => ({ id, kind: 'movie' as const, name: 'Film ' + id, ...more })
 const spot = (id: string, at: number, when: number, done = false) => ({ title: film(id), at, of: 6000, done, when })
@@ -49,14 +49,15 @@ test('what is taken away goes everywhere, and can come back', () => {
   assert.deepStrictEqual([changes(a, 20), changes(b, 20)], [[], []])
 })
 test('a history cleared in an app leaves the places', () => {
-  let a: Kept = follow({ ...EMPTY, spots: { tt1: spot('tt1', 100, 10) } }, [], [], '1', 20)
+  let a: Kept = follow(played(EMPTY, spot('tt1', 100, 10)), [], [], '1', 20)
   const pushed = changes(a, 20)
   assert.deepStrictEqual(pushed.map((r) => r.key), ['place:tt1', 'seen:tt1'])
   a = follow(a, pushed, [], '2', 20)
   a = follow(a, [], [{ key: 'seen:tt1', at: 30, value: null }], '3', 30)
   assert.equal(a.spots.tt1.at, 100)
+  assert.deepStrictEqual(a.seen, {})
   assert.deepStrictEqual(changes(a, 40), [])
-  assert.deepStrictEqual(changes({ ...a, spots: { tt1: spot('tt1', 200, 50) } }, 51).map((r) => [r.key, r.at]), [['place:tt1', 50], ['seen:tt1', 50]])
+  assert.deepStrictEqual(changes(played(a, spot('tt1', 200, 50)), 51).map((r) => [r.key, r.at]), [['place:tt1', 50], ['seen:tt1', 50]])
 })
 test('something changed while the computer answered stays, and goes next', () => {
   const k: Kept = { ...EMPTY, spots: { tt1: spot('tt1', 300, 50) } }
@@ -77,4 +78,29 @@ test('an episode marked in an app without its title', () => {
   const k = follow(EMPTY, [], [{ key: 'place:tt1:2:3', at: 5, value: { season: 2, episode: 3, ms: 0, of: null, done: true } }], '1', 20)
   assert.deepStrictEqual([k.spots['tt1:2:3'].title.id, k.spots['tt1:2:3'].done], ['tt1', true])
   assert.deepStrictEqual(changes(k, 30).filter((r) => r.key.startsWith('place')), [])
+})
+test('a history cleared here goes everywhere, and what is marked as watched is never in it', () => {
+  const sync = computer()
+  let a = played(played(EMPTY, spot('tt1', 100, 10)), spot('tt2', 90, 20)), b = EMPTY
+  a = sync(a, 30); b = sync(b, 31)
+  assert.deepStrictEqual(history(b.seen).map((t) => t.id), ['tt2', 'tt1'])
+  b = sync({ ...b, seen: {}, spots: { ...b.spots, tt3: spot('tt3', 0, 32, true) } }, 32)
+  a = sync(a, 33)
+  assert.deepStrictEqual([a.seen, a.spots.tt1.at, a.spots.tt3.done], [{}, 100, true])
+  assert.deepStrictEqual([changes(a, 40), changes(b, 40)], [[], []])
+})
+test('a title that is not looked up yet stays in the history', () => {
+  const sync = computer()
+  const k = sync(played(EMPTY, { ...spot('movie|holiday|', 100, 10) }), 20)
+  assert.deepStrictEqual(changes(k, 30, () => false), [])
+})
+test('a browser from before it had a history gets it from the computer, and takes nothing away', () => {
+  const sync = computer()
+  const app = sync(played(played(EMPTY, spot('tt1', 100, 10)), spot('tt2', 900, 20)), 30)
+  const { seen: _, ...old } = { ...app, spots: { ...app.spots, tt3: spot('tt3', 500, 40) } }
+  let k = complete(old)
+  assert.deepStrictEqual(changes(k, 50).map((r) => [r.key, !!r.value]), [['place:tt3', true], ['seen:tt3', true]])
+  k = sync(k, 50)
+  assert.deepStrictEqual(history(k.seen).map((t) => t.id), ['tt3', 'tt2', 'tt1'])
+  assert.deepStrictEqual(changes(k, 60), [])
 })

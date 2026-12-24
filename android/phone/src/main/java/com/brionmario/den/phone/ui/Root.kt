@@ -73,10 +73,10 @@ fun PhoneRoot(app: PhoneApp) {
     val notice by app.asks.notice.collectAsState()
     // When one of these changes the computer is asked, or told, again at once.
     WhileShown(profiles.currentId, address, waiting, notice?.asked?.id, notice == null) { app.asks.follow() }
-    WhileShown(profiles.currentId, address) { app.followAccount() }
-    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { app.leave() }
+    WhileShown(profiles.currentId, address) { app.viewers.followAccount() }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { app.viewers.leave() }
     // Another profile starts afresh: its own pages, places and lists.
-    if (app.choosingProfile) WhoScreen(app) else key(profiles.currentId) { Pages(app) }
+    if (app.viewers.choosing.collectAsState().value) WhoScreen(app) else key(profiles.currentId) { Pages(app) }
 }
 
 /** Runs [work] while the app is on screen, and afresh when one of [keys] changes. */
@@ -126,10 +126,11 @@ private fun Pages(app: PhoneApp) {
 
     // A private account was closed: the pages open may be about something that is hidden now. A video plays on, and
     // the profile being edited stays, with only the tabs under it.
-    var closed by remember { mutableIntStateOf(app.closings) }
-    LaunchedEffect(app.closings, here) {
-        if (closed == app.closings || here == Routes.PLAYER) return@LaunchedEffect
-        closed = app.closings
+    val closings by app.viewers.closings.collectAsState()
+    var closed by remember { mutableIntStateOf(closings) }
+    LaunchedEffect(closings, here) {
+        if (closed == closings || here == Routes.PLAYER) return@LaunchedEffect
+        closed = closings
         if (here != Routes.PROFILE) nav.popBackStack(Routes.TABS, inclusive = false)
     }
 

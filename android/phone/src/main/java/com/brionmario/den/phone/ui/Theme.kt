@@ -11,6 +11,7 @@ import androidx.compose.ui.unit.dp
 import com.brionmario.den.data.Accent
 import com.brionmario.den.data.AppTheme
 import com.brionmario.den.data.ThemeColors
+import com.brionmario.den.drawings.solid
 
 /**
  * The theme's colours in the profile's accent. Anything that reads one is drawn again when
@@ -43,9 +44,6 @@ object Palette {
     val error = Color(0xFFFF8A80)
     val ok = Color(0xFF7BD88F)
 }
-
-/** 0xRRGGBB as an opaque colour. */
-fun solid(rgb: Int) = Color(0xFF000000 or rgb.toLong())
 
 /** One set of gaps for every screen. */
 object Spacing {

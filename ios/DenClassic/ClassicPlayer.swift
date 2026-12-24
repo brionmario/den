@@ -1,7 +1,7 @@
 // The player for iPadOS 15 and 16, where AetherEngine (iOS 17.4 and later) can't run: Apple's
 // AVPlayer, which plays MP4 and MOV (H.264, HEVC on devices that decode it, AAC). It keeps what
 // matters most from the main player: resume, the position saved as it plays, watched at the end,
-// the next episode, and subtitle files beside the video in the folder.
+// the next episode, speed, the audio track, skipping intros, and subtitle files beside the video in the folder.
 import AVFoundation
 import DenCore
 import DenServices
@@ -16,6 +16,10 @@ enum ClassicTiming {
     static let saveEvery: UInt64 = 10_000_000_000
     /// The next episode is offered this many seconds before the end.
     static let upNextBeforeEnd: Double = 30
+    static let upNextSeconds = 10
+    /// How long the "Intro skipped" note stays.
+    static let skippedNote: UInt64 = 6_000_000_000
+    static let speeds: [Float] = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2]
 }
 
 /// "1:02:03" or "2:03".
@@ -24,6 +28,9 @@ func classicTime(_ seconds: Double) -> String {
     let h = total / 3600, m = (total % 3600) / 60, s = total % 60
     return h > 0 ? String(format: "%d:%02d:%02d", h, m, s) : String(format: "%d:%02d", m, s)
 }
+
+/// "Normal", "1.5×" or "0.75×".
+func classicSpeed(_ speed: Float) -> String { speed == 1 ? "Normal" : String(format: "%g×", speed) }
 
 /// One playback session.
 @MainActor
@@ -50,12 +57,27 @@ final class ClassicPlayerModel {
     private(set) var detail: TitleDetail?
     private(set) var next: PlayTarget?
     private(set) var upNext = false
+    /// The countdown on the card. It waits while the video is paused.
+    private(set) var upNextLeft = ClassicTiming.upNextSeconds
+    private var creditsDismissed = false
 
     /// Subtitle files beside the video, and the one shown (nil: off).
     private(set) var subtitleChoices: [FolderSubtitle] = []
     private(set) var subtitle: FolderSubtitle?
     private(set) var cues: [ClassicCue] = []
     private(set) var cueText: String?
+
+    private(set) var speed: Float = 1
+    /// The audio tracks in the file, and the one playing.
+    private(set) var audioChoices: [AVMediaSelectionOption] = []
+    private(set) var audio: AVMediaSelectionOption?
+    @PerceptionIgnored private var audioGroup: AVMediaSelectionGroup?
+
+    /// Skip times from IntroDB: the part playing now, and the one the note is about after it was skipped by itself.
+    private(set) var active: Segment?
+    private(set) var skipped: Segment?
+    @PerceptionIgnored private var segments: [Segment] = []
+    private var autoSkipped: Set<Segment> = []
 
     @PerceptionIgnored private var startAt: Double = 0
     @PerceptionIgnored private var timeObserver: Any?
@@ -74,6 +96,8 @@ final class ClassicPlayerModel {
         folderFile = request.folder
         let saved = app.library.progress(target.title.id, season: target.season, episode: target.episode)
         if !request.fromStart, let saved, !saved.watched, saved.positionMs > 5_000 { startAt = Double(saved.positionMs) / 1000 }
+        if let carried = app.carriedSpeed, carried.titleId == request.target.title.id { speed = carried.speed }
+        app.carriedSpeed = nil
         subtitleChoices = (request.folder?.subtitles ?? []).filter { ["srt", "vtt"].contains($0.ext) }
     }
 
@@ -95,7 +119,8 @@ final class ClassicPlayerModel {
         // The folder server wants the device's pass on every request, the video's included.
         let asset = AVURLAsset(url: url, options: headers.isEmpty ? nil : ["AVURLAssetHTTPHeaderFieldsKey": headers])
         let item = AVPlayerItem(asset: asset)
-        if let audio = prefs.audioLanguage { item.preferAudio(audio) }
+        // At another speed the voices keep their pitch.
+        item.audioTimePitchAlgorithm = .timeDomain
         player.replaceCurrentItem(with: item)
         player.allowsExternalPlayback = true
 
@@ -112,6 +137,8 @@ final class ClassicPlayerModel {
             MainActor.assumeIsolated { self?.finished() }
         }
         tasks.append(Task { [weak self] in await self?.loadDetail() })
+        tasks.append(Task { [weak self] in await self?.loadAudio(asset, item) })
+        tasks.append(Task { [weak self] in await self?.loadSegments() })
         tasks.append(Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: ClassicTiming.saveEvery)
@@ -157,10 +184,10 @@ final class ClassicPlayerModel {
             ready = true
             if startAt > 0 {
                 player.seek(to: CMTime(seconds: startAt, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
-                    Task { @MainActor in self?.player.play() }
+                    Task { @MainActor in self?.play() }
                 }
             } else {
-                player.play()
+                play()
             }
             touch()
         case .failed:
@@ -194,11 +221,26 @@ final class ClassicPlayerModel {
         guard time.isFinite else { return }
         position = time
         if duration <= 0, let d = player.currentItem?.duration.seconds, d.isFinite { duration = d }
+        updateActive()
         cueText = cues.isEmpty ? nil : ClassicCue.text(cues, at: time)
         if next != nil, prefs.autoplayNext, !upNext, duration > ClassicTiming.upNextBeforeEnd * 4,
-           duration - time <= ClassicTiming.upNextBeforeEnd {
-            upNext = true
+           duration - time <= ClassicTiming.upNextBeforeEnd || active?.kind == .credits {
+            offerNext()
         }
+    }
+
+    private func offerNext() {
+        upNext = true
+        upNextLeft = ClassicTiming.upNextSeconds
+        tasks.append(Task { [weak self] in
+            while let self, self.upNext, !self.ended, self.upNextLeft > 0 {
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                guard !Task.isCancelled else { return }
+                if self.playing { self.upNextLeft -= 1 }
+            }
+            guard let self, self.upNext, !self.ended, let next = self.next else { return }
+            self.goNext(next)
+        })
     }
 
     private func finished() {
@@ -223,9 +265,18 @@ final class ClassicPlayerModel {
 
     func touch() { interaction += 1 }
 
+    /// AVPlayer's own play() goes back to normal speed.
+    private func play() { player.rate = speed }
+
+    func setSpeed(_ s: Float) {
+        speed = s
+        if playing { player.rate = s }
+        touch()
+    }
+
     func togglePause() {
         if ended { return }
-        if playing { player.pause() } else { player.play() }
+        if playing { player.pause() } else { play() }
         touch()
     }
 
@@ -242,12 +293,14 @@ final class ClassicPlayerModel {
     func watchAgain() {
         ended = false
         upNext = false
+        creditsDismissed = false
         seek(to: 0)
-        player.play()
+        play()
     }
 
     func dismissUpNext() {
         upNext = false
+        creditsDismissed = true
         next = nil
     }
 
@@ -262,6 +315,73 @@ final class ClassicPlayerModel {
         try? await Task.sleep(nanoseconds: ClassicTiming.controlsTimeout)
         guard !Task.isCancelled, controls, playing else { return }
         withAnimation(.easeOut(duration: 0.2)) { controls = false }
+    }
+
+    // MARK: Audio
+
+    /// The audio tracks, starting on the one in the viewer's language when the file has it.
+    private func loadAudio(_ asset: AVAsset, _ item: AVPlayerItem) async {
+        guard let group = try? await asset.loadMediaSelectionGroup(for: .audible) else { return }
+        audioGroup = group
+        audioChoices = group.options
+        if let language = prefs.audioLanguage,
+           let match = group.options.first(where: { $0.extendedLanguageTag?.hasPrefix(language) == true || $0.locale?.languageCode == language }) {
+            item.select(match, in: group)
+        }
+        audio = item.currentMediaSelection.selectedMediaOption(in: group)
+    }
+
+    func chooseAudio(_ option: AVMediaSelectionOption) {
+        guard let audioGroup else { return }
+        player.currentItem?.select(option, in: audioGroup)
+        audio = option
+        touch()
+    }
+
+    // MARK: Skip times
+
+    /// They arrive in the background while it plays; without them nothing changes.
+    private func loadSegments() async {
+        guard prefs.skipMode != .off else { return }
+        segments = (try? await app.introDb.segments(target.title, season: target.season, episode: target.episode)) ?? []
+    }
+
+    private func updateActive() {
+        guard duration > 0, !segments.isEmpty else { return }
+        let now = SkipRule.activeAt(SkipRule.usable(segments, Int(duration * 1000)), Int(position * 1000))
+        guard now != active else { return }
+        active = now
+        // In Skip automatically, an intro or recap is skipped the first time it plays, with a note.
+        guard let now, now.kind != .credits, prefs.skipMode == .auto, !autoSkipped.contains(now) else { return }
+        autoSkipped.insert(now)
+        seek(to: Double(now.endMs) / 1000)
+        skipped = now
+        tasks.append(Task { [weak self] in
+            try? await Task.sleep(nanoseconds: ClassicTiming.skippedNote)
+            guard let self, self.skipped == now else { return }
+            self.skipped = nil
+        })
+    }
+
+    /// The part a skip button is for. Credits before another episode have the *Up next* card instead.
+    var skippable: Segment? {
+        guard let active, skipped == nil else { return nil }
+        if active.kind == .credits { return !creditsDismissed && (next == nil || !prefs.autoplayNext) ? active : nil }
+        return active
+    }
+
+    func skip(_ s: Segment) {
+        // Credits: to the end, as if they had played.
+        seek(to: s.kind == .credits && duration > 0 ? duration : Double(s.endMs) / 1000)
+        play()
+    }
+
+    /// After an automatic skip: back to the start of the part, which now gets a button.
+    func watchSkipped() {
+        guard let s = skipped else { return }
+        skipped = nil
+        seek(to: Double(s.startMs) / 1000)
+        play()
     }
 
     // MARK: Subtitles
@@ -306,6 +426,7 @@ final class ClassicPlayerModel {
         guard !leaving else { return }
         player.pause()
         save()
+        app.carriedSpeed = (target.title.id, speed)
         if let request = app.folderRequest(n) {
             leave { path in Self.dropPlayPages(&path) }
             app.play(request)
@@ -349,18 +470,6 @@ final class ClassicPlayerModel {
         Task { @MainActor in
             try? await Task.sleep(nanoseconds: 60_000_000)
             dismiss?()
-        }
-    }
-}
-
-private extension AVPlayerItem {
-    /// Picks the audio track in the viewer's language when the file has one.
-    func preferAudio(_ language: String) {
-        let asset = self.asset
-        Task { @MainActor [weak self] in
-            guard let group = try? await asset.loadMediaSelectionGroup(for: .audible) else { return }
-            let match = group.options.first { $0.extendedLanguageTag?.hasPrefix(language) == true || $0.locale?.languageCode == language }
-            if let match { self?.select(match, in: group) }
         }
     }
 }

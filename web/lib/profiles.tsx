@@ -3,7 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Title } from './catalog'
 import { load, store } from './found'
-import { changes, EMPTY, follow, type Kept, type Kind as Change } from './kept'
+import { complete, changes, EMPTY, follow, type Kept, type Kind as Change } from './kept'
 import { post } from './post'
 import { ACCENTS, hex, themeColors, THEMES, type Accent } from './themes'
 
@@ -23,7 +23,7 @@ export const keyFor = (id: string, name: string) => (id === FIRST ? name : `prof
 const KEPT = ['kept', 'places', 'watchlist', 'asked', 'news', 'seenFailed', 'searches', 'rules', 'showing', 'subtitles']
 export const loadKept = (id: string): Kept => {
   const kept = load<Partial<Kept> | null>(keyFor(id, 'kept'), null)
-  if (kept) return { ...EMPTY, ...kept }
+  if (kept) return complete(kept)
   const now = Date.now()
   return {
     ...EMPTY, asked: load(keyFor(id, 'asked'), []), news: load(keyFor(id, 'news'), []), searches: load(keyFor(id, 'searches'), []),

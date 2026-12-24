@@ -7,7 +7,10 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import com.brionmario.den.data.AppTheme
 import com.brionmario.den.data.ResumeLink
 import com.brionmario.den.ui.DenRoot
 import com.brionmario.den.ui.DenTheme
@@ -29,6 +32,9 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) link.value = ResumeLink.parse(intent?.dataString)
         val app = application as DenApp
         setContent {
+            // The colours of whoever is watching, on "Who's watching?" too.
+            val profiles by app.profiles.state.collectAsState()
+            Palette.colors = AppTheme.Default.colors(profiles.current.accent)
             DenTheme {
                 Box(Modifier.fillMaxSize().background(Palette.background)) {
                     DenRoot(app, link, focusContinue = endedInBackground)

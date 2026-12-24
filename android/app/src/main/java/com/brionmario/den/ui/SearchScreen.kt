@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -29,6 +30,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -148,11 +150,31 @@ fun SearchScreen(app: DenApp, open: (TitleRef) -> Unit, openCategory: (Category,
         }
     }
 
+    // What TMDB finds beyond the results and the folder, for a private account that may have it, while it is open.
+    val adult = app.account.state.collectAsState().value.adult
+    var more by remember { mutableStateOf<List<TitleRef>>(emptyList()) }
+    var moreFailed by remember { mutableStateOf(false) }
+    var attempt by remember { mutableIntStateOf(0) }
+    LaunchedEffect(text, adult, attempt) {
+        moreFailed = false
+        if (!searching || !adult) { more = emptyList(); return@LaunchedEffect }
+        delay(TYPING_PAUSE_MS)
+        try {
+            more = app.catalog.searchOpen(text)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            more = emptyList()
+            moreFailed = true
+        }
+    }
+
     val merged = remember(results, text) { results?.let { mergeResults(it.first, it.second, text) } }
     val folderOnly = app.catalog.folderOnly
     val shown = remember(merged, filter, folderOnly) {
         merged?.filter { filter == null || it.kind == filter }?.let { all -> if (folderOnly) all.sortedByDescending(app.folder::has) else all }
     }
+    val extra = if (!adult) emptyList() else merged.orEmpty().mapTo(HashSet()) { it.id }.let { known -> more.filter { it.id !in known && !app.folder.has(it) }.distinctBy { it.id } }
     val list = remember(text, recent, kinds, merged, people) {
         suggestions(text, recent, kinds, merged.orEmpty(), people)
     }
@@ -339,33 +361,65 @@ fun SearchScreen(app: DenApp, open: (TitleRef) -> Unit, openCategory: (Category,
                     }
                 }
                 val r = shown
+                val beyond = extra.isNotEmpty() || moreFailed
                 when {
                     r == null && error != null -> Message("Search failed", error)
                     r == null -> Loading(if (busy) "Searching…" else "")
-                    r.isEmpty() && merged.isNullOrEmpty() -> Message("No titles match \"$text\"", "Check the spelling, or try a category or a person.")
-                    r.isEmpty() -> Message("No ${if (filter == Kind.Movie) "movies" else "shows"} match \"$text\"", "Try All.")
+                    r.isEmpty() && !beyond && merged.isNullOrEmpty() -> Message("No titles match \"$text\"", "Check the spelling, or try a category or a person.")
+                    r.isEmpty() && !beyond -> Message("No ${if (filter == Kind.Movie) "movies" else "shows"} match \"$text\"", "Try All.")
                     // Each search and filter has its own grid, so new results start at the top.
                     else -> key(text, filter) {
-                        LazyVerticalGrid(
-                            columns = GridCells.Fixed(4),
-                            contentPadding = PaddingValues(top = 12.dp, bottom = 32.dp, end = 8.dp),
-                            modifier = Modifier.focusRestorer().onFocusChanged { inResults = it.hasFocus },
-                            horizontalArrangement = Arrangement.spacedBy(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(16.dp),
-                        ) {
-                            items(r, key = { it.id }) { t ->
-                                val id = "t:${t.id}"
-                                PosterCard(
-                                    t,
-                                    onClick = { returnTo = id; keep(); open(t) },
-                                    modifier = Modifier.focusRequester(requester(id)),
-                                    info = PosterInfo(caption = if (folderOnly && !app.folder.has(t)) listOfNotNull(t.year?.take(4), "Not in your folder").joinToString(" · ") else resultCaption(t)),
-                                )
-                            }
-                        }
+                        SearchGrid(app, r, extra, moreFailed, onRetry = { attempt++; runCatching { filterFocus.requestFocus() } }, folderOnly, ::requester, onFocus = { inResults = it }) { t, id -> returnTo = id; keep(); open(t) }
                     }
                 }
             }
+        }
+    }
+}
+
+/** The results, then what TMDB finds beyond them. */
+@Composable
+private fun SearchGrid(
+    app: DenApp,
+    results: List<TitleRef>,
+    extra: List<TitleRef>,
+    moreFailed: Boolean,
+    onRetry: () -> Unit,
+    folderOnly: Boolean,
+    requester: (String) -> FocusRequester,
+    onFocus: (Boolean) -> Unit,
+    open: (TitleRef, String) -> Unit,
+) = LazyVerticalGrid(
+    columns = GridCells.Fixed(4),
+    contentPadding = PaddingValues(top = 12.dp, bottom = 32.dp, end = 8.dp),
+    modifier = Modifier.focusRestorer().onFocusChanged { onFocus(it.hasFocus) },
+    horizontalArrangement = Arrangement.spacedBy(16.dp),
+    verticalArrangement = Arrangement.spacedBy(16.dp),
+) {
+    items(results, key = { it.id }) { t ->
+        val id = "t:${t.id}"
+        PosterCard(
+            t,
+            onClick = { open(t, id) },
+            modifier = Modifier.focusRequester(requester(id)),
+            info = PosterInfo(caption = if (folderOnly && !app.folder.has(t)) listOfNotNull(t.year?.take(4), "Not in your folder").joinToString(" · ") else resultCaption(t)),
+        )
+    }
+    if (extra.isNotEmpty()) {
+        item(span = { GridItemSpan(maxLineSpan) }, key = "more-head") {
+            Text("More from TMDB", style = MaterialTheme.typography.titleMedium, color = Palette.text)
+        }
+        items(extra, key = { "m-" + it.id }) { t ->
+            val id = "m:${t.id}"
+            PosterCard(t, onClick = { open(t, id) }, modifier = Modifier.focusRequester(requester(id)), info = PosterInfo(caption = resultCaption(t)))
+        }
+        item(span = { GridItemSpan(maxLineSpan) }, key = "more-credit") {
+            Hint("This product uses the TMDB API but is not endorsed or certified by TMDB.")
+        }
+    } else if (moreFailed) item(span = { GridItemSpan(maxLineSpan) }, key = "more-failed") {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.buttons)) {
+            Text("TMDB couldn't be searched.", style = MaterialTheme.typography.bodyMedium, color = Palette.muted)
+            OutlinedButton(onClick = onRetry) { Text("Try again") }
         }
     }
 }
