@@ -4,6 +4,7 @@ import { useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { ANIMALS, NAME_LIMIT, useProfiles, type Profile } from '@/lib/profiles'
 import { ACCENTS, hex, THEMES, type Accent } from '@/lib/themes'
 import { useAway } from '@/lib/away'
+import { useBack } from '@/lib/back'
 import { Avatar } from './Avatar'
 import { Icon, Logo } from './icons'
 
@@ -35,19 +36,21 @@ export function ProfileEditor({ start, onDone, children }: { start: Profile; onD
   const { all, save, remove, removable } = useProfiles()
   const [p, setP] = useState(start)
   const [removing, setRemoving] = useState(false)
+  const leave = useBack(onDone)
   const isNew = !all.some((o) => o.id === start.id)
-  function submit(e: FormEvent) { e.preventDefault(); save(p); onDone() }
+  function submit(e: FormEvent) { e.preventDefault(); save(p); leave() }
   if (removing) return (
     <main className="message">
       <Avatar animal={p.avatar} />
       <h1>Remove {start.name}?</h1>
       <p>Their watchlist, history and place in each title go too, on every device. This can&apos;t be undone.</p>
-      <div className="actions"><button className="quiet" autoFocus onClick={() => setRemoving(false)}>Keep</button><button onClick={() => { remove(start.id); onDone() }}>Remove</button></div>
+      <div className="actions"><button className="quiet" autoFocus onClick={() => setRemoving(false)}>Keep</button><button onClick={() => { remove(start.id); leave() }}>Remove</button></div>
     </main>
   )
   return (
     <main className="editor">
       <form onSubmit={submit}>
+        <button type="button" className="round" aria-label="Back" onClick={leave}><Icon name="left" /></button>
         <h1>{isNew ? 'New profile' : 'Edit profile'}</h1>
         <div className="naming">
           <Avatar animal={p.avatar} />
@@ -65,7 +68,7 @@ export function ProfileEditor({ start, onDone, children }: { start: Profile; onD
         </div></fieldset>
         <div className="actions">
           <button disabled={!p.name.trim()}>Save</button>
-          <button type="button" className="quiet" onClick={onDone}>Cancel</button>
+          <button type="button" className="quiet" onClick={leave}>Cancel</button>
           {removable(start.id) && <button type="button" className="link" onClick={() => setRemoving(true)}>Remove this profile</button>}
         </div>
       </form>

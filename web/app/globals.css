@@ -228,6 +228,7 @@ input::placeholder { color: #8e8e94; }
 .message .avatar { width: 104px; }
 .editor { padding: 48px var(--page); }
 .editor form { display: flex; flex-direction: column; gap: 30px; max-width: 640px; margin: 0 auto; }
+.editor form > .round { align-self: flex-start; margin-bottom: -10px; }
 .naming { display: flex; align-items: center; gap: 24px; }
 .naming .avatar { width: 104px; }
 .naming label { flex: 1; color: var(--soft); }
