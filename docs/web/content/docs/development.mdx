@@ -17,6 +17,7 @@ accepts.
 | `android/shared/.../data/Viewers.kt` | Who is watching in the phone and TV apps: opens each profile's `KeptStore`, `use` swaps them, and `followAccount` keeps them the same as the computer's. |
 | `android/shared/.../providers` | One class per service (catalogs, stream addons, debrid, IntroDB). |
 | `android/shared/.../data` | Catalog, playback resolver, library, settings, the pass to the computer, `Http`. |
+| `android/shared/.../sound` | Night mode: `NightSound` changes the samples and is unit tested, `NightAudioProcessor` puts it in the player. The player gives it only sound decoded on the device, so on a TV `decodeIfNeeded` in `PlayerScreen.kt` turns passthrough off while night mode is on or the speed isn't Normal. |
 | `android/shared/.../model` | Plain rules in Kotlin, such as `SkipRule`. Unit tested. |
 | `android/shared/.../core` | Rules adapted from Den: file choice, ranking, episode order, track labels. No network. |
 | `ios/DenKit/.../AppTheme.swift` | `AppTheme`, what the app looks like, and `Accent`, the five colours on top of it. There is one theme, `default`, and nobody chooses it: people see only *Accent colour*, in **New profile** and **Edit profile**. A profile's accent is saved and sent as `theme`, its name from before, for older versions of the apps; a second theme needs a key of its own. Screens read the colours through `Palette` in `ios/Den/UI/Theme.swift`, never as fixed colours. |

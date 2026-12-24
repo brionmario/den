@@ -57,6 +57,8 @@ data class Prefs(
     val autoSubtitles: Boolean = true,
     /** ISO 639-1 code of the preferred audio, or null for the file's own default. */
     val audioLanguage: String? = null,
+    /** Softer loud scenes and clearer speech, in the built-in player. For this device, as it is about its room and speakers. */
+    val nightMode: Boolean = false,
     val subtitleStyle: SubtitleStyle = SubtitleStyle.Shadow,
     val subtitleSize: SubtitleSize = SubtitleSize.Medium,
     /** Show only what is in the viewer's own folder, while one is connected. Set for every device on the computer. */
@@ -87,6 +89,7 @@ class Settings(context: Context) {
                 ?.split(',')?.filter { it.isNotBlank() }?.ifEmpty { null } ?: defaults.subtitleLanguages,
             autoSubtitles = prefs.getBoolean("subtitles_on", defaults.autoSubtitles),
             audioLanguage = prefs.getString("audio_language", null),
+            nightMode = prefs.getBoolean("night_mode", defaults.nightMode),
             subtitleStyle = SubtitleStyle.entries.find { it.name == prefs.getString("subtitle_style", null) } ?: defaults.subtitleStyle,
             subtitleSize = SubtitleSize.entries.find { it.name == prefs.getString("subtitle_size", null) } ?: defaults.subtitleSize,
             folderOnly = prefs.getBoolean("folder_only", defaults.folderOnly),
@@ -116,6 +119,7 @@ class Settings(context: Context) {
             .putString("subtitle_languages", next.subtitleLanguages.joinToString(","))
             .putBoolean("subtitles_on", next.autoSubtitles)
             .putString("audio_language", next.audioLanguage)
+            .putBoolean("night_mode", next.nightMode)
             .putString("subtitle_style", next.subtitleStyle.name)
             .putString("subtitle_size", next.subtitleSize.name)
             .putBoolean("folder_only", next.folderOnly)

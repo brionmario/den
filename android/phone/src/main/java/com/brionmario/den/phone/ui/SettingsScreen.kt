@@ -85,6 +85,7 @@ import com.brionmario.den.data.Updater
 import com.brionmario.den.phone.BuildConfig
 import com.brionmario.den.phone.PhoneApp
 import com.brionmario.den.phone.R
+import com.brionmario.den.sound.NIGHT_MODE_HELP
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -344,6 +345,11 @@ private fun SubtitlesGroup(app: PhoneApp) {
                 )
             }
             FilterChip(selected = false, onClick = { picking = Picking.Audio }, label = { Text("Other") })
+        }
+    }
+    Column {
+        SwitchRow("Night mode", "$NIGHT_MODE_HELP Not in an external player.", prefs.nightMode) { on ->
+            app.settings.update { it.copy(nightMode = on) }
         }
     }
     Section("Subtitle style") {

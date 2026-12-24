@@ -8,11 +8,13 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.Renderer
 import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.mediacodec.MediaCodecAdapter
 import androidx.media3.exoplayer.mediacodec.MediaCodecInfo
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.video.MediaCodecVideoRenderer
 import androidx.media3.exoplayer.video.VideoRendererEventListener
+import com.brionmario.den.sound.NightAudioProcessor
 
 /** How long the video decoder waits for the player's surface before it starts without one. */
 private const val SURFACE_WAIT_MS = 3_000L
@@ -24,12 +26,21 @@ private const val SURFACE_WAIT_MS = 3_000L
  */
 @UnstableApi
 internal class DenRenderersFactory(context: Context) : DefaultRenderersFactory(context) {
-    /** Set when the player is built: decodes Dolby and DTS sound while the speed isn't Normal. */
+    /** Night mode, in the way of all sound decoded here. */
+    val night = NightAudioProcessor()
+
+    /** Set when the player is built: decodes Dolby and DTS sound while the speed isn't Normal or night mode is on. */
     lateinit var audioSink: SpeedAudioSink
         private set
 
     override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink =
-        SpeedAudioSink(checkNotNull(super.buildAudioSink(context, enableFloatOutput, enableAudioTrackPlaybackParams))).also { audioSink = it }
+        SpeedAudioSink(
+            DefaultAudioSink.Builder(context)
+                .setEnableFloatOutput(enableFloatOutput)
+                .setEnableAudioOutputPlaybackParameters(enableAudioTrackPlaybackParams)
+                .setAudioProcessors(arrayOf(night))
+                .build(),
+        ).also { audioSink = it }
 
     override fun buildVideoRenderers(
         context: Context,

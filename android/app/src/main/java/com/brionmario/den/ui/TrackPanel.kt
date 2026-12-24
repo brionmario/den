@@ -56,6 +56,7 @@ import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.FilterChip
 import com.brionmario.den.core.Subtitle
 import com.brionmario.den.core.languageName
+import com.brionmario.den.sound.NIGHT_MODE_HELP
 
 /** A row in the track panel. `key` is the player track's ID, or null for "Off". */
 class TrackRow(val key: Long?, val primary: String, val detail: String?, val selected: Boolean)
@@ -93,6 +94,10 @@ fun TracksPanel(
     firstFocus: FocusRequester,
     onSubtitle: (Long?) -> Unit,
     onAudio: (Long) -> Unit,
+    night: Boolean,
+    /** Why night mode does nothing for this sound. */
+    nightNote: String?,
+    onNight: () -> Unit,
     onSearch: () -> Unit,
     onStyle: () -> Unit,
 ) {
@@ -111,6 +116,13 @@ fun TracksPanel(
                     }
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(2.dp), contentPadding = PaddingValues(vertical = 4.dp)) {
                         itemsIndexed(audio, key = { _, row -> row.key ?: OFF_KEY }) { _, row -> Choice(row, Modifier) { row.key?.let(onAudio) } }
+                        if (audio.isNotEmpty()) {
+                            item { PanelLine() }
+                            item { PanelRow(R.drawable.ic_night, "Night mode", if (night) "On  ·  OK to switch" else "Off  ·  OK to switch", Modifier, onNight) }
+                            item {
+                                Text(nightNote ?: NIGHT_MODE_HELP, style = MaterialTheme.typography.bodySmall, color = Palette.muted, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+                            }
+                        }
                     }
                 }
                 Column(Modifier.width(320.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -122,9 +134,7 @@ fun TracksPanel(
                         itemsIndexed(subtitles, key = { _, row -> row.key ?: OFF_KEY }) { i, row ->
                             Choice(row, if (i == focusAt) Modifier.focusRequester(firstFocus) else Modifier) { onSubtitle(row.key) }
                         }
-                        item {
-                            Box(Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth().height(1.dp).background(Color(0xFF2A2D35)))
-                        }
+                        item { PanelLine() }
                         item { PanelRow(R.drawable.ic_search, "Find more online", "OpenSubtitles", Modifier, onSearch) }
                         item { PanelRow(R.drawable.ic_captions, "Style", styleLabel, Modifier, onStyle) }
                     }
@@ -132,6 +142,11 @@ fun TracksPanel(
             }
         }
     }
+}
+
+@Composable
+private fun PanelLine() {
+    Box(Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth().height(1.dp).background(Color(0xFF2A2D35)))
 }
 
 @Composable

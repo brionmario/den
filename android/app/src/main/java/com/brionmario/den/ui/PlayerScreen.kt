@@ -285,7 +285,7 @@ fun PlayerScreen(
         .setSubtitleConfigurations(request.folder?.subtitleConfigurations().orEmpty())
         .build()
 
-    // Kept, so the speed can switch its audio output between passthrough and decoding.
+    // Kept, so the speed and night mode can switch its audio output between passthrough and decoding.
     val renderers = remember { DenRenderersFactory(context) }
     val player = remember {
         // Network through OkHttp; added subtitle files are read from app storage.
@@ -310,14 +310,15 @@ fun PlayerScreen(
                     }
                     .build()
                 setMediaItem(mediaItem(request.url), startAt)
-                if (speed != 1f) {
-                    renderers.audioSink.decode = true
-                    setPlaybackSpeed(speed)
-                }
+                renderers.night.on = prefs.nightMode
+                renderers.audioSink.decode = speed != 1f || prefs.nightMode
+                if (speed != 1f) setPlaybackSpeed(speed)
                 playWhenReady = true
                 prepare()
             }
     }
+
+    val soundAsItIs by renderers.audioSink.asItIs.collectAsState()
 
     fun save() {
         val p = player.currentPosition
@@ -419,9 +420,22 @@ fun PlayerScreen(
     }
 
     /**
+     * Sends Dolby and DTS sound to the speaker as it is, unless [at] isn't Normal or night mode is on: then it is
+     * decoded here. The audio renderer decides that as it starts, so a change restarts it.
+     */
+    suspend fun decodeIfNeeded(at: Float) {
+        val sink = renderers.audioSink
+        val decode = at != 1f || app.settings.state.value.nightMode
+        if (sink.decode == decode) return
+        sink.decode = decode
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true).build()
+        withTimeoutOrNull(AUDIO_RESTART_MS) { while (player.currentTracks.isTypeSelected(C.TRACK_TYPE_AUDIO)) delay(20) }
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false).build()
+    }
+
+    /**
      * Shows [s] at once and plays at it after [wait] ms, so a run of steps applies once.
-     * Normal sends Dolby and DTS sound to the speaker as it is; any other speed decodes it,
-     * which the audio renderer decides as it starts, so crossing Normal restarts it.
+     * Any speed but Normal decodes Dolby and DTS sound (see [decodeIfNeeded]).
      */
     fun setSpeed(s: Float, wait: Long = 0, close: Boolean = false) {
         speedRefused = false
@@ -435,13 +449,7 @@ fun PlayerScreen(
                 withContext(NonCancellable) {
                     speedApplying = true
                     val want = speed
-                    val sink = renderers.audioSink
-                    if (sink.decode != (want != 1f)) {
-                        sink.decode = want != 1f
-                        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true).build()
-                        withTimeoutOrNull(AUDIO_RESTART_MS) { while (player.currentTracks.isTypeSelected(C.TRACK_TYPE_AUDIO)) delay(20) }
-                        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false).build()
-                    }
+                    decodeIfNeeded(want)
                     player.setPlaybackSpeed(want)
                     // Let the player report the speed it really plays at before listening again.
                     delay(300)
@@ -452,6 +460,22 @@ fun PlayerScreen(
                         refreshTime()
                         if (speedRefused) overlay = Overlay.Speed
                     }
+                }
+            }
+        }
+    }
+
+    /** Night mode, from now on and for every video on this TV. */
+    fun setNight(on: Boolean) {
+        app.settings.update { it.copy(nightMode = on) }
+        renderers.night.on = on
+        scope.launch {
+            speedLock.withLock {
+                withContext(NonCancellable) {
+                    speedApplying = true
+                    decodeIfNeeded(player.playbackParameters.speed)
+                    delay(300)  // Until the player says what it plays now.
+                    speedApplying = false
                 }
             }
         }
@@ -1076,6 +1100,9 @@ fun PlayerScreen(
                     firstFocus = tracksFocus,
                     onSubtitle = ::selectSubtitle,
                     onAudio = ::selectAudio,
+                    night = prefs.nightMode,
+                    nightNote = if (prefs.nightMode && soundAsItIs && !speedApplying) "This sound goes to your speaker as it is, so night mode can't change it. Pick another audio track." else null,
+                    onNight = { setNight(!prefs.nightMode) },
                     onSearch = {
                         overlay = Overlay.Search
                         if (search !is SubtitleSearch.Found) runSearch()

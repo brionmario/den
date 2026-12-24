@@ -1,5 +1,6 @@
 package com.brionmario.den.phone.ui
 
+import android.content.Context
 import android.content.pm.ActivityInfo
 import android.graphics.Typeface
 import android.net.Uri
@@ -90,6 +91,8 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
@@ -129,6 +132,8 @@ import com.brionmario.den.model.TitleDetail
 import com.brionmario.den.phone.PhoneApp
 import com.brionmario.den.phone.R
 import com.brionmario.den.providers.SubtitleQuery
+import com.brionmario.den.sound.NIGHT_MODE_HELP
+import com.brionmario.den.sound.NightAudioProcessor
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -256,9 +261,11 @@ fun PlayerScreen(
         .setSubtitleConfigurations(request.folder?.subtitleConfigurations().orEmpty())
         .build()
 
+    val night = remember { NightAudioProcessor().apply { on = app.settings.state.value.nightMode } }
+    LaunchedEffect(prefs.nightMode) { night.on = prefs.nightMode }
     val player = remember {
         val dataSource = DefaultDataSource.Factory(context, if (request.folder == null) OkHttpDataSource.Factory(Http.media) else OkHttpDataSource.Factory(Http.folderMedia).setDefaultRequestProperties(request.folder.headers))
-        val renderers = DefaultRenderersFactory(context).setEnableDecoderFallback(true)
+        val renderers = NightRenderersFactory(context, night).setEnableDecoderFallback(true)
         ExoPlayer.Builder(context, renderers)
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSource))
             .setSeekBackIncrementMs(SEEK_STEP_MS)
@@ -877,6 +884,7 @@ fun PlayerScreen(
                 subtitles = listOf(TrackRow(null, "Off", null, subs.none { it.selected })) + subs,
                 audio = rows(Role.AUDIO),
                 style = prefs.subtitleStyle,
+                night = prefs.nightMode,
                 onSubtitle = { selectSubtitle(it); sheet = null },
                 onAudio = { selectAudio(it); sheet = null },
                 onSearch = {
@@ -884,6 +892,7 @@ fun PlayerScreen(
                     if (search !is SubtitleSearch.Found) runSearch()
                 },
                 onStyle = { app.settings.update { p -> p.copy(subtitleStyle = it) } },
+                onNight = { app.settings.update { p -> p.copy(nightMode = it) } },
                 onDismiss = { sheet = null },
             )
         }
@@ -897,6 +906,17 @@ fun PlayerScreen(
         Sheet.Speed -> SpeedSheet(speed, onPick = { setSpeed(it) }, onDismiss = { sheet = null })
         null -> Unit
     }
+}
+
+/** The player's usual parts, with [night] in the way of the sound. */
+@OptIn(UnstableApi::class)
+private class NightRenderersFactory(context: Context, private val night: NightAudioProcessor) : DefaultRenderersFactory(context) {
+    override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink =
+        DefaultAudioSink.Builder(context)
+            .setEnableFloatOutput(enableFloatOutput)
+            .setEnableAudioOutputPlaybackParameters(enableAudioTrackPlaybackParams)
+            .setAudioProcessors(arrayOf(night))
+            .build()
 }
 
 @OptIn(UnstableApi::class)
@@ -1040,10 +1060,12 @@ private fun TracksSheet(
     subtitles: List<TrackRow>,
     audio: List<TrackRow>,
     style: SubtitleStyle,
+    night: Boolean,
     onSubtitle: (Long?) -> Unit,
     onAudio: (Long) -> Unit,
     onSearch: () -> Unit,
     onStyle: (SubtitleStyle) -> Unit,
+    onNight: (Boolean) -> Unit,
     onDismiss: () -> Unit,
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Palette.surface) {
@@ -1066,6 +1088,7 @@ private fun TracksSheet(
                     SheetHeading("Audio")
                 }
                 items(audio, key = { "a${it.key}" }) { r -> ChoiceRow(r.primary, r.selected, r.detail) { r.key?.let(onAudio) } }
+                item { Box(Modifier.padding(horizontal = 24.dp)) { SwitchRow("Night mode", NIGHT_MODE_HELP, night, onNight) } }
             }
         }
     }

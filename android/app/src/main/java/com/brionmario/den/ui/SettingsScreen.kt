@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Spacer
 import androidx.tv.material3.ListItem
 import com.brionmario.den.data.SubtitleStyle
+import com.brionmario.den.sound.NIGHT_MODE_HELP
 import com.brionmario.den.data.PlayMode
 import com.brionmario.den.data.SkipMode
 import com.brionmario.den.data.SubtitleSize
@@ -572,6 +573,10 @@ private fun SubtitlesGroup(app: DenApp) {
                     picking = null
                 }
             }
+        }
+
+        SwitchRow("Night mode", "$NIGHT_MODE_HELP Your speaker gets decoded sound, without Dolby Atmos. Not in an external player.", prefs.nightMode) { on ->
+            app.settings.update { it.copy(nightMode = on) }
         }
 
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
