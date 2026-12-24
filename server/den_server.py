@@ -532,7 +532,7 @@ class Handler(BaseHTTPRequestHandler):
             # Only an account that is open hears of this, so a locked one looks like any other.
             adult = keys["tmdb"] and config.accounts.adult(self.headers.get(OPEN))
             return self.json({"keys": keys, "folderOnly": config.services.playing_from() == LOCAL, **({"adult": True} if adult else {})}, body=body)
-        m = re.fullmatch(r"/file/([0-9a-f]{24})/play/(about|index\.m3u8|\d{1,6}\.ts)", path)
+        m = re.fullmatch(r"/file/([0-9a-f]{24})/play/(about|index\.m3u8|\d{1,6}\.ts|subtitles\.vtt|\d{1,4}\.vtt)", path)
         if m:
             return self.converted(device, self.server.library.path(m[1]), m[2], body)
         m = re.fullmatch(r"/file/([0-9a-f]{24})(?:/[^/]*)?", unquote(path))
@@ -641,15 +641,22 @@ class Handler(BaseHTTPRequestHandler):
                 left -= len(data)
 
     def converted(self, device, found, what, body):
-        """A video for a browser that can't play the file: what is in it, the list of its pieces, or one of them."""
+        """A video for a browser that can't play the file: what is in it, the list of its pieces, one of them, or subtitles."""
         if not found:
             return self.error(404, "That file isn't in the folder any more.", body=body)
         converter = self.server.converter
+        if what == "subtitles.vtt":  # A file of them, beside a video.
+            return self.words(converter, found, None, body) if found.suffix.lower() in SUBTITLE else self.error(404, "Those aren't subtitles.", body=body)
         about = converter.about(found)
         if what == "about":
-            return self.json({"convert": bool(about), **({k: about[k] for k in ("video", "audio")} if about else {})}, body=body)
+            return self.json({"convert": bool(about), **({k: about[k] for k in ("video", "audio", "subtitles")} if about else {})}, body=body)
         if not about:
             return self.error(404, "This file can't be converted.", body=body)
+        if what.endswith(".vtt"):
+            track = int(what[:-4])
+            if not any(s["track"] == track for s in about["subtitles"]):
+                return self.error(404, "There are no such subtitles.", body=body)
+            return self.words(converter, found, track, body)
         if what == "index.m3u8":
             return self.send_piece(converter.playlist(about).encode(), "application/vnd.apple.mpegurl", body)
         try:
@@ -661,6 +668,12 @@ class Handler(BaseHTTPRequestHandler):
         if data is None:
             return self.error(404, "There is no such piece.", body=body)
         self.send_piece(data, "video/mp2t", body)
+
+    def words(self, converter, found, track, body):
+        data = converter.subtitles(found, track) if body else b""
+        if data is None:
+            return self.error(404, "Those subtitles can't be read.", body=body)
+        self.send_piece(data, "text/vtt; charset=utf-8", body)
 
     def send_piece(self, data, kind, body):
         self.send_response(200)

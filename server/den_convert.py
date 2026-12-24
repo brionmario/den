@@ -5,7 +5,8 @@ browser gets a playlist of them (HLS). The playlist lists the whole video at onc
 A piece that is asked for is made on the spot, and those after it follow. Skipping starts ffmpeg again from there.
 
 The file itself is only read. The pieces are in a temporary folder, a few minutes of them at most, and go when nobody has
-asked for one for a while. Without ffmpeg and ffprobe on this computer nothing is converted. Standard library only.
+asked for one for a while. Subtitles, in the video or beside it, are given as WebVTT, the only kind a browser shows.
+Without ffmpeg and ffprobe on this computer nothing is converted. Standard library only.
 """
 import json
 import math
@@ -25,6 +26,8 @@ IDLE = 90  # Seconds without a request before it is given up. A paused player th
 WAIT = 25  # Seconds a piece may take. The first after a skip takes the longest.
 MOST = 3  # At a time.
 FOLDER = "den-play-"
+TEXT = {"subrip", "ass", "ssa", "mov_text", "webvtt", "text"}  # Subtitles that are words. The others are pictures.
+READING = 600  # Seconds to read a track of subtitles: they are spread over the whole video.
 CAN_WAIT = hasattr(signal, "SIGSTOP")  # Not on Windows, where it makes the whole rest at once.
 
 
@@ -78,6 +81,7 @@ class Converter:
         self.lock = threading.Lock()
         self.runs = {}  # (who, path) to its Run.
         self.known = {}  # What is in each file, until it changes.
+        self.texts = {}  # Subtitles that were read: a lock and the words of each.
         self.encoder = None
         self.tending = None
 
@@ -86,7 +90,7 @@ class Converter:
         return bool(shutil.which("ffmpeg") and shutil.which("ffprobe"))
 
     def about(self, path):
-        """What is in the file: the formats of its video and sound, its length in seconds and its height. None when it can't be converted."""
+        """What is in the file: the formats of its video and sound, its subtitles, its length in seconds and its height. None when it can't be converted."""
         if not self.able():
             return None
         try:
@@ -124,7 +128,36 @@ class Converter:
         if not length:
             return None
         return {"video": video.get("codec_name"), "audio": sound and sound.get("codec_name"), "length": length,
-                "height": video.get("height") or 0, "tracks": [s["index"] for s in (video, sound) if s]}
+                "height": video.get("height") or 0, "tracks": [s["index"] for s in (video, sound) if s],
+                "subtitles": [{"track": s["index"], "lang": s.get("tags", {}).get("language", ""), "title": s.get("tags", {}).get("title", ""),
+                               "forced": bool(s.get("disposition", {}).get("forced")), "sdh": bool(s.get("disposition", {}).get("hearing_impaired"))}
+                              for s in streams if s.get("codec_type") == "subtitle" and s.get("codec_name") in TEXT]}
+
+    def subtitles(self, path, track=None):
+        """A track of subtitles in a video, or a subtitle file, as WebVTT. None when it can't be read."""
+        if not self.able():
+            return None
+        try:
+            stat = path.stat()
+        except OSError:
+            return None
+        mark = (str(path), stat.st_mtime_ns, stat.st_size, track)
+        with self.lock:
+            if mark not in self.texts and len(self.texts) >= 20:
+                self.texts.pop(next(iter(self.texts)))
+            kept = self.texts.setdefault(mark, {"lock": threading.Lock(), "words": None})
+        with kept["lock"]:  # Asked for twice, it is read once.
+            if kept["words"] is None:
+                kind = [] if track is not None else ["-f", "ass" if path.suffix.lower() in (".ass", ".ssa") else "srt"]
+                try:
+                    done = subprocess.run(["ffmpeg", "-v", "quiet", "-nostdin", "-protocol_whitelist", "file", *kind, "-i", f"file:{path}",
+                                           "-map", "0:s:0" if track is None else f"0:{track}", "-f", "webvtt", "pipe:1"],
+                                          stdin=subprocess.DEVNULL, capture_output=True, timeout=READING)
+                except (OSError, subprocess.TimeoutExpired):
+                    return None
+                if done.returncode == 0 and b"-->" in done.stdout:  # Of a broken file it makes an empty one.
+                    kept["words"] = done.stdout
+            return kept["words"]
 
     @staticmethod
     def playlist(about):

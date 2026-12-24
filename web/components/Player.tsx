@@ -2,7 +2,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useDen, type Playing } from '@/lib/den'
 import { after, label, partway } from '@/lib/folder'
+import { load, store } from '@/lib/found'
 import { converts, USUAL, type About } from '@/lib/plays'
+import { keyFor, useProfiles } from '@/lib/profiles'
+import { beside, inside, pick, type Track } from '@/lib/subtitles'
 import { Icon } from './icons'
 
 const vtt = (text: string) => 'WEBVTT\n\n' + text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').replace(/(\d\d:\d\d:\d\d),(\d{3})/g, '$1.$2')
@@ -13,11 +16,16 @@ const ask = (file: string): Promise<About> => fetch(`${file}/play/about`).then((
 /** The browser's own player over the page, which knows what each device can do with full screen and AirPlay. */
 export function Player({ playing: { title, video, fromStart } }: { playing: Playing }) {
   const { places, keep, setPlaying, refresh } = useDen()
+  const { current } = useProfiles()
   const box = useRef<HTMLDivElement>(null)
   const view = useRef<HTMLVideoElement>(null)
   const start = useRef(fromStart ? null : partway(places[video.item.id]))
   const [problem, setProblem] = useState('')
-  const [tracks, setTracks] = useState<{ src: string; tag: string }[]>([])
+  const [tracks, setTracks] = useState<Track[]>([])
+  /** What this profile last chose in the browser's own menu: a language, or "off". */
+  const choice = keyFor(current?.id ?? '', 'subtitles')
+  const shown = useRef<string | null>(null)
+  const [unread, setUnread] = useState(false)
   const next = after(title, video)
   const ext = video.item.path.split('.').pop()!.toLowerCase()
   const saved = useRef(0)
@@ -54,18 +62,49 @@ export function Player({ playing: { title, video, fromStart } }: { playing: Play
   useEffect(() => {
     let live = true
     const links: string[] = []
-    for (const s of video.item.subtitles) {
-      const kind = s.name.split('.').pop()!.toLowerCase()
-      if (kind !== 'srt' && kind !== 'vtt') continue
-      fetch(`/file/${s.id}/subtitles.${kind}`).then((r) => (r.ok ? r.text() : Promise.reject(new Error()))).then((text) => {
-        if (!live) return
-        const src = URL.createObjectURL(new Blob([kind === 'vtt' ? text : vtt(text)], { type: 'text/vtt' }))
-        links.push(src)
-        setTracks((old) => [...old, { src, tag: s.tag }])
-      }).catch(() => {})
-    }
+    void (async () => {
+      const about = await ask(file)
+      const own = await Promise.all(video.item.subtitles.map(async (s) => {
+        const kind = s.name.split('.').pop()!.toLowerCase()
+        // Only the computer can turn these into what a browser shows.
+        if (kind !== 'srt' && kind !== 'vtt') return about.convert ? beside(`/file/${s.id}/play/subtitles.vtt`, s.tag) : null
+        try {
+          const r = await fetch(`/file/${s.id}/subtitles.${kind}`)
+          if (!r.ok) return null
+          const text = await r.text()
+          if (!live) return null
+          const src = URL.createObjectURL(new Blob([kind === 'vtt' ? text : vtt(text)], { type: 'text/vtt' }))
+          links.push(src)
+          return beside(src, s.tag)
+        } catch { return null }
+      }))
+      if (live) setTracks([...own.filter((t) => t !== null), ...inside(file, about)])
+    })()
     return () => { live = false; links.forEach((l) => URL.revokeObjectURL(l)) }
-  }, [video])
+  }, [video, file])
+
+  // A browser leaves subtitles off until it is told. What is then chosen in its menu holds for the next video too.
+  useEffect(() => {
+    const v = view.current!
+    if (!tracks.length) return
+    const all = [...v.querySelectorAll('track')]
+    const on = pick(tracks, navigator.languages, load<string | null>(choice, null))
+    shown.current = on?.src ?? null
+    if (on) {
+      for (const t of Array.from(v.textTracks)) t.mode = 'disabled'
+      all[tracks.indexOf(on)].track.mode = 'showing'
+    }
+    const changed = () => {
+      if (!v.readyState) return  // Another source is being opened: nobody chose anything.
+      const now = tracks.find((_, i) => all[i].track.mode === 'showing')
+      if ((now?.src ?? null) === shown.current) return
+      shown.current = now?.src ?? null
+      setUnread(false)
+      store(choice, now?.lang ?? 'off')
+    }
+    v.textTracks.addEventListener('change', changed)
+    return () => v.textTracks.removeEventListener('change', changed)
+  }, [tracks, choice])
 
   useEffect(() => {
     if (how) return
@@ -123,14 +162,14 @@ export function Player({ playing: { title, video, fromStart } }: { playing: Play
         <p>{[title.name, label(video)].filter(Boolean).join(' · ')}</p>
         {next && <button className="quiet" onClick={() => { save(); goOn() }}>Next episode</button>}
       </div>
-      {problem && <p className="error" role="alert">{problem}</p>}
+      {(problem || unread) && <p className="error" role="alert">{problem || "These subtitles couldn't be read."}</p>}
       <video
         ref={view} src={how === 'file' ? `${file}/video.${encodeURIComponent(ext)}` : undefined} controls playsInline autoPlay preload="metadata"
         onLoadedMetadata={(e) => { if (start.current) e.currentTarget.currentTime = start.current.at }}
         onTimeUpdate={(e) => { if (Math.abs(e.currentTarget.currentTime - saved.current) > 10) { saved.current = e.currentTarget.currentTime; save() } }}
         onPause={() => save()} onEnded={() => { save(true); goOn() }} onError={(e) => { if (e.currentTarget.getAttribute('src')) void failed() }}
       >
-        {tracks.map((t) => <track key={t.src} kind="subtitles" src={t.src} srcLang={t.tag.split('.')[0] || 'und'} label={t.tag || 'Subtitles'} />)}
+        {tracks.map((t) => <track key={t.src} kind="subtitles" src={t.src} srcLang={t.lang} label={t.label} onError={() => { if (shown.current === t.src) setUnread(true) }} />)}
       </video>
     </div>
   )

@@ -17,9 +17,19 @@ class ReadTest(unittest.TestCase):
             {"index": 1, "codec_type": "video", "codec_name": "hevc", "height": 1080},
             {"index": 2, "codec_type": "audio", "codec_name": "dts"},
             {"index": 3, "codec_type": "audio", "codec_name": "ac3", "disposition": {"default": 1}}]}
-        self.assertEqual(dc.Converter.read(said), {"video": "hevc", "audio": "ac3", "length": 61.5, "height": 1080, "tracks": [1, 3]})
+        self.assertEqual(dc.Converter.read(said), {"video": "hevc", "audio": "ac3", "length": 61.5, "height": 1080, "tracks": [1, 3], "subtitles": []})
         for nothing in ({}, {"streams": said["streams"]}, {"streams": said["streams"][2:], "format": said["format"]}):
             self.assertIsNone(dc.Converter.read(nothing))
+
+    def test_lists_subtitles_that_are_words(self):
+        said = {"streams": [
+            {"index": 0, "codec_type": "video", "codec_name": "h264", "duration": "9"},
+            {"index": 1, "codec_type": "subtitle", "codec_name": "hdmv_pgs_subtitle", "tags": {"language": "eng"}},
+            {"index": 2, "codec_type": "subtitle", "codec_name": "ass", "tags": {"language": "eng", "title": "Signs"}, "disposition": {"forced": 1}},
+            {"index": 3, "codec_type": "subtitle", "codec_name": "subrip"}]}
+        self.assertEqual(dc.Converter.read(said)["subtitles"], [
+            {"track": 2, "lang": "eng", "title": "Signs", "forced": True, "sdh": False},
+            {"track": 3, "lang": "", "title": "", "forced": False, "sdh": False}])
 
     def test_lists_the_whole_video(self):
         lines = dc.Converter.playlist({"length": 15.5}).splitlines()
@@ -85,6 +95,28 @@ class ConvertTest(unittest.TestCase):
         self.assertEqual(len(self.converter.runs), dc.MOST)
 
 
+@unittest.skipUnless(dc.Converter.able(), "needs ffmpeg")
+class SubtitlesTest(unittest.TestCase):
+    def test_reads_them_in_a_video_and_beside_it(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            (base / "a.srt").write_text("1\n00:00:01,000 --> 00:00:02,000\nHello\n")
+            for args in (["-i", "a.srt", "a.ass"], ["-f", "lavfi", "-i", "testsrc=s=160x120:d=4", "-i", "a.srt", "-map", "0", "-map", "1",
+                         "-c:v", "mpeg4", "-c:s", "copy", "-metadata:s:s:0", "language=eng", "v.mkv"]):
+                subprocess.run(["ffmpeg", "-v", "error", *args], check=True, cwd=base, stdin=subprocess.DEVNULL)
+            converter = dc.Converter()
+            self.assertEqual([(s["track"], s["lang"]) for s in converter.about(base / "v.mkv")["subtitles"]], [(1, "eng")])
+            for name, track in (("v.mkv", 1), ("a.ass", None), ("a.srt", None)):
+                said = converter.subtitles(base / name, track)
+                self.assertTrue(said.startswith(b"WEBVTT"))
+                self.assertIn(b"00:01.000 --> 00:02.000\nHello", said)
+            with mock.patch.object(dc.subprocess, "run", side_effect=AssertionError("read again")):
+                self.assertTrue(converter.subtitles(base / "v.mkv", 1))
+            (base / "bad.ass").write_text("not subtitles")
+            self.assertIsNone(converter.subtitles(base / "bad.ass"))
+            self.assertIsNone(converter.subtitles(base / "gone.ass"))
+
+
 class ServeTest(unittest.TestCase):
     def setUp(self):
         import test_den_server as t
@@ -94,7 +126,7 @@ class ServeTest(unittest.TestCase):
         self.film = f"/file/{self.t.film()['id']}"
 
     def test_needs_a_paired_device_and_a_video(self):
-        for what in ("about", "index.m3u8", "0.ts"):
+        for what in ("about", "index.m3u8", "0.ts", "2.vtt", "subtitles.vtt"):
             self.assertEqual(self.t.ask("GET", f"{self.film}/play/{what}", token=False)[0].status, 401)
             self.assertEqual(self.t.ask("GET", f"/file/{'0' * 24}/play/{what}")[0].status, 404)
         # Its bytes aren't a video, so there is nothing to convert.
@@ -102,13 +134,18 @@ class ServeTest(unittest.TestCase):
         self.assertEqual(self.t.ask("GET", f"{self.film}/play/index.m3u8")[0].status, 404)
 
     def test_gives_the_list_and_the_pieces(self):
-        about = {"video": "mpeg4", "audio": None, "length": 9, "height": 400, "tracks": [0]}
+        about = {"video": "mpeg4", "audio": None, "length": 9, "height": 400, "tracks": [0], "subtitles": [{"track": 2, "lang": "eng", "title": "", "forced": False, "sdh": False}]}
         with mock.patch.object(fs.Converter, "about", return_value=about), mock.patch.object(fs.Converter, "piece", side_effect=[b"piece", None, fs.Busy]):
-            self.assertEqual(json.loads(self.t.ask("GET", f"{self.film}/play/about")[1]), {"convert": True, "video": "mpeg4", "audio": None})
+            self.assertEqual(json.loads(self.t.ask("GET", f"{self.film}/play/about")[1]), {"convert": True, "video": "mpeg4", "audio": None, "subtitles": about["subtitles"]})
             r, data = self.t.ask("GET", f"{self.film}/play/index.m3u8")
             self.assertEqual((r.getheader("Content-Type"), data.count(b".ts")), ("application/vnd.apple.mpegurl", 2))
             self.assertEqual([(r.status, d) for r, d in [self.t.ask("GET", f"{self.film}/play/0.ts")]], [(200, b"piece")])
             self.assertEqual([self.t.ask("GET", f"{self.film}/play/1.ts")[0].status for _ in range(2)], [404, 503])
+            with mock.patch.object(fs.Converter, "subtitles", side_effect=[b"WEBVTT", None]) as read:
+                r, data = self.t.ask("GET", f"{self.film}/play/2.vtt")
+                self.assertEqual((r.getheader("Content-Type"), data), ("text/vtt; charset=utf-8", b"WEBVTT"))
+                self.assertEqual([self.t.ask("GET", f"{self.film}/play/{what}")[0].status for what in ("2.vtt", "0.vtt", "subtitles.vtt")], [404] * 3)
+                self.assertEqual(read.call_count, 2)
 
 
 if __name__ == "__main__":
