@@ -58,7 +58,13 @@ import androidx.tv.material3.Text
 import androidx.compose.foundation.layout.Row
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.tv.material3.FilterChip
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import com.brionmario.den.DenApp
+import com.brionmario.den.data.FolderLibrary
+import com.brionmario.den.model.PlayTarget
+import com.brionmario.den.model.Release
+import com.brionmario.den.model.featured
 import java.text.NumberFormat
 import androidx.compose.runtime.key
 import com.brionmario.den.data.LibraryData
@@ -86,6 +92,7 @@ import com.brionmario.den.model.Filters
 import com.brionmario.den.model.Listing
 import com.brionmario.den.model.TitleRef
 import kotlinx.coroutines.CancellationException
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.tv.material3.Icon
 import androidx.tv.material3.IconButton
@@ -95,6 +102,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** Home: pick something to watch. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun HomeScreen(
     app: DenApp,
@@ -103,6 +111,8 @@ fun HomeScreen(
     prefetchResume: (TitleRef) -> Unit,
     openCategory: (Category, Kind?) -> Unit,
     listState: LazyListState,
+    hero: HeroState,
+    onPlay: (PlayTarget) -> Unit,
     /** Focus the first Continue watching card once it is there. */
     focusContinue: Boolean = false,
     onContinueFocused: () -> Unit = {},
@@ -155,12 +165,46 @@ fun HomeScreen(
         runCatching { nextRow.requestFocus() }
         focusNextRow = false
     }
+    // The title shown large. It is picked again when the folder changes, not while something is watched.
+    var listed by remember(prefs.providers, trending) { mutableStateOf(if (trending) app.catalog.cachedListing(Kind.Movie, Listing.Trending) else app.catalog.cachedRow(Kind.Movie)) }
+    var looked by remember { mutableStateOf(false) }
+    val matched = remember(own) { own.filterNot(FolderLibrary::isUnmatched) }
+    LaunchedEffect(prefs.providers, trending, matched.isEmpty()) {
+        if (matched.isNotEmpty() || listed != null) return@LaunchedEffect
+        try {
+            listed = if (trending) app.catalog.listing(Kind.Movie, Listing.Trending) else app.catalog.row(Kind.Movie)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // The rows below say why.
+        }
+        looked = true
+    }
+    val main = remember(matched, listed) {
+        featured(matched, listed.orEmpty(), { app.library.state.value.lastPlayed(it.id)?.watched == true }, Release.today())
+    }
+    val rows = LocalBringIntoViewSpec.current
+    val density = LocalDensity.current
+    val scroll = remember(rows, density) { with(density) { HeroScroll(rows, above = 44.dp.toPx(), below = 48.dp.toPx()) } }
+    val scope = rememberCoroutineScope()
+    CompositionLocalProvider(LocalBringIntoViewSpec provides scroll) {
     LazyColumn(
         state = listState,
         contentPadding = PaddingValues(vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(24.dp),
         modifier = Modifier.fillMaxSize(),
     ) {
+        // Its room is kept while it is looked for: a first row that comes later would open above the screen.
+        if (main != null || listed == null && !looked) item(key = "hero") {
+            if (main == null) Box(Modifier.height(HERO_HEIGHT))
+            else Hero(
+                app, main, inFolder = matched.any { it.id == main.id }, hero, onPlay, open,
+                modifier = Modifier.onFocusChanged {
+                    scroll.onHero = it.hasFocus
+                    if (it.hasFocus) scope.launch { listState.animateScrollToItem(0) }
+                },
+            )
+        }
         if (continuing.isNotEmpty()) {
             item(key = "continue", contentType = SHELF) {
                 // OK opens the Resume screen, not the title page; resting on a card loads only what it needs.
@@ -173,6 +217,7 @@ fun HomeScreen(
                         onLongPress = { removing = it },
                         focusAt = refocus,
                         onFocused = { refocus = null },
+                        picture = { widePicture(app, it) },
                     )
                 }
             }
@@ -208,6 +253,7 @@ fun HomeScreen(
         }
         item(key = "credit") { CatalogCredit(app) }
     }
+    }
     removing?.let { title ->
         val index = continuing.indexOfFirst { it.id == title.id }.coerceAtLeast(0)
         val keep = { removing = null; refocus = index }
@@ -227,6 +273,17 @@ fun HomeScreen(
             onDismiss = keep,
         )
     }
+}
+
+/** The title's wide picture; null until it is known, or when it has none. */
+@Composable
+private fun widePicture(app: DenApp, title: TitleRef): String? {
+    var picture by remember(title.id) { mutableStateOf(app.catalog.knownDetail(title)?.background) }
+    LaunchedEffect(title.id) {
+        if (picture != null) return@LaunchedEffect
+        picture = try { app.catalog.detail(title).background } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
+    }
+    return picture
 }
 
 /** Every category as a row of tiles; each opens its page. */

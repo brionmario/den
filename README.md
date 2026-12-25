@@ -32,7 +32,7 @@
       <img src="docs/screenshots/banner-light.webp" width="100%" alt="Den drawn on a TV, an iPad, an iPhone, an Android phone and in a browser, with the line: Your films, in every room of the house">
     </picture>
   </a><br>
-  <sub>Drawings of the design. The TV app works today, but doesn't look like this yet.</sub>
+  <sub>Drawings of the design.</sub>
 </p>
 
 ---

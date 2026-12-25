@@ -111,6 +111,12 @@ class WatchStateTest {
         assertEquals("1 h 48 min left", timeLeft(108 * 60_000L))
     }
 
+    @Test fun aFilmPlayedForMomentsWithoutOpeningItsPageIsInContinueWatching() {
+        val d = LibraryData().afterPlaying(ref("tt9"), null, null, 23_000, 600_000, watched = false, now = 200)
+        assertEquals(listOf("tt9"), d.continueWatching().map { it.id })
+        assertTrue(d.history.isEmpty())
+    }
+
     @Test fun recentReleasesAreTheLastTwoWeeksUpToToday() {
         val format = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
         val now = format.parse("2026-12-04")!!.time + 3_600_000

@@ -1,6 +1,8 @@
 package com.brionmario.den.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -124,7 +126,8 @@ data class PosterInfo(val progress: Float? = null, val badge: String? = null, va
 /**
  * A 2:3 poster card; the title shows when there is no poster. The line under
  * the name is [PosterInfo.caption] when there is one, else the year and the
- * score the list gave ("2019 · IMDb 8.5").
+ * score the list gave ("2019 · IMDb 8.5"). With a [picture] the card is wide
+ * and shows that instead, or the poster while there is none.
  */
 @Composable
 fun PosterCard(
@@ -133,7 +136,9 @@ fun PosterCard(
     modifier: Modifier = Modifier,
     info: PosterInfo = PosterInfo(),
     onLongClick: (() -> Unit)? = null,
+    picture: (@Composable (TitleRef) -> String?)? = null,
 ) {
+    val image = if (picture != null) picture(title) ?: title.poster else title.poster
     val progress = info.progress
     // A title that isn't out yet carries its date, unless the caller has a badge of its own.
     val outOn = remember(title.released, title.year) {
@@ -150,12 +155,12 @@ fun PosterCard(
             prefetch(title)
         }
     }
-    Column(modifier.width(132.dp)) {
+    Column(modifier.width(if (picture != null) 220.dp else 132.dp)) {
         Card(
             onClick = onClick,
             onLongClick = onLongClick,
-            modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f).onFocusChanged { focused = it.isFocused },
-            shape = CardDefaults.shape(RoundedCornerShape(8.dp)),
+            modifier = Modifier.fillMaxWidth().aspectRatio(if (picture != null) 16f / 9f else 2f / 3f).onFocusChanged { focused = it.isFocused },
+            shape = CardDefaults.shape(RoundedCornerShape(if (picture != null) 10.dp else 8.dp)),
             scale = CardDefaults.scale(focusedScale = 1.06f),
         ) {
             Box(Modifier.fillMaxSize().background(Palette.surfaceHigh)) {
@@ -167,9 +172,9 @@ fun PosterCard(
                     maxLines = 4,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (title.poster != null) {
+                if (image != null) {
                     AsyncImage(
-                        model = title.poster,
+                        model = image,
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize(),
@@ -230,7 +235,7 @@ private fun comingCaption(title: TitleRef, on: String): String = when {
  * it. [focusAt] moves focus to that poster (the last one when the row is
  * shorter), for after one is taken away; [onFocused] then clears it.
  * Opening a poster notes it in the tab's [BackTarget] under [key], so Back
- * from its page lands on it.
+ * from its page lands on it. A [picture] makes the cards wide, see [PosterCard].
  */
 @Composable
 fun Shelf(
@@ -243,8 +248,10 @@ fun Shelf(
     focusAt: Int? = null,
     onFocused: () -> Unit = {},
     key: String = title,
+    picture: (@Composable (TitleRef) -> String?)? = null,
 ) {
     val rowState = rememberLazyListState()
+    val whole = remember { BringIntoViewRequester() }
     val requesters = remember { HashMap<String, FocusRequester>() }
     val target = LocalBackTarget.current
     val back = rememberBackFocus(key)
@@ -259,6 +266,9 @@ fun Shelf(
             withFrameNanos { }
         }
         runCatching { back.requester.requestFocus() }
+        // The page may have moved a little while it was away: show the row's name and captions again too.
+        withFrameNanos { }
+        whole.bringIntoView()
     }
     LaunchedEffect(focusAt, items) {
         val at = focusAt ?: return@LaunchedEffect
@@ -270,7 +280,7 @@ fun Shelf(
         }
         onFocused()
     }
-    Column(Modifier.fillMaxWidth()) {
+    Column(Modifier.fillMaxWidth().bringIntoViewRequester(whole)) {
         Text(
             title,
             style = MaterialTheme.typography.titleMedium,
@@ -294,6 +304,7 @@ fun Shelf(
                     modifier = modifier.backFocus(back, item.id),
                     info = info(item),
                     onLongClick = onLongPress?.let { { it(item) } },
+                    picture = picture,
                 )
             }
         }

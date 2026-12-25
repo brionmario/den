@@ -193,7 +193,7 @@ class Library(dir: File) {
     }
 
     fun touch(title: TitleRef) = note { data ->
-        data.copy(recent = (listOf(title) + data.recent.filterNot { it.id == title.id }).take(30))
+        data.copy(recent = data.recentWith(title))
     }
 
     fun record(title: TitleRef, season: Int?, episode: Int?, positionMs: Long, durationMs: Long?, watched: Boolean) =
