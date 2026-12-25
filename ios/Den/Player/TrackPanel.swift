@@ -88,6 +88,9 @@ struct PlayerTrackPanel: View {
                 model.showSearch = true
                 if case .found = model.search {} else { model.runSearch() }
             }
+            if subtitles.contains(where: \.track.selected) {
+                row("clock.arrow.circlepath", "Timing", SubtitleTiming.label(model.timing)) { model.openTiming() }
+            }
             row("captions.bubble", "Style", prefs.subtitleStyle.label) { model.toggleSubtitleStyle() }
             HStack {
                 Text("Size").foregroundStyle(Palette.text)

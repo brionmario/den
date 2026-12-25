@@ -1,6 +1,10 @@
 package com.brionmario.den.phone.ui
 
 import android.content.Context
+import android.os.Looper
+import android.view.Gravity
+import android.view.ViewGroup
+import android.widget.FrameLayout
 import android.content.pm.ActivityInfo
 import android.graphics.Typeface
 import android.net.Uri
@@ -12,6 +16,9 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -65,12 +72,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
@@ -99,9 +109,15 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
 import androidx.media3.ui.SubtitleView
+import com.brionmario.den.core.Picture
 import com.brionmario.den.core.Role
 import com.brionmario.den.core.Speed
 import com.brionmario.den.core.Subtitle
+import com.brionmario.den.player.moveSubtitles
+import com.brionmario.den.player.SubtitleDelay
+import com.brionmario.den.core.SubtitleTiming
+import androidx.media3.exoplayer.text.TextOutput
+import androidx.media3.exoplayer.Renderer
 import com.brionmario.den.core.Target
 import com.brionmario.den.core.carryTracks
 import com.brionmario.den.core.languageName
@@ -153,7 +169,7 @@ private const val FELL_BACK_NOTE_MS = 5_000L
 private const val SUBTITLE_DIR = "subtitles"
 
 /** A sheet over the video. */
-private enum class Sheet { Tracks, Search, Speed }
+private enum class Sheet { Tracks, Search, Speed, Timing }
 
 /** What the subtitle search found, or why it couldn't. */
 private sealed interface SubtitleSearch {
@@ -164,7 +180,7 @@ private sealed interface SubtitleSearch {
 
 /**
  * The player, full screen and sideways. Tap shows or hides the controls; a double tap on
- * the left or right half goes back or on 10 seconds. It resumes where you stopped, saves
+ * the left or right half goes back or on 10 seconds; a pinch fills the screen. It resumes where you stopped, saves
  * as it plays, tries the next source when one won't start, skips intros with IntroDB
  * times, and counts down to the next episode.
  */
@@ -261,11 +277,23 @@ fun PlayerScreen(
         .setSubtitleConfigurations(request.folder?.subtitleConfigurations().orEmpty())
         .build()
 
+    // Whether the picture fills the screen, cutting off what doesn't fit, for this video only.
+    var fill by remember { mutableStateOf(false) }
+    var screen by remember { mutableStateOf(IntSize.Zero) }
+
+    // How far the subtitles are moved, for this video and these subtitles only.
+    var timing by remember { mutableIntStateOf(0) }
+    val subtitleDelay = remember { SubtitleDelay() }
+    fun setTiming(ms: Int) {
+        timing = ms
+        subtitleDelay.ms = ms
+    }
+
     val night = remember { NightAudioProcessor().apply { on = app.settings.state.value.nightMode } }
     LaunchedEffect(prefs.nightMode) { night.on = prefs.nightMode }
     val player = remember {
         val dataSource = DefaultDataSource.Factory(context, if (request.folder == null) OkHttpDataSource.Factory(Http.media) else OkHttpDataSource.Factory(Http.folderMedia).setDefaultRequestProperties(request.folder.headers))
-        val renderers = NightRenderersFactory(context, night).setEnableDecoderFallback(true)
+        val renderers = PhoneRenderersFactory(context, night, subtitleDelay).setEnableDecoderFallback(true)
         ExoPlayer.Builder(context, renderers)
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSource))
             .setSeekBackIncrementMs(SEEK_STEP_MS)
@@ -363,6 +391,8 @@ fun PlayerScreen(
 
     fun selectSubtitle(key: Long?) {
         val t = tracks.firstOrNull { it.track.id == key && it.track.role == Role.SUBTITLE }
+        // Other subtitles have a timing of their own.
+        if (t != null && !t.track.selected) setTiming(0)
         val b = player.trackSelectionParameters.buildUpon().clearOverridesOfType(C.TRACK_TYPE_TEXT)
         if (t == null) b.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
         else b.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false).setOverrideForType(TrackSelectionOverride(t.group.mediaTrackGroup, t.index))
@@ -732,13 +762,16 @@ fun PlayerScreen(
             .pointerInput(finished) {
                 if (finished) return@pointerInput
                 detectTapGestures(
-                    onTap = { if (controls) controls = false else showControls() },
+                    onTap = { if (sheet == Sheet.Timing) sheet = null else if (controls) controls = false else showControls() },
                     onDoubleTap = { at ->
                         val back = at.x < size.width / 2
                         seekBy(if (back) -SEEK_STEP_MS else SEEK_STEP_MS)
                         jump = (if (back) -1 else 1) to ((jump?.second ?: 0) + 1)
                     },
                 )
+            }
+            .pointerInput(finished) {
+                if (!finished) detectPinch { fill = it }
             },
     ) {
         AndroidView(
@@ -751,8 +784,16 @@ fun PlayerScreen(
                     this.player = player
                 }
             },
-            update = { v -> v.subtitleView?.let { styleSubtitles(it, prefs.subtitleStyle, prefs.subtitleSize, lifted = controls) } },
-            modifier = Modifier.fillMaxSize(),
+            update = { v ->
+                // The small window has the video's own shape.
+                val filled = fill && !pip.on
+                v.resizeMode = if (filled) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT
+                v.subtitleView?.let {
+                    keepOnScreen(it, screen.takeIf { filled })
+                    styleSubtitles(it, prefs.subtitleStyle, prefs.subtitleSize, lifted = controls)
+                }
+            },
+            modifier = Modifier.fillMaxSize().onSizeChanged { screen = it },
         )
 
         if ((buffering || trying != null) && !finished) {
@@ -791,10 +832,15 @@ fun PlayerScreen(
                 onTracks = { sheet = Sheet.Tracks },
                 onSpeed = { sheet = Sheet.Speed },
                 onPip = pip.enter,
+                fill = fill,
+                onFill = if (Picture.leavesBars(screen.width, screen.height, shape.first.toFloat() / shape.second)) ({ fill = !fill; interaction++ }) else null,
                 onSources = if (hasSources) ({ toSources() }) else null,
                 onNext = { next?.let { goNext(it) } },
             )
         }
+
+        // At the top, so the subtitles stay in view.
+        if (sheet == Sheet.Timing && !finished) TimingCard(timing, onMove = ::setTiming, onDone = { sheet = null })
 
         // Bottom right: Skip intro, the skipped note, or the next-episode card.
         Column(Modifier.align(Alignment.BottomEnd).safeDrawingPadding().padding(end = 24.dp, bottom = if (controls) 120.dp else 24.dp), horizontalAlignment = Alignment.End) {
@@ -891,6 +937,8 @@ fun PlayerScreen(
                     sheet = Sheet.Search
                     if (search !is SubtitleSearch.Found) runSearch()
                 },
+                timing = if (subs.any { it.selected }) SubtitleTiming.label(timing) else null,
+                onTiming = { controls = false; sheet = Sheet.Timing },
                 onStyle = { app.settings.update { p -> p.copy(subtitleStyle = it) } },
                 onNight = { app.settings.update { p -> p.copy(nightMode = it) } },
                 onDismiss = { sheet = null },
@@ -904,19 +952,46 @@ fun PlayerScreen(
             onDismiss = { sheet = null },
         )
         Sheet.Speed -> SpeedSheet(speed, onPick = { setSpeed(it) }, onDismiss = { sheet = null })
-        null -> Unit
+        Sheet.Timing, null -> Unit
     }
 }
 
-/** The player's usual parts, with [night] in the way of the sound. */
+/** The player's usual parts, with [night] in the way of the sound and [subtitleDelay] of the subtitles. */
 @OptIn(UnstableApi::class)
-private class NightRenderersFactory(context: Context, private val night: NightAudioProcessor) : DefaultRenderersFactory(context) {
+private class PhoneRenderersFactory(context: Context, private val night: NightAudioProcessor, private val subtitleDelay: SubtitleDelay) : DefaultRenderersFactory(context) {
+    override fun buildTextRenderers(context: Context, output: TextOutput, outputLooper: Looper, extensionRendererMode: Int, out: ArrayList<Renderer>) {
+        super.buildTextRenderers(context, output, outputLooper, extensionRendererMode, out)
+        out.moveSubtitles(subtitleDelay)
+    }
+
     override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink =
         DefaultAudioSink.Builder(context)
             .setEnableFloatOutput(enableFloatOutput)
             .setEnableAudioOutputPlaybackParameters(enableAudioTrackPlaybackParams)
             .setAudioProcessors(arrayOf(night))
             .build()
+}
+
+/** Calls [onFill] as a pinch ends: true when the fingers moved apart, false when together. */
+private suspend fun PointerInputScope.detectPinch(onFill: (Boolean) -> Unit) = awaitEachGesture {
+    awaitFirstDown(requireUnconsumed = false)
+    var zoom = 1f
+    do {
+        val event = awaitPointerEvent()
+        zoom *= event.calculateZoom()
+        // Two fingers never count as a tap.
+        if (event.changes.size > 1) event.changes.forEach { it.consume() }
+    } while (event.changes.any { it.pressed })
+    if (zoom > 1.08f) onFill(true) else if (zoom < 0.92f) onFill(false)
+}
+
+/** The subtitles are inside the picture, which is larger than the [screen] when it fills it: they keep to the screen then. Null for the picture. */
+@OptIn(UnstableApi::class)
+private fun keepOnScreen(view: SubtitleView, screen: IntSize?) {
+    val width = screen?.width ?: ViewGroup.LayoutParams.MATCH_PARENT
+    val height = screen?.height ?: ViewGroup.LayoutParams.MATCH_PARENT
+    if (view.layoutParams.width == width && view.layoutParams.height == height) return
+    view.layoutParams = FrameLayout.LayoutParams(width, height, Gravity.CENTER)
 }
 
 @OptIn(UnstableApi::class)
@@ -960,6 +1035,9 @@ private fun Controls(
     onSpeed: () -> Unit,
     /** Null on a phone without Picture in Picture. */
     onPip: (() -> Unit)?,
+    fill: Boolean,
+    /** Null when the picture has the screen's shape already. */
+    onFill: (() -> Unit)?,
     /** Null when there are none to change to: a file from the folder and no debrid account. */
     onSources: (() -> Unit)?,
     onNext: () -> Unit,
@@ -970,6 +1048,9 @@ private fun Controls(
             Column(Modifier.weight(1f)) {
                 Text(title, color = Color.White, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 subtitle?.let { Text(it, color = Color.White.copy(alpha = 0.75f), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            }
+            if (onFill != null) {
+                IconButton(onClick = onFill) { AppIcon(if (fill) R.drawable.ic_fit else R.drawable.ic_fill, contentDescription = if (fill) "Fit to screen" else "Fill screen", tint = Color.White) }
             }
             if (onPip != null) IconButton(onClick = onPip) { AppIcon(R.drawable.ic_pip, contentDescription = "Picture in Picture", tint = Color.White) }
         }
@@ -1064,6 +1145,9 @@ private fun TracksSheet(
     onSubtitle: (Long?) -> Unit,
     onAudio: (Long) -> Unit,
     onSearch: () -> Unit,
+    /** How far the subtitles are moved, or null while they are off. */
+    timing: String?,
+    onTiming: () -> Unit,
     onStyle: (SubtitleStyle) -> Unit,
     onNight: (Boolean) -> Unit,
     onDismiss: () -> Unit,
@@ -1082,6 +1166,7 @@ private fun TracksSheet(
                     SubtitleStyle.entries.forEach { s -> FilterChip(selected = s == style, onClick = { onStyle(s) }, label = { Text(s.label) }) }
                 }
             }
+            if (timing != null) item { ChoiceRow("Timing", selected = false, detail = timing, onClick = onTiming) }
             if (audio.isNotEmpty()) {
                 item {
                     HorizontalDivider(Modifier.padding(vertical = 8.dp), color = Palette.outline)
@@ -1090,6 +1175,27 @@ private fun TracksSheet(
                 items(audio, key = { "a${it.key}" }) { r -> ChoiceRow(r.primary, r.selected, r.detail) { r.key?.let(onAudio) } }
                 item { Box(Modifier.padding(horizontal = 24.dp)) { SwitchRow("Night mode", NIGHT_MODE_HELP, night, onNight) } }
             }
+        }
+    }
+}
+
+/** Moves the subtitles by a quarter of a second at a time, over the playing video. */
+@Composable
+private fun BoxScope.TimingCard(ms: Int, onMove: (Int) -> Unit, onDone: () -> Unit) {
+    Column(
+        Modifier.align(Alignment.TopCenter).safeDrawingPadding().padding(16.dp).widthIn(max = 420.dp)
+            .clip(RoundedCornerShape(16.dp)).background(Palette.surface.copy(alpha = 0.94f)).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Subtitle timing", style = MaterialTheme.typography.titleMedium, color = Palette.text, modifier = Modifier.weight(1f))
+            TextButton(onClick = { onMove(0) }, enabled = ms != 0) { Text("Reset") }
+            TextButton(onClick = onDone) { Text("Done") }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedButton(onClick = { onMove(SubtitleTiming.move(ms, -1)) }, enabled = ms > -SubtitleTiming.MOST_MS, modifier = Modifier.heightIn(min = 44.dp)) { Text("Earlier") }
+            Text(SubtitleTiming.label(ms), style = MaterialTheme.typography.titleMedium, color = Palette.text, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
+            OutlinedButton(onClick = { onMove(SubtitleTiming.move(ms, 1)) }, enabled = ms < SubtitleTiming.MOST_MS, modifier = Modifier.heightIn(min = 44.dp)) { Text("Later") }
         }
     }
 }

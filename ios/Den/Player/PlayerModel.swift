@@ -90,6 +90,9 @@ final class PlayerModel {
     }
     var showTracks = false
     var showSpeed = false
+    var showTiming = false
+    /// How far the subtitles are moved, in milliseconds: for this video and these subtitles only.
+    private(set) var timing = 0
     /// How fast it plays: carried to the next episode of the same show, Normal for anything else.
     private(set) var speed: Float = 1
     var showSearch = false
@@ -170,6 +173,7 @@ final class PlayerModel {
         engine.ownsVideoNowPlayingCommands = true
         engine.ownsSoftwareNowPlaying = true
         engine.videoGravity = .resizeAspect
+        engine.setSoftwareSubtitleDelay(0)
         engine.setNowPlayingInfo([
             MPMediaItemPropertyTitle: [target.title.name, playerEpisodeLabel(target.season, target.episode)].compactMap { $0 }.joined(separator: " · "),
             MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.video.rawValue,
@@ -708,7 +712,23 @@ final class PlayerModel {
     }
 
     func selectSubtitle(_ id: Int?) {
-        if let id { engine.selectSubtitleTrack(index: id) } else { engine.clearSubtitle() }
+        guard let id else { return engine.clearSubtitle() }
+        // Other subtitles have a timing of their own.
+        if !tracks.contains(where: { $0.role == .subtitle && $0.id == id && $0.selected }) { setTiming(0) }
+        engine.selectSubtitleTrack(index: id)
+    }
+
+    func setTiming(_ ms: Int) {
+        timing = ms
+        // For a video the engine draws itself in Picture in Picture; PlayerSubtitles does the rest.
+        engine.setSoftwareSubtitleDelay(Double(ms) / 1000)
+    }
+
+    /// Over the playing video, without the controls, to see the subtitles move.
+    func openTiming() {
+        showTracks = false
+        overlay = .none
+        showTiming = true
     }
 
     /// The subtitles showing now, by name, or Off.
@@ -801,7 +821,7 @@ final class PlayerModel {
                 let name = file.fileName ?? (sub.release.trimmingCharacters(in: .whitespaces).isEmpty ? nil : sub.release)
                 let track = engine.addExternalSubtitleTrack(ExternalSubtitleTrack(url: saved, name: name, language: sub.language, isHearingImpaired: sub.hearingImpaired))
                 added[track.id] = "OpenSubtitles"
-                engine.selectSubtitleTrack(index: track.id)
+                selectSubtitle(track.id)
                 search = .found(results)
                 showSearch = false
                 showTracks = false

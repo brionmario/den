@@ -66,6 +66,9 @@ final class ClassicPlayerModel {
     private(set) var subtitle: FolderSubtitle?
     private(set) var cues: [ClassicCue] = []
     private(set) var cueText: String?
+    /// How far the subtitles are moved, in milliseconds: for this video and these subtitles only.
+    private(set) var timing = 0
+    var showTiming = false
 
     private(set) var speed: Float = 1
     /// The audio tracks in the file, and the one playing.
@@ -222,7 +225,7 @@ final class ClassicPlayerModel {
         position = time
         if duration <= 0, let d = player.currentItem?.duration.seconds, d.isFinite { duration = d }
         updateActive()
-        cueText = cues.isEmpty ? nil : ClassicCue.text(cues, at: time)
+        showCue()
         if next != nil, prefs.autoplayNext, !upNext, duration > ClassicTiming.upNextBeforeEnd * 4,
            duration - time <= ClassicTiming.upNextBeforeEnd || active?.kind == .credits {
             offerNext()
@@ -386,7 +389,25 @@ final class ClassicPlayerModel {
 
     // MARK: Subtitles
 
+    /// The line for now, or for a little before or after it when the subtitles are moved.
+    private func showCue() {
+        cueText = cues.isEmpty ? nil : ClassicCue.text(cues, at: position - Double(timing) / 1000)
+    }
+
+    func setTiming(_ ms: Int) {
+        timing = ms
+        showCue()
+    }
+
+    /// Over the playing video, without the controls, to see the subtitles move.
+    func openTiming() {
+        controls = false
+        showTiming = true
+    }
+
     func chooseSubtitle(_ s: FolderSubtitle?) {
+        // Other subtitles have a timing of their own.
+        if let s, s != subtitle { timing = 0 }
         subtitle = s
         cues = []
         cueText = nil
