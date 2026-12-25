@@ -984,6 +984,7 @@ class WorkerTest(unittest.TestCase):
         self.assertEqual([c["about"] for c in row["choices"]], ["5 seeders", "9 seeders"])
         self.assertNotIn("store.example", json.dumps([row, self.config.requests.shown()]))
         self.assertNotIn("choices", self.config.requests.queue(tv)[0])
+        self.wait(lambda: not self.worker.runs)  # Saved a moment after it shows.
         self.assertEqual(fs.Config(self.config.path).requests.queue(phone)[0], row)  # Still asked after a restart.
         large = {"id": "tt0000001", "key": row["choices"][1]["key"]}
         for data, device in ((large, tv), ({**large, "key": "gone"}, phone), ({}, phone)):
