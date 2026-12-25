@@ -90,10 +90,13 @@ function MovieStore() {
   )
 }
 
+/** The browser takes only a number the server would. */
+const SIZE = { type: 'number', inputMode: 'decimal', min: 0.01, max: 1000, step: 'any', autoComplete: 'off' } as const
+
 /** What the store is asked to prefer, and the size nothing may be over. */
 function Wanted() {
   const { want, atOnce, providers: { formats } } = useReady().state
-  const size = (f: FormData, name: string) => { const typed = String(f.get(name)).trim().replace(',', '.'); return typed ? Number(typed) : null }
+  const size = (f: FormData, name: string) => (f.get(name) ? Number(f.get(name)) : null)
   return (
     <section className="card">
       <h2>Downloads</h2><p className="muted">Format and size are for each movie or episode from your movie store. Leave a size empty for no limit.</p>
@@ -111,9 +114,9 @@ function Wanted() {
               <label className="field">Preferred format
                 <select name="format" defaultValue={want.format ?? ''}><option value="">Any</option>{formats.map((f) => <option key={f} value={f}>{f.toUpperCase()}</option>)}</select>
               </label>
-              <Field label="Preferred size from (GB)" name="from" defaultValue={want.from ?? ''} inputMode="decimal" autoComplete="off" placeholder="Any" />
-              <Field label="Preferred size to (GB)" name="to" defaultValue={want.to ?? ''} inputMode="decimal" autoComplete="off" placeholder="Any" />
-              <Field label="Maximum size (GB)" name="most" defaultValue={want.most ?? ''} inputMode="decimal" autoComplete="off" placeholder="No maximum" />
+              <Field label="Preferred size from (GB)" name="from" defaultValue={want.from ?? ''} {...SIZE} placeholder="Any" />
+              <Field label="Preferred size to (GB)" name="to" defaultValue={want.to ?? ''} {...SIZE} placeholder="Any" />
+              <Field label="Maximum size (GB)" name="most" defaultValue={want.most ?? ''} {...SIZE} placeholder="No maximum" />
               <label className="field">Requests at once
                 <select name="atOnce" defaultValue={atOnce}>{Array.from({ length: 10 }, (_, i) => <option key={i}>{i + 1}</option>)}</select>
               </label>
@@ -198,7 +201,7 @@ function ChooseTitle({ title: t, onClose }: { title: Mine; onClose: () => void }
   return (
     <Sheet title="Choose a title" onClose={onClose}>
       <p className="path">{fileName(t.files[0].item.path)}{t.files.length > 1 && ` and ${plural(t.files.length - 1, 'more file')}`}</p>
-      <input type="search" aria-label={t.kind === 'series' ? 'Search shows' : 'Search movies'} value={typed} onChange={(e) => setTyped(e.target.value)} />
+      <input type="search" autoComplete="off" aria-label={t.kind === 'series' ? 'Search shows' : 'Search movies'} value={typed} onChange={(e) => setTyped(e.target.value)} />
       <div className="list">
         {failed && <p className="muted">The catalog isn&apos;t answering. <button className="link" onClick={again}>Try again</button></p>}
         {words && !failed && !data && <span className="spinner" role="status" aria-label="Searching" />}

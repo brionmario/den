@@ -2,7 +2,7 @@
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { useEffect, useRef, type ReactNode } from 'react'
-import { useAdmin } from '@/lib/admin'
+import { MIN_PASSWORD, useAdmin } from '@/lib/admin'
 import { SECTIONS } from '@/lib/sections'
 import { Icon, Logo } from '../icons'
 import { Field, Form } from './parts'
@@ -51,8 +51,8 @@ function SignIn() {
           <>
             <Logo />
             <h1>Den admin</h1>
-            <Field label="User name" name="user" defaultValue="admin" autoComplete="username" autoCapitalize="none" />
-            <Field label="Password" name="pass" type="password" autoComplete="current-password" autoFocus />
+            <Field label="User name" name="user" defaultValue="admin" autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} required />
+            <Field label="Password" name="pass" type="password" autoComplete="current-password" required autoFocus />
             <button disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
             <p className="muted">First time here? The user name and password are both <b>admin</b>.</p>
           </>
@@ -72,8 +72,8 @@ function NewPassword() {
             <h1>Choose a new password</h1>
             <p>Anyone on your home network can open this page, and everyone knows <b>admin</b>. You can add keys once it is changed.</p>
             <input name="user" defaultValue="admin" autoComplete="username" hidden />
-            <Field label="New password" name="fresh" type="password" autoComplete="new-password" autoFocus />
-            <Field label="Type it again" what="the second password" name="again" type="password" autoComplete="new-password" />
+            <Field label="New password" name="fresh" type="password" autoComplete="new-password" minLength={MIN_PASSWORD} maxLength={256} required autoFocus />
+            <Field label="Type it again" what="the second password" name="again" type="password" autoComplete="new-password" maxLength={256} required />
             <button disabled={busy}>Save and continue</button>
             <p className="muted">At least 8 characters. If you forget it, start the server with --reset-password on the computer.</p>
           </>

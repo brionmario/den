@@ -1,5 +1,5 @@
 'use client'
-import { useReady } from '@/lib/admin'
+import { MIN_PASSWORD, useReady } from '@/lib/admin'
 import { Field, Form, Head } from './parts'
 
 export function Server() {
@@ -13,8 +13,8 @@ export function Server() {
           {(busy) => (
             <>
               <div className="fields">
-                <Field label="Name shown in the apps" name="called" defaultValue={state.name} maxLength={60} />
-                <Field label="Port" name="port" defaultValue={state.nextPort} inputMode="numeric" />
+                <Field label="Name shown in the apps" name="called" defaultValue={state.name} maxLength={60} autoComplete="off" required />
+                <Field label="Port" name="port" type="number" inputMode="numeric" min={1024} max={65535} step={1} autoComplete="off" defaultValue={state.nextPort} required />
               </div>
               {state.nextPort !== state.port && <small>Port {state.nextPort} is used after you restart the server. Until then it stays {state.port}.</small>}
               <div className="actions"><button disabled={busy}>Save</button></div>
@@ -36,8 +36,8 @@ export function Server() {
             <>
               <input name="user" defaultValue="admin" autoComplete="username" hidden />
               <div className="fields">
-                <Field label="Current password" name="current" type="password" autoComplete="current-password" />
-                <Field label="New password" name="fresh" type="password" autoComplete="new-password" />
+                <Field label="Current password" name="current" type="password" autoComplete="current-password" required />
+                <Field label="New password" name="fresh" type="password" autoComplete="new-password" minLength={MIN_PASSWORD} maxLength={256} required />
               </div>
               <div className="actions"><button className="quiet" disabled={busy}>Change password</button></div>
             </>

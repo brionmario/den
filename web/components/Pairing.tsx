@@ -33,7 +33,7 @@ export function Pairing() {
         <Logo />
         <h1>Connect to your computer</h1>
         <label htmlFor="code">Type the six-digit code that Den shows on your computer.</label>
-        <input id="code" inputMode="numeric" autoComplete="one-time-code" maxLength={7} placeholder="000000" autoFocus value={code} onChange={(e) => setCode(e.target.value)} />
+        <input id="code" type="text" inputMode="numeric" pattern="[0-9 ]*" autoComplete="one-time-code" maxLength={7} placeholder="000000" autoFocus value={code} onChange={(e) => setCode(e.target.value)} />
         <button disabled={busy || code.replace(/\D/g, '').length < 6}>{busy ? 'Connecting…' : 'Connect'}</button>
         <p className="error" role="alert">{problem}</p>
       </form>

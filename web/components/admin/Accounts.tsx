@@ -56,7 +56,7 @@ function Titles({ account: a }: { account: AccountRow }) {
   return (
     <div className="own">
       <b>Downloads</b><small>What this account asks for from now on is only for it. Turn off Shared to hide a title from everyone else.</small>
-      {all.length > 8 && <input type="search" aria-label="Find a title" placeholder="Find a title" value={find} onChange={(e) => setFind(e.target.value)} />}
+      {all.length > 8 && <input type="search" autoComplete="off" aria-label="Find a title" placeholder="Find a title" value={find} onChange={(e) => setFind(e.target.value)} />}
       {all.length > 0 && (
         <div className="rows"><table>
           <thead><tr><th scope="col">Title</th><th scope="col">Shared</th></tr></thead>
@@ -76,7 +76,7 @@ function Password({ account: a }: { account: AccountRow }) {
       data={(f) => (String(f.get('password')).length < MIN_PASSWORD ? `Use a password of at least ${MIN_PASSWORD} characters.` : { key: a.key, password: f.get('password') })}>
       {(busy) => (
         <>
-          <Field label={a.private ? 'New password' : 'Password'} name="password" type="password" autoComplete="new-password" maxLength={256} autoFocus />
+          <Field label={a.private ? 'New password' : 'Password'} name="password" type="password" autoComplete="new-password" minLength={MIN_PASSWORD} maxLength={256} required autoFocus />
           <small className="muted">In Den: Edit profile, then More options.</small>
           <div className="actions"><button disabled={busy}>{a.private ? 'Save' : 'Make private'}</button><button type="button" className="quiet" onClick={() => setTyping(false)}>Cancel</button></div>
         </>
