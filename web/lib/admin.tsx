@@ -6,6 +6,7 @@ import type { Choice } from './den'
 import { group, nameKey, nameOf, type Item, type Mine } from './folder'
 import { useFound } from './found'
 import { key, type Kind } from './names'
+import { isHere } from './wanted'
 
 export type Service = 'tmdb' | 'opensubtitles' | 'torbox' | 'real_debrid' | 'all_debrid'
 export interface Device { id: string; name: string; app: string; last: number; watching: boolean }
@@ -174,10 +175,11 @@ export function AdminProvider({ children }: { children: ReactNode }) {
   const titles = useMemo(() => group(state?.items ?? [], found).sort((a, b) => a.name.localeCompare(b.name)), [state?.items, found])
   const lost = useMemo(() => titles.filter((t) => found[nameKey(nameOf(t.files[0].item))] === null), [titles, found])
 
-  // Requests whose title is in a folder by now leave the list.
+  // Requests whose title is in a folder by now leave the list. Of a show some may have been there before, so an episode has to be there itself,
+  // and a season or the whole show has to be done: no number of files says that it is.
   const clearing = useRef(new Set<string>())
   const here = useMemo(() => new Set((state?.requests ?? []).filter((r) => titles.some((t) =>
-    t.id === r.id || (t.kind === r.kind && key(t.name) === key(r.name) && (!t.year || !r.year || parseInt(t.year, 10) === r.year)))).map((r) => r.id)), [state?.requests, titles])
+    (t.id === (r.title ?? r.id) || (t.kind === r.kind && key(t.name) === key(r.name) && (!t.year || !r.year || parseInt(t.year, 10) === r.year))) && isHere({ ...r, year: undefined, had: Infinity }, t, r.state))).map((r) => r.id)), [state?.requests, titles])
   useEffect(() => {
     const ids = [...here].filter((id) => !clearing.current.has(id))
     if (!ids.length) return

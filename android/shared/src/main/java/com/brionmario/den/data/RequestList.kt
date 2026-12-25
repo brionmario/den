@@ -155,6 +155,8 @@ class RequestList(dir: File?) {
         @Transient val hidden: Boolean = false,
         /** The computer has said what is on its list. */
         @Transient internal val heard: Boolean = false,
+        /** What was asked for and wasn't on it when it was last looked at. */
+        @Transient internal val gone: Set<String> = emptySet(),
     ) {
         /** What shows of what was asked for, oldest first. */
         val waiting: List<Asked> get() = if (hidden) emptyList() else asked
@@ -201,10 +203,13 @@ class RequestList(dir: File?) {
         /** Whether a file asked for may be in the folder: finished, cleared by another device, or fetched by something else. */
         val worthALook: Boolean get() = if (queue == null) waiting.isNotEmpty() else waiting.any { a -> queued(a.key)?.let { it.state == "done" || it.state == "missing" } ?: true }
 
-        /** Until the list is asked for again: soon while its popup is open or something is under way. */
+        /** What isn't on the computer's list; nothing when that can't be known. */
+        internal val missed: Set<String> get() = queue?.let { q -> waiting.map { it.key }.toSet() - q.map { it.id }.toSet() }.orEmpty()
+
+        /** Until the list is asked for again: soon while something isn't on it, while its popup is open or something is under way. */
         fun pauseMs(following: Boolean): Long = when {
             queue == null -> 60_000
-            following || waiting.any { queued(it.key)?.state == "working" } -> 2_000
+            following || gone.isNotEmpty() || waiting.any { queued(it.key)?.state == "working" } -> 2_000
             else -> 10_000
         }
     }
@@ -222,7 +227,7 @@ class RequestList(dir: File?) {
         val old = _state.value
         val next = change(old)
         _state.value = next
-        fun kept(s: State) = s.copy(queue = null, hidden = false, heard = false)
+        fun kept(s: State) = s.copy(queue = null, hidden = false, heard = false, gone = emptySet())
         if (file != null && kept(next) != kept(old)) replace(file, json.encodeToString(State.serializer(), next))
     }
 
@@ -241,6 +246,21 @@ class RequestList(dir: File?) {
 
     /** What the computer's list says now. */
     fun follow(queue: List<QueuedRequest>?) = update { it.copy(queue = queue, heard = true) }
+
+    /**
+     * Forgets what isn't on the computer's list any more, taken off there or the list is a new one, and gives it. It counts from the second
+     * look, with [looked] between them: what was in the folder by then was cleared because it is ready.
+     */
+    @Synchronized
+    fun forgetLost(): List<Wanted> {
+        val s = _state.value
+        val lost = s.missed intersect s.gone
+        update { old -> old.copy(asked = old.asked.filter { it.key !in lost }, gone = emptySet()) }
+        return s.waiting.filter { it.key in lost }.map { it.wanted }
+    }
+
+    /** The folder was read after the list was, and what arrived was said. */
+    fun looked() = update { it.copy(gone = it.missed) }
 
     /** One was chosen: it waits for its turn, until the computer says more. */
     fun chosen(id: String) = update { s -> s.copy(queue = s.queue?.map { if (it.id == id) QueuedRequest(id, "waiting") else it }) }

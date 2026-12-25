@@ -557,8 +557,12 @@ final class AppModel {
                 let queue = try await folder.queue()
                 guard !Task.isCancelled else { return }
                 list.follow(queue)
+                sayLost(list.forgetLost())
                 offerChoice()
-                if list.worthALook { await lookQuietly() }
+                let read = list.worthALook ? await lookQuietly() : true
+                guard !Task.isCancelled else { return }
+                // What is ready is said after the video, and needs its request until then.
+                if read, !playerUp { list.looked() }
                 pause = list.pause(following: notice?.asked != nil)
             } catch ProviderException.credentialRejected {
                 // Says that this device needs pairing again.
@@ -571,17 +575,24 @@ final class AppModel {
         }
     }
 
-    /// Reads the folder without saying so on the page.
-    private func lookQuietly() async {
+    /// Reads the folder without saying so on the page. Whether it could.
+    private func lookQuietly() async -> Bool {
         let catalog = self.catalog
         do {
             heard(try await folder.refresh { try await catalog.match($0) })
         } catch {
-            return
+            return false
         }
         folderRead = Date()
         if case .failed = folderStatus { folderStatus = .idle }
         sayArrived()
+        return true
+    }
+
+    /// The popup may be about something that was taken off the computer's list.
+    private func sayLost(_ lost: [Wanted]) {
+        guard let title = notice?.asked, lost.contains(where: { $0.key == title.key }) else { return }
+        notice = Notice(title: "No longer on the request list", message: "\(title.name) was taken off it. Press Play to ask for it again.")
     }
 
     /// Says so when something asked for is in the folder now. A video isn't disturbed; it is said after.

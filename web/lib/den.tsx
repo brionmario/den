@@ -9,7 +9,7 @@ import { linkTo } from './link'
 import { changes, EMPTY, history, MOST_NEWS, MOST_SEARCHES, played, spotKey, type Asked, type Kept, type News, type Spot } from './kept'
 import { post } from './post'
 import { exchange, GUEST, keyFor, loadKept, RULES, useProfiles, type Everyone, type Profile, type Rules } from './profiles'
-import { askedFor, countOf, isHere, wantKey, wantName, type Part } from './wanted'
+import { askedFor, countOf, isHere, lostOf, wantKey, wantName, type Part } from './wanted'
 
 export { post, type Asked, type News, type Rules }
 
@@ -343,8 +343,10 @@ function Own({ profile, children }: { profile: Profile | null; children: ReactNo
   // that isn't in front, so its notification comes; browsers slow the timer there to about once a minute.
   const following = notice?.asked && wantKey(notice.asked.id, notice.asked)
   const waiting = showing.downloads ? asked.map((a) => wantKey(a.id, a)).join() : following ?? ''  // While hidden, only what was just asked for.
+  const gone = useRef({ owner, ids: new Set<string>() })
   useEffect(() => {
     if (!waiting || status === 'unpaired') return
+    if (gone.current.owner !== owner) gone.current = { owner, ids: new Set() }
     const ids = waiting.split(',')
     let timer: ReturnType<typeof setTimeout>
     let over = false
@@ -357,18 +359,28 @@ function Own({ profile, children }: { profile: Profile | null; children: ReactNo
         if (over) return
         setQueue(worker ? requests : null)
         setHeard(true)
+        // Not while a video plays: what is ready is said after, and needs its request until then.
+        const sure = worker && showing.downloads && !playing && status === 'ready'
+        const { lost, gone: missed } = lostOf(sure ? ids : [], requests.map((q) => q.id), gone.current.ids)
+        if (lost.length) {
+          change((k) => ({ ...k, asked: k.asked.filter((a) => !lost.includes(wantKey(a.id, a))) }))
+          setNotice((old) => (old?.asked && lost.includes(wantKey(old.asked.id, old.asked))
+            ? { title: 'No longer on the request list', message: `${wantName(old.asked.name, old.asked)} was taken off it. Press Play to ask for it again.` } : old))
+        }
+        gone.current.ids = new Set()
         if (worker) {
           const mine = ids.map((id) => requests.find((q) => q.id === id))
           // Finished, cleared by another device, or being fetched by something else: the file may be in the folder.
           if (mine.some((q) => !q || q.state === 'done' || q.state === 'missing')) await refresh()
-          pause = following || mine.some((q) => q?.state === 'working') ? 2_000 : 10_000
+          pause = missed.size || following || mine.some((q) => q?.state === 'working') ? 2_000 : 10_000
         }
+        if (!over) gone.current.ids = missed
       } catch { pause = 10_000 }
       if (!over) timer = setTimeout(look, pause)
     }
     void look()
     return () => { over = true; clearTimeout(timer) }
-  }, [waiting, following, status, refresh, owner, pass])
+  }, [waiting, following, status, refresh, owner, pass, playing, showing.downloads, change])
 
   // Something asked for is in the folder now.
   useEffect(() => {
@@ -508,7 +520,7 @@ function Own({ profile, children }: { profile: Profile | null; children: ReactNo
     else if (t.kind === 'movie') void ask(t)
     else {
       const name = wantName(t.name, at ?? {})
-      const coming = at && askedFor(asked.filter((a) => same(a, t)), at)
+      const coming = askedFor(asked.filter((a) => same(a, t)), at ?? {})  // Without an episode, only the full show leaves nothing to choose.
       if (coming) setNotice({ title: 'On the request list', message: `Den is getting ${wantName(coming.name, coming)}.`, asked: coming })
       else setNotice({ title: "This isn't in your folder yet", message: `${name} can be added to the request list. How much do you want?`, want: { ...brief(t), ...at } })
     }

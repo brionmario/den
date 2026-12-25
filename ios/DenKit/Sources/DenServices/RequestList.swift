@@ -177,6 +177,8 @@ public final class RequestList: Perceptible, @unchecked Sendable {
         var queue: [QueuedRequest]?
         /** The computer has said what is on it. */
         var heard = false
+        /** What was asked for and wasn't on it when it was last looked at. */
+        var gone: Set<String> = []
         /** A private account that isn't open: what it asked for is kept, and doesn't show. */
         var hidden = false
 
@@ -293,12 +295,12 @@ public final class RequestList: Perceptible, @unchecked Sendable {
         }
     }
 
-    /** Seconds until the list is asked for again: soon while its popup is open or something is under way. */
+    /** Seconds until the list is asked for again: soon while something isn't on it, while its popup is open or something is under way. */
     public func pause(following: Bool) -> Double {
         let s = state
         guard let queue = s.queue else { return 60 }
         let working = s.waiting.contains { a in queue.contains { $0.id == a.key && $0.state == .working } }
-        return following || working ? 2 : 10
+        return following || working || !s.gone.isEmpty ? 2 : 10
     }
 
     // MARK: Changing
@@ -327,6 +329,29 @@ public final class RequestList: Perceptible, @unchecked Sendable {
 
     /** What the computer's list says now. */
     public func follow(_ queue: [QueuedRequest]?) { update { $0.queue = queue; $0.heard = true } }
+
+    /** What isn't on the computer's list; nothing when that can't be known. */
+    private static func missed(_ s: State) -> Set<String> {
+        guard let queue = s.queue else { return [] }
+        return Set(s.waiting.map(\.key)).subtracting(queue.map(\.id))
+    }
+
+    /**
+     * Forgets what isn't on the computer's list any more, taken off there or the list is a new one, and gives it. It counts from the second
+     * look, with [looked] between them: what was in the folder by then was cleared because it is ready.
+     */
+    public func forgetLost() -> [Wanted] {
+        let s = storage.current
+        let lost = Self.missed(s).intersection(s.gone)
+        update { s in
+            s.gone = []
+            s.asked.removeAll { lost.contains($0.key) }
+        }
+        return s.waiting.filter { lost.contains($0.key) }.map(\.wanted)
+    }
+
+    /** The folder was read after the list was, and what arrived was said. */
+    public func looked() { update { $0.gone = Self.missed($0) } }
 
     /** One was chosen: it waits for its turn, until the computer says more. */
     public func chosen(_ id: String) {

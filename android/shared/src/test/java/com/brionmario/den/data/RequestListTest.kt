@@ -193,6 +193,26 @@ class RequestListTest {
         assertEquals(setOf("tt0000009:4", "tt0000009:4:2"), list.now.ready.map { it.key }.toSet())
     }
 
+    @Test fun whatWasTakenOffTheListIsForgottenAtTheSecondLook() {
+        val list = RequestList(null)
+        list.add(show, "")
+        list.add(show, "", Part(4))
+        list.follow(listOf(QueuedRequest("tt0000009:4", "working")))
+        assertTrue(list.forgetLost().isEmpty())
+        list.looked()
+        assertTrue(list.now.waiting.size == 2 && list.now.pauseMs(false) == 2_000L)
+        assertEquals(listOf(Wanted(show)), list.forgetLost())
+        assertEquals(listOf("tt0000009:4"), list.now.waiting.map { it.key })
+        // Nothing works through the list, so it can't tell. Nor does one look count.
+        list.follow(null)
+        list.looked()
+        assertTrue(list.forgetLost().isEmpty())
+        list.follow(emptyList())
+        list.looked()
+        list.follow(listOf(QueuedRequest("tt0000009:4", "waiting")))
+        assertTrue(list.forgetLost().isEmpty() && list.now.waiting.size == 1)
+    }
+
     @Test fun aSeasonIsHereWhenTheComputerIsDoneOrMoreWasAdded() {
         val list = RequestList(null)
         list.add(show, "", had = 1)

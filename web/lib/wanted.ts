@@ -29,6 +29,14 @@ export const askedFor = <A extends Part>(asked: A[], part: Part): A | undefined 
 /** The choices for a show, the smallest first. Without an episode in mind it is the first one. */
 export const partsOf = ({ season = 1, episode = 1 }: Part): Part[] => [{ season, episode }, { season }, {}]
 
+/** What isn't on the computer's list any more: taken off there, or the list is a new one. It counts from the second look, as the folder is
+ *  read between the two: what is there by then was cleared because it is ready. `gone` is what the last look missed. */
+export function lostOf(asked: string[], listed: string[], gone: ReadonlySet<string>): { lost: string[]; gone: Set<string> } {
+  const missed = asked.filter((id) => !listed.includes(id))
+  const lost = missed.filter((id) => gone.has(id))
+  return { lost, gone: new Set(missed.filter((id) => !lost.includes(id))) }
+}
+
 /** Episodes of a part that the folder has, each once. */
 export const countOf = (files: Video[], part: Part) => new Set(files.filter((f) => covers(part, f)).map((f) => `${f.season}:${f.episode}`)).size
 

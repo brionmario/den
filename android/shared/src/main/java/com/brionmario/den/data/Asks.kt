@@ -132,8 +132,11 @@ class Asks(
             var pause = 10_000L
             try {
                 list.follow(folder.queue())
+                sayLost(list.forgetLost())
                 offerChoice()
                 if (list.state.value.worthALook) look()
+                // What is ready is said after the video, and needs its request until then.
+                if (!playing) list.looked()
                 pause = list.state.value.pauseMs(following = notice.value?.asked != null)
             } catch (e: CancellationException) {
                 throw e
@@ -144,6 +147,12 @@ class Asks(
             }
             delay(pause)
         }
+    }
+
+    /** The popup may be about something that was taken off the computer's list. */
+    private fun sayLost(lost: List<Wanted>) {
+        val title = notice.value?.asked?.takeIf { a -> lost.any { it.key == a.key } } ?: return
+        _notice.value = FolderNotice("No longer on the request list", "${title.name} was taken off it. Press Play to ask for it again.")
     }
 
     /** Says so when something asked for is in the folder now, and takes it off the computer's list. */

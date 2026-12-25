@@ -247,6 +247,25 @@ import Testing
         #expect(Set(list.news.map(\.key)) == ["tt0000009:4", "tt0000009:4:2"])
     }
 
+    @Test func whatWasTakenOffTheListIsForgottenAtTheSecondLook() {
+        let list = RequestList(dir: nil)
+        list.add(show, by: "")
+        list.add(show, Part(season: 4), by: "")
+        list.follow([.init(id: "tt0000009:4", state: .working)])
+        #expect(list.forgetLost().isEmpty)
+        list.looked()
+        #expect(list.asked.count == 2 && list.pause(following: false) == 2)
+        #expect(list.forgetLost() == [Wanted(show)] && list.asked.map(\.key) == ["tt0000009:4"])
+        // Nothing works through the list, so it can't tell. Nor does one look count.
+        list.follow(nil)
+        list.looked()
+        #expect(list.forgetLost().isEmpty)
+        list.follow([])
+        list.looked()
+        list.follow([.init(id: "tt0000009:4", state: .waiting)])
+        #expect(list.forgetLost().isEmpty && list.asked.count == 1)
+    }
+
     @Test func aSeasonIsHereWhenTheComputerIsDoneOrMoreWasAdded() {
         let list = RequestList(dir: nil)
         list.add(show, by: "", had: 1)
