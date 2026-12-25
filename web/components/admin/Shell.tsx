@@ -73,7 +73,7 @@ function NewPassword() {
             <p>Anyone on your home network can open this page, and everyone knows <b>admin</b>. You can add keys once it is changed.</p>
             <input name="user" defaultValue="admin" autoComplete="username" hidden />
             <Field label="New password" name="fresh" type="password" autoComplete="new-password" autoFocus />
-            <Field label="Type it again" name="again" type="password" autoComplete="new-password" />
+            <Field label="Type it again" what="the second password" name="again" type="password" autoComplete="new-password" />
             <button disabled={busy}>Save and continue</button>
             <p className="muted">At least 8 characters. If you forget it, start the server with --reset-password on the computer.</p>
           </>

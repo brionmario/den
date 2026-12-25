@@ -322,9 +322,16 @@ legend { padding: 0; margin-bottom: 12px; font-size: 21px; font-weight: 700; }
 .extra .line + .line { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); }
 .extra b { color: var(--text); }
 .extra form { flex-flow: row wrap; align-items: flex-end; gap: 16px; max-width: none; margin: 12px 0 0; }
-.extra form label { flex: 1 1 220px; }
-.extra form input { display: block; width: 100%; margin-top: 8px; }
-.extra form button { min-height: 56px; border-radius: 28px; }
+.extra form .typed { flex: 1 1 220px; }
+.extra form > button { min-height: 56px; border-radius: 28px; }
 .extra .error { margin: 12px 0 0; }
 .extra .error:empty { display: none; }
 .heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+
+/* A password or a key, and the eye that shows it */
+.secret { position: relative; display: block; margin-top: 8px; }
+.secret input:not([hidden]) { display: block; width: 100%; margin-top: 0; padding-right: 56px; }
+.secret input::-ms-reveal { display: none; }
+.secret button.eye { position: absolute; top: 0; right: 4px; bottom: 0; width: 48px; min-width: 0; min-height: 0; margin: auto 0; padding: 0; border-radius: 14px; background: none; color: var(--muted); }
+.secret button.eye:focus-visible { outline-offset: -4px; }
+@media (hover: hover) { .secret button.eye:not(:disabled):hover { background: none; color: var(--text); } }

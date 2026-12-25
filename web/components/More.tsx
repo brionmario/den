@@ -1,6 +1,7 @@
 'use client'
 import { useState, type FormEvent } from 'react'
 import { useDen, type Showing } from '@/lib/den'
+import { Secret } from './Secret'
 
 const PARTS: [keyof Showing, string, string][] = [
   ['history', 'Last watched', 'Continue watching, and your place in each video.'],
@@ -31,7 +32,7 @@ export function More() {
       </label>
       {on && !open && (
         <form onSubmit={submit}>
-          <label>Password<input name="password" type="password" autoComplete="off" autoFocus required /></label>
+          <div className="typed"><label htmlFor="password">Password</label><Secret id="password" name="password" autoComplete="off" autoFocus required /></div>
           <button className="quiet" disabled={busy}>Continue</button>
         </form>
       )}

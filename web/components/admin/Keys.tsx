@@ -66,9 +66,9 @@ function KeyCard({ id, what, where }: { id: Service; what: string; where: string
           {(busy) => (
             <>
               <div className="fields">
-                <Field label="API key" name="key" autoFocus={typing} {...secret} />
+                <Field label="API key" what="API key" name="key" autoFocus={typing} {...secret} />
                 {id === 'opensubtitles' && <Field label="User name (optional)" name="login" autoComplete="off" autoCapitalize="none" />}
-                {id === 'opensubtitles' && <Field label="Password (optional)" name="pass" {...secret} />}
+                {id === 'opensubtitles' && <Field label="Password (optional)" what="password" name="pass" {...secret} />}
               </div>
               <small>{where}</small>
               <div className="actions">

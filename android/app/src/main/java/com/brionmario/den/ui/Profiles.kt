@@ -315,10 +315,13 @@ private fun MoreOptions(app: DenApp, run: (suspend () -> Unit) -> Unit) {
     var password by remember { mutableStateOf("") }
     var problem by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
+    var shown by remember { mutableStateOf(false) }
     val first = remember { FocusRequester() }
+    val eye = remember { FocusRequester() }
     fun submit() {
         if (busy || password.isEmpty()) return
         busy = true
+        shown = false
         run {
             problem = app.viewers.openAccount(password)
             password = ""
@@ -333,13 +336,26 @@ private fun MoreOptions(app: DenApp, run: (suspend () -> Unit) -> Unit) {
                 on = next
                 problem = null
                 password = ""
+                shown = false
                 if (!next) app.viewers.closeAccount()
             }
         }
         if (on && !state.open) {
             // Above the box, as the TV's keyboard covers what is under it, and in place of the label, so the box doesn't move.
             problem?.let { Text(it, style = MaterialTheme.typography.labelLarge, color = Palette.error) } ?: Label("Password")
-            Field(password, "Password", KeyboardOptions(keyboardType = KeyboardType.Password), onDone = ::submit, hidden = true) { password = it; problem = null }
+            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.buttons), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) {
+                    Field(password, "Password", KeyboardOptions(keyboardType = KeyboardType.Password), onDone = ::submit, hidden = !shown, right = eye) { password = it; problem = null }
+                }
+                IconButton(
+                    onClick = { shown = !shown },
+                    modifier = Modifier.focusRequester(eye),
+                    scale = IconButtonDefaults.scale(focusedScale = FOCUS_GROWTH),
+                    colors = IconButtonDefaults.colors(focusedContainerColor = Palette.focus, focusedContentColor = Palette.onFocus),
+                ) {
+                    Icon(painterResource(if (shown) R.drawable.ic_eye_off else R.drawable.ic_eye), contentDescription = if (shown) "Hide password" else "Show password", modifier = Modifier.size(20.dp))
+                }
+            }
             // Not disabled while it is sent: focus would jump away.
             Row { OutlinedButton(onClick = ::submit) { Text("Continue") } }
         }

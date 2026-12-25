@@ -247,6 +247,7 @@ private struct MoreOptions: View {
     @Environment(AppModel.self) private var app
     @State private var on: Bool?
     @State private var password = ""
+    @State private var visible = false
     @State private var problem: String?
     @State private var busy = false
     @FocusState private var typing: Bool
@@ -258,8 +259,24 @@ private struct MoreOptions: View {
             Section {
                 Toggle("More options", isOn: Binding(get: { shown }, set: turn))
                 if shown, !state.open {
-                    SecureField("Password", text: $password).focused($typing).submitLabel(.continue).onSubmit(submit)
-                        .onAppear { typing = true }
+                    HStack {
+                        Group {
+                            if visible {
+                                TextField("Password", text: $password).textContentType(.password)
+                                    .textInputAutocapitalization(.never).disableAutocorrection(true)
+                            } else {
+                                SecureField("Password", text: $password)
+                            }
+                        }
+                        .focused($typing).submitLabel(.continue).onSubmit(submit)
+                        Button(action: look) {
+                            Image(systemName: visible ? "eye.slash" : "eye").foregroundStyle(Palette.muted)
+                                .frame(width: 44, height: 30).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.borderless)  // Else a press anywhere in the row would count.
+                        .accessibilityLabel(visible ? "Hide password" : "Show password")
+                    }
+                    .onAppear { typing = true }
                     Button("Continue", action: submit).disabled(busy || password.isEmpty)
                 }
                 if shown, state.open {
@@ -279,16 +296,25 @@ private struct MoreOptions: View {
         }
     }
 
+    /// Shows or hides what was typed. It is another box each time, so the keyboard has to follow.
+    private func look() {
+        let was = typing
+        visible.toggle()
+        if was { DispatchQueue.main.async { typing = true } }
+    }
+
     private func turn(_ next: Bool) {
         on = next
         problem = nil
         password = ""
+        visible = false
         if !next { app.closeAccount() }
     }
 
     private func submit() {
         guard !busy, !password.isEmpty else { return }
         busy = true
+        visible = false
         Task {
             problem = await app.openAccount(password)
             password = ""

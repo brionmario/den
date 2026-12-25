@@ -23,6 +23,11 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -169,9 +174,9 @@ private fun FolderSetup(app: DenApp) {
 @Composable
 private fun Help(text: String) = Text(text, style = MaterialTheme.typography.bodySmall, color = Palette.muted)
 
-/** A one-line box that takes focus when it opens. */
+/** A one-line box that takes focus when it opens. The Right button goes to [right], when given: the box would keep it for its cursor. */
 @Composable
-internal fun Field(value: String, hint: String, keyboard: KeyboardOptions, onDone: () -> Unit, hidden: Boolean = false, onChange: (String) -> Unit) {
+internal fun Field(value: String, hint: String, keyboard: KeyboardOptions, onDone: () -> Unit, hidden: Boolean = false, right: FocusRequester? = null, onChange: (String) -> Unit) {
     var focused by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
@@ -188,6 +193,9 @@ internal fun Field(value: String, hint: String, keyboard: KeyboardOptions, onDon
             .fillMaxWidth()
             .focusRequester(focus)
             .dpadExit()
+            .onPreviewKeyEvent { e ->
+                (right != null && e.key == Key.DirectionRight).also { if (it && e.type == KeyEventType.KeyDown) runCatching { right?.requestFocus() } }
+            }
             .onFocusChanged { focused = it.isFocused }
             .border(2.dp, if (focused) Palette.accent else Palette.outline, RoundedCornerShape(8.dp))
             .padding(horizontal = 14.dp, vertical = 10.dp),

@@ -1,9 +1,16 @@
 'use client'
-import { useEffect, useRef, useState, type FormEvent, type InputHTMLAttributes, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type FormEvent, type InputHTMLAttributes, type ReactNode } from 'react'
 import { useAdmin, useReady } from '@/lib/admin'
+import { Secret } from '../Secret'
 
 export const Head = ({ title, children }: { title: string; children: ReactNode }) => <div className="head"><h1>{title}</h1><p>{children}</p></div>
-export const Field = ({ label, ...input }: { label: string } & InputHTMLAttributes<HTMLInputElement>) => <label className="field">{label}<input {...input} /></label>
+/** With `type="password"` it has an eye to show what was typed; `what` is the eye's word for it. */
+export function Field({ label, what, ...input }: { label: string; what?: string } & InputHTMLAttributes<HTMLInputElement>) {
+  const id = useId()
+  const { type, ...rest } = input
+  if (type === 'password') return <div className="field"><label htmlFor={id}>{label}</label><Secret id={id} what={what ?? label.toLowerCase()} {...rest} /></div>
+  return <label className="field">{label}<input {...input} /></label>
+}
 
 /** One line of a card: words, then what can be done. */
 export function Line({ title, detail, art, children }: { title: ReactNode; detail?: ReactNode; art?: ReactNode; children?: ReactNode }) {

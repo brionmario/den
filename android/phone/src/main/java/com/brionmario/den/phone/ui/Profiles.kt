@@ -64,6 +64,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -241,10 +242,12 @@ private fun MoreOptions(app: PhoneApp) {
     var password by remember { mutableStateOf("") }
     var problem by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
+    var shown by remember { mutableStateOf(false) }
     val box = remember { FocusRequester() }
     fun submit() {
         if (busy || password.isEmpty()) return
         busy = true
+        shown = false
         scope.launch {
             problem = app.viewers.openAccount(password)
             password = ""
@@ -256,6 +259,7 @@ private fun MoreOptions(app: PhoneApp) {
             on = next
             problem = null
             password = ""
+            shown = false
             if (!next) app.viewers.closeAccount()
         }
         if (on && !state.open) {
@@ -267,7 +271,12 @@ private fun MoreOptions(app: PhoneApp) {
                 singleLine = true,
                 isError = problem != null,
                 supportingText = problem?.let { { Text(it) } },
-                visualTransformation = PasswordVisualTransformation(),
+                visualTransformation = if (shown) VisualTransformation.None else PasswordVisualTransformation(),
+                trailingIcon = {
+                    IconButton(onClick = { shown = !shown }) {
+                        AppIcon(if (shown) R.drawable.ic_eye_off else R.drawable.ic_eye, contentDescription = if (shown) "Hide password" else "Show password")
+                    }
+                },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { submit() }),
                 modifier = Modifier.fillMaxWidth().focusRequester(box),
