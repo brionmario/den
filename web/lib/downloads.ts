@@ -4,7 +4,8 @@ interface Row { state: string; progress?: number; going?: Going; next?: number }
 
 export function size(bytes: number): string {
   if (bytes < 999_500) return `${Math.round(bytes / 1e3)} KB`
-  return bytes < 999.5e6 ? `${(bytes / 1e6).toFixed(bytes < 9.95e6 ? 1 : 0)} MB` : `${(bytes / 1e9).toFixed(1)} GB`
+  if (bytes < 999.5e6) return `${(bytes / 1e6).toFixed(bytes < 9.95e6 ? 1 : 0)} MB`
+  return bytes < 999.5e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${(bytes / 1e12).toFixed(1)} TB`
 }
 
 /** The same words as in the apps while it runs. */

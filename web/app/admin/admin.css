@@ -163,3 +163,28 @@ ul > li.line:first-child { border-top: 0; }
 .kinds ul > li.line:first-child { border-top: 1px solid var(--line); }
 @media (hover: hover) { .kinds summary:hover { background: var(--high); } .kinds summary:hover .drawing { fill: var(--surface); } }
 @media (max-width: 700px) { .kind { gap: 14px; padding: 14px 16px; } .drawing { width: 44px; height: 35px; } .desk .kinds ul { padding: 0 16px 6px; } .kind .state { font-size: 13px; } .kinds li.line:not(:has(.state)) > .grow { flex-basis: 130px; } }
+/* Overview */
+.stats.four { grid-template-columns: repeat(4, 1fr); }
+.stats.four .card { position: relative; transition: background-color .15s; }
+.stats.four .icon { position: absolute; top: 24px; right: 24px; color: var(--muted); }
+.stats.four b { font-size: 44px; font-variant-numeric: tabular-nums; }
+.stack { display: flex; flex-direction: column; gap: 20px; }
+.stack .muted { margin-top: 12px; }
+.stack .code .muted { margin-top: 6px; }
+.more { flex: none; display: inline-flex; align-items: center; gap: 2px; margin: -10px -8px -10px 0; padding: 10px 0; border-radius: 8px; color: var(--muted); font-size: 15px; font-weight: 500; }
+.more .icon { width: 20px; height: 20px; }
+.desk .newest { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 16px var(--gap); margin-top: 18px; }
+.newest .art { background: var(--high); }
+.newest .name { display: block; margin-top: 9px; font-size: 15px; font-weight: 500; line-height: 1.35; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.newest small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.facts-list { margin: 8px 0 -10px; }
+.facts-list div { display: flex; justify-content: space-between; gap: 16px; padding: 10px 0; border-top: 1px solid var(--line); }
+.facts-list div:first-child { border-top: 0; }
+.facts-list dt { color: var(--muted); }
+.facts-list dd { margin: 0; font-weight: 500; text-align: right; overflow-wrap: anywhere; }
+@media (hover: hover) { .stats.four .card:hover { background: var(--high); } .more:hover { color: var(--text); } }
+@media (max-width: 900px) { .stats.four { grid-template-columns: repeat(2, 1fr); } }
+@media (max-width: 700px) { .desk .newest { grid-template-columns: repeat(3, minmax(0, 1fr)); } .stats.four b { font-size: 34px; } .stats.four .icon { display: none; } }
+/* A number is typed, or changed with the arrow keys: no small arrows in the box. */
+.field input[type=number] { -moz-appearance: textfield; appearance: textfield; }
+.field input[type=number]::-webkit-inner-spin-button, .field input[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }

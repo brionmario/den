@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { left, ownPage, size, stage } from './downloads.ts'
 
 test('sizes', () => {
-  assert.deepEqual([0, 1500, 999_600, 3.14e6, 42e6, 999.6e6, 8.24e9].map(size), ['0 KB', '2 KB', '1.0 MB', '3.1 MB', '42 MB', '1.0 GB', '8.2 GB'])
+  assert.deepEqual([0, 1500, 999_600, 3.14e6, 42e6, 999.6e6, 8.24e9, 1.52e12].map(size), ['0 KB', '2 KB', '1.0 MB', '3.1 MB', '42 MB', '1.0 GB', '8.2 GB', '1.5 TB'])
 })
 test('what a download is doing', () => {
   const words = (r: Parameters<typeof stage>[0]) => [stage(r).words, stage(r).percent]
