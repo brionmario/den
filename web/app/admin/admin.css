@@ -143,3 +143,23 @@ ul > li.line:first-child { border-top: 0; }
 .own td { padding: 8px 16px 8px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
 .own th:last-child, .own td:last-child { width: 58px; padding-right: 0; text-align: right; }
 .own td .switch { display: block; margin-left: auto; }
+/* Devices: a row for each kind, which opens to its devices. */
+.kinds { display: flex; flex-direction: column; gap: 3px; margin-top: 14px; border-radius: 24px; overflow: hidden; }
+.kinds details { border-radius: 5px; background: var(--surface); }
+.kinds summary { border-radius: 5px; cursor: pointer; list-style: none; }
+.kinds summary::-webkit-details-marker { display: none; }
+.kinds details:first-child > summary { border-top-left-radius: 24px; border-top-right-radius: 24px; }
+.kinds details:last-child:not([open]) > summary { border-bottom-left-radius: 24px; border-bottom-right-radius: 24px; }
+.kinds summary:focus-visible { outline-offset: -3px; }
+.kind { display: flex; align-items: center; gap: 20px; min-height: 84px; padding: 14px 24px; }
+.kind .grow { flex: 1 1 0; }
+.kind b { display: block; font-size: 18px; font-weight: 600; line-height: 1.3; }
+.kind small { display: block; margin-top: 2px; font-size: 15px; }
+.kind > .icon { color: var(--muted); transition: transform .15s; }
+.kinds details[open] .kind > .icon { transform: rotate(90deg); }
+.drawing { flex: none; width: 56px; height: 44px; fill: var(--high); stroke: var(--muted); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.total { flex: none; min-width: 34px; padding: 0 10px; border-radius: 17px; background: var(--ground); font-size: 15px; font-weight: 600; line-height: 34px; text-align: center; font-variant-numeric: tabular-nums; }
+.desk .kinds ul { padding: 0 24px 8px; }
+.kinds ul > li.line:first-child { border-top: 1px solid var(--line); }
+@media (hover: hover) { .kinds summary:hover { background: var(--high); } .kinds summary:hover .drawing { fill: var(--surface); } }
+@media (max-width: 700px) { .kind { gap: 14px; padding: 14px 16px; } .drawing { width: 44px; height: 35px; } .desk .kinds ul { padding: 0 16px 6px; } .kind .state { font-size: 13px; } .kinds li.line:not(:has(.state)) > .grow { flex-basis: 130px; } }

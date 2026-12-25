@@ -25,7 +25,7 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "test": "node --test lib/names.test.ts lib/tmdb.test.ts lib/kept.test.ts lib/downloads.test.ts lib/plays.test.ts lib/subtitles.test.ts",
+    "test": "node --test lib/names.test.ts lib/tmdb.test.ts lib/kept.test.ts lib/downloads.test.ts lib/plays.test.ts lib/subtitles.test.ts lib/devices.test.ts",
     "check": "tsc --noEmit"
   },
   "browserslist": [
