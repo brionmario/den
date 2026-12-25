@@ -1,42 +1,6 @@
 {
-  "originHash" : "3f8e0cf9a9971dfc4600b7dd6df340c6facd5c4e7c10bf0e0f92d69757bf2fb9",
+  "originHash" : "1084b5ad6bc8f3efc6e74aa45114dc7607ea983c4393986b4fb3f5471edb69a6",
   "pins" : [
-    {
-      "identity" : "aetherengine",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/superuser404notfound/AetherEngine",
-      "state" : {
-        "revision" : "f32055fa42e52ef42a200e04e7e0351bac3c1141",
-        "version" : "7.86.0"
-      }
-    },
-    {
-      "identity" : "ffmpegbuild",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/superuser404notfound/FFmpegBuild",
-      "state" : {
-        "revision" : "1d079deaf86e1bc54e223951a77920bcb266db05",
-        "version" : "4.2.2"
-      }
-    },
-    {
-      "identity" : "libdovi",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/superuser404notfound/LibDovi",
-      "state" : {
-        "revision" : "caff700968700467c089a3f38c8b4180620518b5",
-        "version" : "2.2.0"
-      }
-    },
-    {
-      "identity" : "smbclient",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/kishikawakatsumi/SMBClient",
-      "state" : {
-        "revision" : "e636c2b2458930770932a36d311ec9d478575b90",
-        "version" : "0.3.1"
-      }
-    },
     {
       "identity" : "swift-issue-reporting",
       "kind" : "remoteSourceControl",
