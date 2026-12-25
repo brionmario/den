@@ -29,6 +29,7 @@ SESSION_SECONDS = 12 * 3600
 PRIVATE_SECONDS = 12 * 60 * 60  # How long a private account stays open in an app, at most.
 ITERATIONS = 310_000
 MAX_REPLY = 8 * 1024 * 1024
+MAX_TIMES = 64 * 1024
 DEBRID = ("real_debrid", "all_debrid", "torbox")
 LOCAL = "local"  # Play from the shared folders only.
 FIND = "find"  # What runs for a request, instead of a script's path: Den's own den_find.py.
@@ -768,6 +769,7 @@ class Services:
         "torbox": "https://api.torbox.app/v1/api/",
         "opensubtitles": "https://api.opensubtitles.com/api/v1/",
         "opensubtitles_vip": "https://vip-api.opensubtitles.com/api/v1/",
+        "introdb": "https://api.introdb.app/",
     }
     # What an app may ask for: nothing that changes an account beyond playing a title.
     CALLS = {
@@ -776,6 +778,7 @@ class Services:
         "all_debrid": {"GET": r"v4/user", "POST": r"v4\.1/magnet/status|v4/magnet/files|v4/magnet/upload|v4/link/unlock|v4/link/delayed"},
         "torbox": {"GET": r"user/me|torrents/mylist|torrents/myitem|torrents/requestdl", "POST": r"torrents/createtorrent"},
         "opensubtitles": {"GET": r"subtitles", "POST": r"download"},
+        "introdb": {"GET": r"segments"},
     }
     CHECKS = {"tmdb": "authentication", "real_debrid": "user", "all_debrid": "v4/user", "torbox": "user/me",
               "opensubtitles": "subtitles?imdb_id=133093&languages=en"}
@@ -839,6 +842,32 @@ class Services:
                 return reply.status, data, reply.headers.get("Content-Type", "application/json")
         except (OSError, ValueError):  # The reason can quote the link, so it isn't passed on.
             raise ServiceError(f"This computer couldn't reach {self.NAMES[service]}. Check its internet connection.") from None
+
+    def _times(self, query):
+        """When intros and credits start, for a browser: IntroDB answers no website but its own. It needs no key, and gets
+        the IMDb ID, season and episode, whatever else was sent."""
+        given = dict(parse_qsl(query))
+        wanted = {"imdb_id": given.get("imdb_id", "")}
+        if given.get("is_movie") == "true":
+            wanted["is_movie"] = "true"
+        else:
+            wanted.update(season=given.get("season", ""), episode=given.get("episode", ""))
+        if not re.fullmatch(r"tt[0-9]{1,12}", wanted["imdb_id"]) or not all(re.fullmatch(r"[0-9]{1,5}", wanted.get(k, "0")) for k in ("season", "episode")):
+            return 400, words("Say which film or episode."), "application/json"
+        request = urllib.request.Request(self.bases["introdb"] + "segments?" + urlencode(wanted),
+                                         headers={"Accept": "application/json", "User-Agent": "Den/1.0"})
+        try:
+            try:
+                reply = self.opener.open(request, timeout=4)
+            except urllib.error.HTTPError as e:
+                reply = e
+            with reply:
+                data = reply.read(MAX_TIMES + 1)
+                if len(data) > MAX_TIMES:
+                    raise ServiceError("IntroDB sent too much data.")
+                return reply.status, data, "application/json"
+        except (OSError, ValueError):
+            raise ServiceError("This computer couldn't reach IntroDB.") from None
 
     def check(self, service, entry):
         """Raises ServiceError unless the service takes the key, and the login when there is one."""
@@ -914,6 +943,8 @@ class Services:
 
     def ask(self, service, method, rest, query, body, kind, agent):
         """One call for an app: (status, body, content type)."""
+        if service == "introdb":
+            return self._times(query)
         entry = self.keys.get(service)
         if entry is None:
             return 409, words(f"{self.NAMES[service]} isn't set up."), "application/json"

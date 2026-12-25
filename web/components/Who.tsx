@@ -105,6 +105,7 @@ export function ProfileButton() {
           <ul>
             <li><button onClick={() => { setOpen(false); edit(current) }}><Icon name="edit" />Edit profile</button></li>
             <li><button onClick={() => { setOpen(false); edit(draft()) }}><Icon name="plus" />Add a profile</button></li>
+            <li><button onClick={() => { setOpen(false); router.push('/settings') }}><Icon name="settings" />Settings</button></li>
             <li><button onClick={() => { router.push('/'); use(null) }}><Icon name="out" />Who&apos;s watching?</button></li>
           </ul>
         </section>

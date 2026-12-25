@@ -19,8 +19,8 @@ export const RULES: Rules = { history: true, share: true, searches: true, privat
 /** The Guest is always there, on every device. Its things are kept under plain names; those of the others have names of their own. */
 export const FIRST = 'main', GUEST = 'Guest'
 export const keyFor = (id: string, name: string) => (id === FIRST ? name : `profile:${id}:${name}`)
-/** `kept` has it all; the others are from before it was shared between devices, but for `showing` and `subtitles`. */
-const KEPT = ['kept', 'places', 'watchlist', 'asked', 'news', 'seenFailed', 'searches', 'rules', 'showing', 'subtitles']
+/** `kept` has it all; the others are from before it was shared between devices, but for `showing`, `subtitles` and `skip`. */
+const KEPT = ['kept', 'places', 'watchlist', 'asked', 'news', 'seenFailed', 'searches', 'rules', 'showing', 'subtitles', 'skip']
 export const loadKept = (id: string): Kept => {
   const kept = load<Partial<Kept> | null>(keyFor(id, 'kept'), null)
   if (kept) return complete(kept)

@@ -725,6 +725,24 @@ class AdminTest(unittest.TestCase):
         self.assertEqual(self.service.seen[-1]["query"]["api_key"], ["0123456789abcdef" * 2])
         self.assertNotIn("Authorization", self.service.seen[-1]["headers"])
 
+    def test_a_browser_gets_skip_times_without_a_key(self):
+        r, data = self.via("introdb/segments?imdb_id=tt0903747&season=1&episode=2&profile=main&api_key=theirs", headers={"X-Den-Open": "secret"})
+        self.assertEqual((r.status, json.loads(data)), (200, {"ok": True}))
+        seen = self.service.seen[-1]
+        self.assertEqual((seen["path"], seen["query"]), ("/introdb/segments", {"imdb_id": ["tt0903747"], "season": ["1"], "episode": ["2"]}))
+        self.assertNotIn("Authorization", seen["headers"])
+        self.assertNotIn("secret", json.dumps(seen["headers"]))
+        self.via("introdb/segments?imdb_id=tt0133093&is_movie=true&season=4")
+        self.assertEqual(self.service.seen[-1]["query"], {"imdb_id": ["tt0133093"], "is_movie": ["true"]})
+        before = len(self.service.seen)
+        for bad in ("", "imdb_id=folder|movie|x&is_movie=true", "imdb_id=tt1", "imdb_id=tt1&season=1&episode=x", "imdb_id=tt1&season=1"):
+            self.assertEqual(self.via("introdb/segments?" + quote(bad, safe="=&"))[0].status, 400, bad)
+        self.assertEqual((self.via("introdb/submit")[0].status, self.via("introdb/segments", "POST", "{}")[0].status), (404, 404))
+        self.assertEqual(self.ask("GET", "/via/introdb/segments?imdb_id=tt1&is_movie=true")[0].status, 401)
+        self.assertEqual(len(self.service.seen), before)
+        # It can't be given a key, so it is never listed with the services that have one.
+        self.assertRaises(den_admin.ServiceError, self.config.services.set, "introdb", KEY)
+
     def test_only_the_calls_the_apps_make(self):
         self.config.services.keys.update(tmdb={"key": KEY}, torbox={"key": KEY}, real_debrid={"key": KEY})
         before = len(self.service.seen)

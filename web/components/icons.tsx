@@ -25,6 +25,7 @@ const paths = {
   logs: 'M4 5h16v2H4zm0 4h10v2H4zm0 4h16v2H4zm0 4h10v2H4z',
   server: 'M4 4h16v7H4zm2 2v3h12V6zm-2 7h16v7H4zm2 2v3h12v-3zM7.500 6.750h1.500v1.500H7.500zm0 9h1.500v1.500H7.500z',
   timing: 'M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18zm0 2a7 7 0 1 0 0 14 7 7 0 0 0 0-14zm-1 2.500h2v4.100l2.900 2.900-1.400 1.400-3.500-3.500z',
+  settings: 'M4 6h8.200a3 3 0 0 1 5.600 0H20v2h-2.200a3 3 0 0 1-5.600 0H4zm0 10h2.200a3 3 0 0 1 5.600 0H20v2h-8.200a3 3 0 0 1-5.600 0H4z',
   out: 'M4 4h8v2H6v12h6v2H4zm11.600 3.600L20 12l-4.400 4.400-1.400-1.400 2-2H10v-2h6.200l-2-2z',
 } as const
 export type IconName = keyof typeof paths

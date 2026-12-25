@@ -271,6 +271,14 @@ legend { padding: 0; margin-bottom: 12px; font-size: 21px; font-weight: 700; }
 .next { position: absolute; right: max(20px, env(safe-area-inset-right)); bottom: calc(96px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 10px; max-width: calc(100% - 40px); padding: 18px; border-radius: 16px; background: rgba(var(--ground-rgb), .92); box-shadow: 0 12px 40px rgba(0, 0, 0, .5); }
 .next p { color: var(--muted); font-size: 14px; }
 .next div { display: flex; flex-wrap: wrap; gap: 8px; }
+.skip { position: absolute; right: max(20px, env(safe-area-inset-right)); bottom: calc(96px + env(safe-area-inset-bottom)); display: flex; align-items: center; gap: 14px; }
+.skip.done { padding: 8px 8px 8px 18px; border-radius: 34px; background: rgba(var(--ground-rgb), .92); }
+.settings fieldset { max-width: 640px; }
+.settings label { display: flex; align-items: center; gap: 16px; min-height: 64px; padding: 10px 0; border-bottom: 1px solid var(--line); cursor: pointer; }
+.settings input { flex: none; width: 22px; height: 22px; margin: 0; accent-color: var(--accent); }
+.settings b, .settings small { display: block; }
+.settings small { color: var(--muted); }
+.settings .muted { margin-top: 16px; font-size: 15px; }
 
 @media (max-width: 700px) {
   h1 { font-size: 34px; }

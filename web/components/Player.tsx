@@ -5,6 +5,7 @@ import { after, label, partway } from '@/lib/folder'
 import { load, store } from '@/lib/found'
 import { converts, USUAL, type About } from '@/lib/plays'
 import { keyFor, useProfiles } from '@/lib/profiles'
+import { activeAt, asMode, PARTS, times, usable, type Segment } from '@/lib/skip'
 import { beside, inside, MOST, move, pick, shift, timing, type Track } from '@/lib/subtitles'
 import { Icon } from './icons'
 
@@ -15,6 +16,8 @@ const ask = (file: string): Promise<About> => fetch(`${file}/play/about`).then((
 
 /** Seconds before the end that the next episode is offered, and how long its countdown is. */
 const BEFORE_END = 30, COUNT = 10
+/** How long the note about a part that was skipped by itself stays, in milliseconds. */
+const NOTE = 6000
 /** Whether the video is alone on the screen or in a small window, where nothing else of the page shows. */
 const alone = (v: HTMLVideoElement) => !!document.fullscreenElement || document.pictureInPictureElement === v || (v as { webkitDisplayingFullscreen?: boolean }).webkitDisplayingFullscreen === true || (v as { webkitPresentationMode?: string }).webkitPresentationMode === 'picture-in-picture'
 
@@ -45,6 +48,14 @@ export function Player({ playing: { title, video, fromStart } }: { playing: Play
 
   /** The countdown to the next episode. Null until the end is near; false once it was sent away. */
   const [left, setLeft] = useState<number | null | false>(null)
+
+  /** Where the intro, recap and credits are, and the one playing. */
+  const [skipping] = useState(() => asMode(load(keyFor(current?.id ?? '', 'skip'), null)))
+  const [segments, setSegments] = useState<Segment[]>([])
+  const [active, setActive] = useState<Segment | null>(null)
+  /** What was just skipped by itself: a note offers to watch it. Each is skipped so only once. */
+  const [skipped, setSkipped] = useState<Segment | null>(null)
+  const once = useRef(new Set<string>())
 
   const save = useCallback((done = false) => {
     const v = view.current
@@ -82,12 +93,49 @@ export function Player({ playing: { title, video, fromStart } }: { playing: Play
     }, 1000)
     return () => clearInterval(timer)
   }, [counting])
-  useEffect(() => { if (left === 0) { save(); goOn() } }, [left, save, goOn])
+  // The card comes with the credits, which can be long before the end: what is left of it counts as watched.
+  const onward = useCallback(() => { save(true); goOn() }, [save, goOn])
+  useEffect(() => { if (left === 0) onward() }, [left, onward])
   const near = (v: HTMLVideoElement) => {
     if (!next || !Number.isFinite(v.duration) || v.duration <= BEFORE_END * 4) return
-    const soon = v.duration - v.currentTime <= BEFORE_END
+    const credits = usable(segments, v.duration).find((s) => s.part === 'credits')
+    const soon = credits ? v.currentTime >= credits.start : v.duration - v.currentTime <= BEFORE_END
     if (soon && left === null) setLeft(COUNT)
     if (!soon && left !== null) setLeft(null)  // Gone back to an earlier part.
+  }
+
+  useEffect(() => {
+    if (skipping === 'off') return
+    let live = true
+    void times(title.id, video).then((found) => { if (live) setSegments(found) })
+    return () => { live = false }
+  }, [skipping, title.id, video])
+  // The next episode's, ready before it starts.
+  useEffect(() => { if (counting && next && skipping !== 'off') void times(title.id, next) }, [counting, next, skipping, title.id])
+  useEffect(() => {
+    if (!skipped) return
+    const timer = setTimeout(() => setSkipped(null), NOTE)
+    return () => clearTimeout(timer)
+  }, [skipped])
+  const follow = (v: HTMLVideoElement) => {
+    if (v.seeking) return  // On its way to where it was left, for one.
+    const now = activeAt(usable(segments, v.duration), v.currentTime)
+    if (now && now.part !== 'credits' && skipping === 'auto' && !once.current.has(now.part)) {
+      once.current.add(now.part)
+      v.currentTime = now.end
+      setActive(null)
+      return setSkipped(now)
+    }
+    setActive((old) => (old?.part === now?.part ? old : now))
+  }
+  /** Moves to a time, and leaves the keyboard with the video, as the button that was pressed goes away. */
+  const jump = (to: number) => {
+    const v = view.current!
+    v.currentTime = to
+    setActive(null)
+    setSkipped(null)
+    v.focus()
+    void v.play().catch(() => {})
   }
 
   useEffect(() => {
@@ -220,7 +268,7 @@ export function Player({ playing: { title, video, fromStart } }: { playing: Play
       <video
         ref={view} src={how === 'file' ? `${file}/video.${encodeURIComponent(ext)}` : undefined} controls playsInline autoPlay preload="metadata"
         onLoadedMetadata={(e) => { if (start.current) e.currentTarget.currentTime = start.current.at }}
-        onTimeUpdate={(e) => { near(e.currentTarget); if (Math.abs(e.currentTarget.currentTime - saved.current) > 10) { saved.current = e.currentTarget.currentTime; save() } }}
+        onTimeUpdate={(e) => { near(e.currentTarget); follow(e.currentTarget); if (Math.abs(e.currentTarget.currentTime - saved.current) > 10) { saved.current = e.currentTarget.currentTime; save() } }}
         onPause={() => save()} onEnded={() => { save(true); goOn() }} onError={(e) => { if (e.currentTarget.getAttribute('src')) void failed() }}
       >
         {tracks.map((t) => <track key={t.src} kind="subtitles" src={t.src} srcLang={t.lang} label={t.label} onError={() => { if (shown.current === t.src) setUnread(true) }} />)}
@@ -231,10 +279,15 @@ export function Player({ playing: { title, video, fromStart } }: { playing: Play
           <b>{label(next)}</b>
           <div>
             <button className="quiet" onClick={() => setLeft(false)}>Watch credits</button>
-            <button onClick={() => { save(); goOn() }}><Icon name="play" />Play now</button>
+            <button onClick={onward}><Icon name="play" />Play now</button>
           </div>
         </section>
       )}
+      {!problem && (skipped ? (
+        <div className="skip done"><span role="status">{PARTS[skipped.part].done}</span><button className="quiet" onClick={() => jump(skipped.start)}>{PARTS[skipped.part].watch}</button></div>
+      ) : active && (active.part !== 'credits' || !next) && (
+        <div className="skip"><button onClick={() => (active.part === 'credits' ? onward() : jump(active.end))}>{PARTS[active.part].skip}</button></div>
+      ))}
     </div>
   )
 }
