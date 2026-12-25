@@ -92,6 +92,7 @@ import com.brionmario.den.model.PlayTarget
 import com.brionmario.den.model.Release
 import com.brionmario.den.model.TitleDetail
 import com.brionmario.den.model.TitleRef
+import com.brionmario.den.core.Episode
 import com.brionmario.den.core.Mark
 import com.brionmario.den.core.SeasonCount
 import com.brionmario.den.core.defaultSeason
@@ -126,6 +127,13 @@ fun DetailScreen(app: DenApp, ref: TitleRef, onPlay: (PlayTarget) -> Unit, onCho
         d == null -> DetailPlaceholder(ref)
         else -> DetailBody(app, d, complete, library, onPlay, onChoose, onOpenTitle)
     }
+}
+
+/** What Play starts: the film, the episode to go on with, or the first one. Null for a show whose episodes aren't known. */
+internal fun startOf(d: TitleDetail, continueAt: Episode?): PlayTarget? {
+    if (d.ref.kind == Kind.Movie) return PlayTarget(d.ref)
+    continueAt?.let { return PlayTarget(d.ref, it.season.toInt(), it.episode.toInt()) }
+    return d.episodes.filter { it.season > 0 }.minWithOrNull(compareBy({ it.season }, { it.episode }))?.let { PlayTarget(d.ref, it.season, it.episode) }
 }
 
 /** The card's own title and year where the page will be, while the first provider answers. */
@@ -195,10 +203,7 @@ private fun DetailBody(
     val primaryTarget: PlayTarget? = when {
         notOut -> null
         title.imdbId == null && !inFolder -> null
-        title.kind == Kind.Movie -> PlayTarget(title)
-        continueAt != null -> PlayTarget(title, continueAt.season.toInt(), continueAt.episode.toInt())
-        else -> d.episodes.filter { it.season > 0 }.minWithOrNull(compareBy({ it.season }, { it.episode }))
-            ?.let { PlayTarget(title, it.season, it.episode) }
+        else -> startOf(d, continueAt)
     }
     val primaryProgress = primaryTarget?.let { library.entry(title.id, it.season, it.episode) }
     val resuming = primaryProgress != null && !primaryProgress.watched && primaryProgress.positionMs > 0
@@ -549,7 +554,7 @@ private enum class Extra(val heading: String) { Cast("Cast"), Similar("More like
  * hangs below the row, so the row keeps its height.
  */
 @Composable
-private fun RoundAction(icon: Int, label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+internal fun RoundAction(icon: Int, label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
     Box(contentAlignment = Alignment.TopCenter) {
         OutlinedIconButton(

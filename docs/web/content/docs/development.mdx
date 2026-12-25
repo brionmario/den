@@ -11,7 +11,7 @@ accepts.
 | Path | What |
 | --- | --- |
 | `android/shared` | What the TV and phone apps share: everything below except screens, and two drawings, the logo and the animals (`drawings/`). Unit tested. |
-| `android/app/.../ui` | The TV app: Compose for TV screens. `Theme.kt` holds `Palette` and `Spacing`. `Palette` follows the profile's accent colour; focus is white in every accent. |
+| `android/app/.../ui` | The TV app: Compose for TV screens. `Theme.kt` holds `Palette` and `Spacing`. `Palette` follows the profile's accent colour; focus is white in every accent. `Hero.kt` is the title Home shows large; `featured()` in `model/` picks it, and its picture is drawn behind the top bar from `Root.kt`. |
 | `android/phone/.../ui` | The phone app: Material 3 touch screens, with its own `Palette` and `Spacing` in `Theme.kt`. `Palette` follows the profile's accent colour. |
 | `android/shared/.../data/Profiles.kt`, `Kept.kt`, `AppTheme.kt` | Who is watching, what each keeps on every device, and the theme with its accents, with the same names, animals and colours as iOS and the web version. |
 | `android/shared/.../data/Viewers.kt` | Who is watching in the phone and TV apps: opens each profile's `KeptStore`, `use` swaps them, and `followAccount` keeps them the same as the computer's. |

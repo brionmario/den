@@ -8,13 +8,14 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -33,6 +34,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -220,6 +222,8 @@ private fun Pages(
                 ExitDialog(onExit = { activity?.finish() }, onStay = { confirmExit = false })
             }
 
+            val hero = remember { HeroState() }
+            if (tabs[tab] == TopTab.Home) HeroBackdrop(hero, tabList)
             Column(Modifier.fillMaxSize()) {
                 Row(
                     Modifier
@@ -230,26 +234,21 @@ private fun Pages(
                         .focusGroup(),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Row(
-                        Modifier.padding(end = 32.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        DenLogo(LOGO_WIDTH, Palette.colors)
-                    }
-                    IconButton(
-                        onClick = { if (settled()) nav.navigate(Routes.SEARCH) },
-                        modifier = Modifier.padding(end = 12.dp),
-                        colors = IconButtonDefaults.colors(focusedContainerColor = Palette.focus, focusedContentColor = Palette.onFocus),
-                    ) {
-                        Icon(painterResource(R.drawable.ic_search), contentDescription = "Search")
-                    }
+                    // The same room on both sides, so the pages are in the middle.
+                    Box(Modifier.weight(1f)) { DenLogo(LOGO_WIDTH, Palette.colors) }
                     TabRow(
                         selectedTabIndex = tab,
+                        // Dark enough to read over any picture behind it.
+                        modifier = Modifier.background(Palette.surface.copy(alpha = 0.9f), CircleShape).padding(4.dp),
                         // The focused tab takes the same white fill as every other focused control.
                         indicator = { positions, rowFocused ->
                             positions.getOrNull(tab)?.let {
-                                TabRowDefaults.PillIndicator(currentTabPosition = it, doesTabRowHaveFocus = rowFocused, activeColor = Palette.focus)
+                                TabRowDefaults.PillIndicator(
+                                    currentTabPosition = it,
+                                    doesTabRowHaveFocus = rowFocused,
+                                    activeColor = Palette.focus,
+                                    inactiveColor = Color.White.copy(alpha = 0.19f),
+                                )
                             }
                         },
                     ) {
@@ -258,14 +257,23 @@ private fun Pages(
                                 selected = tab == index,
                                 onFocus = { if (pendingTab == null) tab = index },
                                 modifier = Modifier.focusRequester(tabFocus[index]),
-                                colors = TabDefaults.pillIndicatorTabColors(focusedContentColor = Palette.onFocus),
+                                colors = TabDefaults.pillIndicatorTabColors(
+                                    // Readable over a picture while focus is further down.
+                                    inactiveContentColor = Palette.text.copy(alpha = 0.7f),
+                                    focusedContentColor = Palette.onFocus,
+                                ),
                             ) {
                                 Text(t.label, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
                             }
                         }
                     }
-                    Spacer(Modifier.weight(1f))
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End)) {
+                        IconButton(
+                            onClick = { if (settled()) nav.navigate(Routes.SEARCH) },
+                            colors = IconButtonDefaults.colors(focusedContainerColor = Palette.focus, focusedContentColor = Palette.onFocus),
+                        ) {
+                            Icon(painterResource(R.drawable.ic_search), contentDescription = "Search")
+                        }
                         BellButton(app, openTitle)
                         ProfileButton(app, Modifier.focusRequester(profileFocus)) { if (settled()) { fromWho = true; nav.navigate(Routes.WHO) } }
                     }
@@ -288,7 +296,7 @@ private fun Pages(
                     }
                     CompositionLocalProvider(LocalBackTarget provides back) {
                         when (tabs[tab]) {
-                            TopTab.Home -> HomeScreen(app, openTitle, openResume, prefetchResume, openCategory, list, focusContinue = continueFocus, onContinueFocused = { continueFocus = false })
+                            TopTab.Home -> HomeScreen(app, openTitle, openResume, prefetchResume, openCategory, list, hero, openSources, focusContinue = continueFocus, onContinueFocused = { continueFocus = false })
                             TopTab.Shows -> BrowseScreen(app, Kind.Series, openTitle, list)
                             TopTab.Movies -> BrowseScreen(app, Kind.Movie, openTitle, list)
                             TopTab.Library -> LibraryScreen(app, openTitle, onBrowse = { pendingTab = TopTab.Home.ordinal }, list)

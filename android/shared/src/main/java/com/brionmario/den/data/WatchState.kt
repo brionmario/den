@@ -86,8 +86,13 @@ fun LibraryData.afterPlaying(title: TitleRef, season: Int?, episode: Int?, posit
         progress = progress + (key to entry),
         hiddenFromContinue = hiddenFromContinue - title.id,
         history = historyAfterPlaying(title, season, episode, positionMs, watched, now),
+        // Played without opening its page, Continue watching knows its name only from here.
+        recent = if (recent.firstOrNull()?.id == title.id) recent else recentWith(title),
     )
 }
+
+/** [title] first among the last ones opened or played. */
+fun LibraryData.recentWith(title: TitleRef): List<TitleRef> = (listOf(title) + recent.filterNot { it.id == title.id }).take(30)
 
 /**
  * The history after a save from the player: the movie or episode moves to the
