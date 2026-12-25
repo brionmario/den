@@ -138,6 +138,9 @@ import Testing
         try await folder.refresh { _ in ref }
         let all = TitleDetail(ref: ref, episodes: (1...3).map { EpisodeInfo(season: 1, episode: $0, title: "Name \($0)") })
         #expect(folder.narrowed(all).episodes.map(\.title) == ["Name 2"])
+        var later = all
+        later.episodes.append(EpisodeInfo(season: 2, episode: 1, title: "Later", released: "2030-01-01"))
+        #expect(folder.withMissing(later, today: "2026-01-01").episodes.map(\.title) == ["Name 2", "Name 1", "Name 3"])
     }
 
     private func catalog(_ cinemeta: StubServer, _ tmdb: StubServer) -> Catalog {

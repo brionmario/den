@@ -38,7 +38,7 @@ fun MyDenScreen(app: PhoneApp, open: (TitleRef) -> Unit, play: (TitleRef) -> Uni
     val continuing = remember(library) { app.library.continueWatching(library).isNotEmpty() }
     val saved = remember(library.titles) { app.library.titles().take(ROW) }
     val watched = remember(library.history) { library.historyTitles().take(ROW) }
-    val asked = app.requests.state.collectAsState().value.waiting.map { it.ref }.asReversed()
+    val asked = app.requests.state.collectAsState().value.waiting.map { it.ref }.asReversed().distinctBy { it.id }
     // Shows need their episode lists to say whether a new one is out; they load in the background.
     val details = remember { mutableStateMapOf<String, TitleDetail>() }
     LaunchedEffect(saved.map { it.id }) {

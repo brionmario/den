@@ -2,6 +2,7 @@
 // server/den_kept.py stores them. Kept.swift and Kept.kt make the same records from what the apps keep: change the three together.
 import type { Title } from './catalog'
 import type { Place } from './folder'
+import { wantKey, type Part } from './wanted.ts'
 
 /** Where a movie or episode was left. */
 export interface Spot extends Place { title: Title; season?: number; episode?: number }
@@ -9,9 +10,11 @@ export interface Spot extends Place { title: Title; season?: number; episode?: n
 export interface Seen { title: Title; season?: number; episode?: number; at: number }
 export interface Saved extends Title { added: number }
 /** `as` is the profile's name when it was asked for: the request list has it by that, whatever the name is now. */
-export interface Asked extends Title { as?: string }
+export interface Asked extends Title, Part { as?: string
+  /** How many episodes of it the folder had then. */
+  had?: number }
 /** Something asked for that became ready, newest first in the bell's panel. */
-export interface News { title: Title; at: number; seen: boolean }
+export interface News extends Part { title: Title; at: number; seen: boolean }
 type Value = Record<string, unknown>
 export interface Kind { key: string; at: number; value: Value | null }
 export interface Kept {
@@ -78,6 +81,12 @@ function into(value: Value | null): Title | null {
   return t && typeof t.id === 'string' && typeof t.name === 'string' && (t.kind === 'movie' || t.kind === 'series') ? { ...t, id: own(t.id) } : null
 }
 
+/** Which part of a show a record is about. The apps can leave out what there is none of, or say null. */
+function partIn({ season, episode }: Value): Part {
+  if (typeof season !== 'number') return {}
+  return typeof episode === 'number' ? { season, episode } : { season }
+}
+
 /** Short, so what was sent isn't kept twice. */
 function markOf(value: Value): string {
   const text = JSON.stringify(value)
@@ -103,8 +112,8 @@ function records(k: Kept, known: (id: string) => boolean): Map<string, { value: 
     if (known(s.title.id)) all.set(`seen:${shared(key)}`, { value: { title: out(s.title), season: s.season, episode: s.episode, at: s.at }, at: s.at })
   }
   for (const id of k.hidden) all.set(`hidden:${shared(id)}`, { value: {} })
-  for (const a of k.asked) all.set(`asked:${shared(a.id)}`, { value: { title: out(a), as: a.as ?? '' } })
-  for (const n of k.news) all.set(`news:${shared(n.title.id)}`, { value: { title: out(n.title), at: n.at, seen: n.seen }, at: n.at })
+  for (const a of k.asked) all.set(`asked:${wantKey(shared(a.id), a)}`, { value: { title: out(a), as: a.as ?? '', season: a.season, episode: a.episode, had: a.had } })
+  for (const n of k.news) all.set(`news:${wantKey(shared(n.title.id), n)}`, { value: { title: out(n.title), at: n.at, seen: n.seen, season: n.season, episode: n.episode }, at: n.at })
   if (k.searches.length) all.set('searches', { value: { list: k.searches } })
   return all
 }
@@ -167,12 +176,12 @@ export function follow(k: Kept, pushed: Kind[], given: Kind[], cursor: string, n
         if (r.value) next.hidden = [...next.hidden, id]
         break
       case 'asked':
-        next.asked = next.asked.filter((a) => a.id !== id)
-        if (title) next.asked = [...next.asked, { ...title, as: String(r.value!.as ?? '') }]
+        next.asked = next.asked.filter((a) => wantKey(a.id, a) !== id)
+        if (title) next.asked = [...next.asked, { ...title, as: String(r.value!.as ?? ''), ...partIn(r.value!), ...(typeof r.value!.had === 'number' ? { had: r.value!.had } : {}) }]
         break
       case 'news':
-        next.news = next.news.filter((n) => n.title.id !== id)
-        if (title) next.news = [...next.news, { title, at: Number(r.value!.at) || r.at, seen: r.value!.seen === true }].sort((a, b) => b.at - a.at).slice(0, MOST_NEWS)
+        next.news = next.news.filter((n) => wantKey(n.title.id, n) !== id)
+        if (title) next.news = [...next.news, { title, at: Number(r.value!.at) || r.at, seen: r.value!.seen === true, ...partIn(r.value!) }].sort((a, b) => b.at - a.at).slice(0, MOST_NEWS)
         break
       case 'searches': {
         const list = (Array.isArray(r.value?.list) ? r.value.list : []).filter((q): q is string => typeof q === 'string')

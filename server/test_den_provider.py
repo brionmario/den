@@ -162,6 +162,24 @@ import os
         self.run_one(["d = work / 'got'; d.mkdir()", "[(d / f'Other.Name.S01E0{n}.mkv').write_bytes(b'x') for n in (1, 2)]", "save(str(d))"], "series", "Show", 2010)
         self.assertEqual(self.files(), [f"Show (2010) {{imdb-tt1160419}}/Season 01/Show S01E0{n}.mkv" for n in (1, 2)])
 
+    def test_only_the_part_of_a_show_that_was_asked_for(self):
+        body = ["(Path(ask['work']).parent / 'asked').write_text(repr((ask['season'], ask['episode'], ask['have'])))",
+                "[(work / f'S0{s}E0{n}.mkv').write_bytes(b'x') for s in (1, 4) for n in (1, 2)]", "save(work)"]
+        show = lambda **env: self.run_one(body, "series", "Show", 2010, **env)
+        def episodes():
+            return [f[-10:-4] for f in self.files() if f.endswith(".mkv")]
+        with self.assertRaisesRegex(Problem, "other episodes, not season 2"):
+            show(DEN_SEASON="2")
+        self.assertEqual(episodes(), [])
+        self.assertEqual(show(DEN_SEASON="4", DEN_EPISODE="2"), 0)
+        self.assertEqual(episodes(), ["S04E02"])
+        self.assertEqual(show(DEN_SEASON="4"), 0)
+        self.assertEqual((self.folder / "asked").read_text(), "(4, None, [(4, 2)])")
+        self.assertEqual(episodes(), ["S04E01", "S04E02"])
+        self.assertEqual(show(DEN_SEASON="4"), 0)  # Nothing new, so it isn't fetched again and again.
+        self.assertEqual(show(), 0)
+        self.assertEqual(episodes(), ["S01E01", "S01E02", "S04E01", "S04E02"])
+
     def test_one_over_the_maximum_is_not_saved(self):
         film = ["(work / 'a.mkv').write_bytes(b'x' * 50)", "(work / 'bonus.mkv').write_bytes(b'x')", "save(work)"]
         with self.assertRaisesRegex(Problem, "larger than your maximum"):  # Nor the bonus in its place.

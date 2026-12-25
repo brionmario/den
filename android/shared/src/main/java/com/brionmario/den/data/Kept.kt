@@ -61,6 +61,8 @@ internal data class SharedValue(
     val seen: Boolean? = null,
     val `as`: String? = null,
     val list: List<String>? = null,
+    /** How many episodes the folder had when it was asked for. */
+    val had: Int? = null,
 ) {
     /** Short, so what was sent isn't kept twice. */
     val mark: String get() {
@@ -100,8 +102,8 @@ internal data class Kept(
             put("seen:" + SharedTitle.shared(progressKey(it.title.id, it.season, it.episode)), Entry(SharedValue(SharedTitle(it.title), it.season, it.episode, at = it.at), it.at))
         }
         library.hiddenFromContinue.forEach { put("hidden:" + SharedTitle.shared(it), Entry(SharedValue())) }
-        asked.forEach { put("asked:" + SharedTitle.shared(it.ref.id), Entry(SharedValue(SharedTitle(it.ref), `as` = it.by))) }
-        news.forEach { put("news:" + SharedTitle.shared(it.ref.id), Entry(SharedValue(SharedTitle(it.ref), at = it.at, seen = it.seen), it.at)) }
+        asked.forEach { put("asked:" + SharedTitle.shared(it.key), Entry(SharedValue(SharedTitle(it.ref), it.season, it.episode, `as` = it.by, had = it.had))) }
+        news.forEach { put("news:" + SharedTitle.shared(it.key), Entry(SharedValue(SharedTitle(it.ref), it.season, it.episode, at = it.at, seen = it.seen), it.at)) }
         if (searches.isNotEmpty()) put("searches", Entry(SharedValue(list = searches)))
     }
 
@@ -125,8 +127,8 @@ internal data class Kept(
             }
             "hidden" -> copy(library = library.copy(hiddenFromContinue = if (r.value == null) library.hiddenFromContinue - id else library.hiddenFromContinue + id))
             "searches" -> r.value?.list.orEmpty().let { copy(searches = (if (joining) (searches + it).distinct() else it).take(RecentSearches.MAX)) }
-            "asked" -> copy(asked = asked.filter { it.ref.id != id } + listOfNotNull(title?.let { RequestList.Asked(it, r.value.`as`.orEmpty()) }))
-            "news" -> copy(news = (news.filter { it.ref.id != id } + listOfNotNull(title?.let { RequestList.News(it, r.value.at ?: r.at, r.value.seen == true) })).sortedByDescending { it.at }.take(RequestList.MOST))
+            "asked" -> copy(asked = asked.filter { it.key != id } + listOfNotNull(title?.let { RequestList.Asked(it, r.value.`as`.orEmpty(), r.value.season, r.value.episode, r.value.had) }))
+            "news" -> copy(news = (news.filter { it.key != id } + listOfNotNull(title?.let { RequestList.News(it, r.value.at ?: r.at, r.value.seen == true, r.value.season, r.value.episode) })).sortedByDescending { it.at }.take(RequestList.MOST))
             else -> this
         }
     }

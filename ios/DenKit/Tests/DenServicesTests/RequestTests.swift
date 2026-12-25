@@ -106,7 +106,7 @@ import Testing
         // Another film of the same name isn't the one asked for.
         #expect(list.arrive([FolderTitle(ref: TitleRef(id: "tt0087182", kind: .movie, name: "Dune", year: "1984"), items: [])]).isEmpty)
         let here = list.arrive([FolderTitle(ref: TitleRef(id: "tt1160419", kind: .movie, name: "Dune", year: "2021"), items: [])])
-        #expect(here.map(\.asked.ref.id) == ["tmdb:438631"] && here.map(\.asked.by) == ["Ana"] && here.map(\.ref.id) == ["tt1160419"])
+        #expect(here.map(\.asked.ref.id) == ["tmdb:438631"] && here.map(\.asked.by) == ["Ana"] && here.map(\.ready.ref.id) == ["tt1160419"])
         #expect(list.asked.map(\.ref) == [heat] && list.news.map(\.ref.id) == ["tt1160419"] && list.unseen == 1)
         list.see()
         #expect(list.unseen == 0 && list.news.count == 1)
@@ -123,7 +123,7 @@ import Testing
         #expect(list.arrive([FolderTitle(ref: show, items: [])]).isEmpty)
         let file = FolderFile(id: "f", path: "Show/Season 01/Show S01E01.mkv", size: 1, modified: 1)
         let here = list.arrive([FolderTitle(ref: show, items: [.init(file: file, season: 1, episode: 1)])])
-        #expect(here.map(\.asked.ref) == [dune] && here.map(\.ref) == [show] && list.news.map(\.ref) == [show] && list.asked.isEmpty)
+        #expect(here.map(\.asked.ref) == [dune] && here.map(\.ready) == [Wanted(show)] && list.news.map(\.ref) == [show] && list.asked.isEmpty)
     }
 
     @Test func saysWhetherTheTitleItselfIsAmongTheChoices() {
@@ -144,7 +144,7 @@ import Testing
         #expect(list.unseen == 1)
         // Its turn comes when the popup about something else has closed, and it opens by itself once.
         #expect(list.choiceToOffer(open: nil, busy: true) == nil)
-        #expect(list.choiceToOffer(open: nil, busy: false) == heat)
+        #expect(list.choiceToOffer(open: nil, busy: false) == Wanted(heat))
         #expect(list.choiceToOffer(open: nil, busy: false) == nil)
         list.chosen(heat.id)
         #expect(list.unseen == 0 && list.stage(heat.id).words == "Starting")
@@ -159,7 +159,7 @@ import Testing
         let list = RequestList(dir: nil)
         list.add(heat, by: "")
         list.follow([.init(id: heat.id, state: .choose, choices: [RequestChoice(key: "1", name: "A", size: nil)])])
-        #expect(list.choiceToOffer(open: heat.id, busy: true) == heat)
+        #expect(list.choiceToOffer(open: heat.id, busy: true) == Wanted(heat))
     }
 
     @Test func asksMoreOftenWhileSomethingIsUnderWay() {
@@ -206,5 +206,53 @@ import Testing
         let folder = FolderLibrary(dir: dir, secrets: SecretStore(backend: MemoryBackend()))
         #expect(folder.takeEarlierRequests() == [dune, heat] && folder.takeEarlierRequests().isEmpty)
         #expect(FolderLibrary(dir: dir, secrets: SecretStore(backend: MemoryBackend())).takeEarlierRequests().isEmpty)
+    }
+
+    private let show = TitleRef(id: "tt0000009", kind: .series, name: "Show", year: "2020")
+
+    private func own(_ at: [(Int, Int)]) -> [FolderTitle] {
+        [FolderTitle(ref: show, items: at.map { .init(file: FolderFile(id: "\($0)", path: "\($0)", size: 1, modified: 1), season: $0.0, episode: $0.1) })]
+    }
+
+    @Test func namesEachPartOfAShow() {
+        let parts = [Part(), Part(season: 4), Part(season: 4, episode: 2), Part(season: 0)]
+        #expect(parts.map { $0.key("tt1") } == ["tt1", "tt1:4", "tt1:4:2", "tt1:0"])
+        #expect(parts.map { $0.named("Show") } == ["Show", "Show: Season 4", "Show: Season 4, episode 2", "Show: Specials"])
+        #expect(Part(season: 4, episode: 2).choices == [Part(season: 4, episode: 2), Part(season: 4), Part()] && Part().choices[0] == Part(season: 1, episode: 1))
+    }
+
+    @Test func sendsThePartOfAShow() async throws {
+        let server = StubServer()
+        let folder = try await paired(server)
+        server.reply(#"{"added":true}"#)
+        #expect(try await folder.request(show, Part(season: 4, episode: 2)) == .added)
+        let body = server.takeRequest().body ?? ""
+        #expect(body.contains(#""tt0000009""#) && body.contains(#""season":4"#) && body.contains(#""episode":2"#))
+    }
+
+    @Test func eachPartOfAShowIsFollowedAndArrivesByItself() {
+        let list = RequestList(dir: nil)
+        list.add(show, Part(season: 4), by: "", had: 1)
+        list.add(show, Part(season: 4, episode: 2), by: "")
+        list.add(show, Part(season: 4, episode: 2), by: "")
+        #expect(list.asked.map(\.key) == ["tt0000009:4", "tt0000009:4:2"])
+        #expect(list.coming(show, Part(season: 4, episode: 2))?.episode == 2 && list.coming(show, Part(season: 4, episode: 3))?.key == "tt0000009:4")
+        #expect(list.coming(show, Part(season: 1, episode: 1)) == nil)
+        list.follow([.init(id: "tt0000009:4", state: .working), .init(id: "tt0000009:4:2", state: .waiting)])
+        #expect(list.arrive(own([(4, 1)])).isEmpty)
+        #expect(list.arrive(own([(4, 1), (4, 2)])).map(\.ready) == [Wanted(show, Part(season: 4, episode: 2))])
+        list.follow([.init(id: "tt0000009:4", state: .done)])
+        #expect(list.arrive(own([(1, 1)])).isEmpty)
+        #expect(list.arrive(own([(4, 1), (4, 2)])).map(\.asked.key) == ["tt0000009:4"] && list.asked.isEmpty)
+        #expect(Set(list.news.map(\.key)) == ["tt0000009:4", "tt0000009:4:2"])
+    }
+
+    @Test func aSeasonIsHereWhenTheComputerIsDoneOrMoreWasAdded() {
+        let list = RequestList(dir: nil)
+        list.add(show, by: "", had: 1)
+        #expect(list.arrive(own([(1, 1), (1, 2)])).isEmpty)  // Nothing was heard yet.
+        list.follow([.init(id: show.id, state: .missing)])
+        #expect(list.arrive(own([(1, 1)])).isEmpty)
+        #expect(list.arrive(own([(1, 1), (1, 2)])).count == 1)
     }
 }

@@ -47,6 +47,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -60,10 +61,11 @@ import androidx.core.net.toUri
 import coil3.compose.AsyncImage
 import com.brionmario.den.core.SeasonCount
 import com.brionmario.den.core.defaultSeason
-import com.brionmario.den.data.FolderLibrary
 import com.brionmario.den.data.LibraryData
 import com.brionmario.den.data.continuePoint
 import com.brionmario.den.data.episodeLabel
+import com.brionmario.den.data.isMissing
+import com.brionmario.den.data.missingWords
 import com.brionmario.den.data.timeLeft
 import com.brionmario.den.model.CastMember
 import com.brionmario.den.model.EpisodeInfo
@@ -147,8 +149,10 @@ private fun TitleBody(
     val context = LocalContext.current
     val marks = app.account.state.collectAsState().value.marks
     val inLibrary = library.titles.any { it.title.id == title.id }
-    val seasons = d.seasons
-    val counts = remember(d) { seasons.map { s -> SeasonCount(s.toUInt(), d.episodesIn(s).size.toUInt()) } }
+    // The list of episodes has the ones that can be asked for too; what Play goes on with is in the folder.
+    val all = remember(d, folder) { app.catalog.listed(d) }
+    val seasons = all.seasons
+    val counts = remember(all) { seasons.map { s -> SeasonCount(s.toUInt(), all.episodesIn(s).size.toUInt()) } }
     val continueAt = remember(d, library) { continuePoint(d, library) }
     var season by rememberSaveable(title.id, seasons) { mutableStateOf(defaultSeason(null, continueAt, counts)?.toInt() ?: seasons.firstOrNull()) }
     var storyOpen by rememberSaveable { mutableStateOf(false) }
@@ -177,7 +181,8 @@ private fun TitleBody(
     val fraction = progress?.takeIf { resuming }?.durationMs?.takeIf { it > 0 }?.let { (progress.positionMs.toFloat() / it).coerceIn(0f, 1f) }
     val left = progress?.takeIf { resuming }?.durationMs?.let { timeLeft((it - progress.positionMs).coerceAtLeast(0)) }
     LaunchedEffect(d.ref.id) { app.library.touch(title) }
-    val episodes = remember(d, season) { season?.let { d.episodesIn(it) }.orEmpty() }
+    val episodes = remember(all, season) { season?.let { all.episodesIn(it) }.orEmpty() }
+    val requests by app.requests.state.collectAsState()
     val showEpisodes = title.kind == Kind.Series && seasons.isNotEmpty() && (title.imdbId != null || inFolder)
 
     LazyColumn(Modifier.fillMaxSize().navigationBarsPadding(), contentPadding = PaddingValues(bottom = 32.dp)) {
@@ -279,6 +284,8 @@ private fun TitleBody(
             items(episodes, key = { "e-${it.season}-${it.episode}" }) { e ->
                 EpisodeRow(
                     title, e, library,
+                    missing = missingWords(app.folder, requests, title, e),
+                    dimmed = isMissing(app.folder, title, e),
                     current = e.season == primary?.season && e.episode == primary.episode,
                     onPlay = { onPlay(PlayTarget(title, e.season, e.episode), false) },
                     onToggleWatched = if (!marks) null else ({
@@ -305,12 +312,13 @@ private fun TitleBody(
 @Composable
 private fun WhereLine(app: PhoneApp, title: TitleRef, inFolder: Boolean, canAsk: Boolean) {
     val requests by app.requests.state.collectAsState()
+    // How what was asked for of it is coming along.
+    val coming = requests.coming(title)?.let { a -> listOfNotNull(a.wanted.part.words, requests.stage(a.key).line(", ")).joinToString(": ") }
     val words = when {
-        inFolder -> "In your folder"
+        inFolder -> listOfNotNull("In your folder", coming.takeIf { app.folder.asksInstead }).joinToString("  ·  ")
         // An account plays what the folder hasn't got.
         !app.folder.asksInstead -> return
-        else -> requests.waiting.firstOrNull { FolderLibrary.same(it.ref, title) }?.let { requests.stage(it.ref.id).line(", ") }
-            ?: if (canAsk) "Not in your folder. Press Play to ask for it." else "Not in your folder"
+        else -> coming ?: if (canAsk) "Not in your folder. Press Play to ask for it." else "Not in your folder"
     }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         AppIcon(if (inFolder) R.drawable.ic_check else R.drawable.ic_folder, contentDescription = null, size = 16.dp, tint = Palette.muted)
@@ -335,11 +343,11 @@ private fun PageAction(icon: Int, label: String, onClick: () -> Unit) {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun EpisodeRow(title: TitleRef, e: EpisodeInfo, library: LibraryData, current: Boolean, onPlay: () -> Unit, onToggleWatched: (() -> Unit)?) {
+private fun EpisodeRow(title: TitleRef, e: EpisodeInfo, library: LibraryData, missing: String?, dimmed: Boolean, current: Boolean, onPlay: () -> Unit, onToggleWatched: (() -> Unit)?) {
     val p = library.entry(title.id, e.season, e.episode)
     val watched = p?.watched == true
     val fraction = p?.takeIf { !it.watched && it.positionMs > 0 }?.durationMs?.takeIf { it > 0 }?.let { (p.positionMs.toFloat() / it).coerceIn(0f, 1f) }
-    val state = when {
+    val state = missing ?: when {
         watched -> "Watched"
         p != null && p.positionMs > 0 && p.durationMs != null -> timeLeft((p.durationMs!! - p.positionMs).coerceAtLeast(0))
         else -> null
@@ -352,7 +360,7 @@ private fun EpisodeRow(title: TitleRef, e: EpisodeInfo, library: LibraryData, cu
             .padding(horizontal = Spacing.page, vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Box(Modifier.width(132.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(6.dp)).background(Palette.surfaceHigh)) {
+        Box(Modifier.width(132.dp).alpha(if (dimmed) 0.5f else 1f).aspectRatio(16f / 9f).clip(RoundedCornerShape(6.dp)).background(Palette.surfaceHigh)) {
             if (e.thumbnail != null) AsyncImage(model = e.thumbnail, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             Box(Modifier.align(Alignment.Center).size(32.dp).clip(CircleShape).background(Palette.background.copy(alpha = 0.6f)), contentAlignment = Alignment.Center) {
                 AppIcon(if (watched) R.drawable.ic_check else R.drawable.ic_play, contentDescription = null, size = 16.dp, tint = Palette.text)

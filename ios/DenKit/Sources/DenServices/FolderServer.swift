@@ -204,9 +204,11 @@ public enum FolderServer {
     }
 
     /** Puts a title that isn't in the folder on the computer's request list. [profile] is who asks, when they have a name, and [viewer] their account. */
-    static func request(_ at: FolderAddress, token: String, _ ref: TitleRef, profile: String, viewer: String = "", pass: String? = nil) async throws -> RequestAnswer {
+    static func request(_ at: FolderAddress, token: String, _ ref: TitleRef, _ part: Part = Part(), profile: String, viewer: String = "", pass: String? = nil) async throws -> RequestAnswer {
         var body: [String: Any] = ["id": ref.id, "kind": ref.kind == .movie ? "movie" : "series", "name": ref.name, "profile": profile, "account": viewer]
         if let year = ref.year.flatMap({ Int($0.prefix(4)) }) { body["year"] = year }
+        if let season = part.season { body["season"] = season }
+        if let episode = part.episode { body["episode"] = episode }
         let reply = try await post(at, "api/requests", token: token, pass: pass, body)
         try accepted(reply)
         let answer = try? JSON.parse(reply.body)

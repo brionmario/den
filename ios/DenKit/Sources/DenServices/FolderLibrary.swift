@@ -410,10 +410,10 @@ public final class FolderLibrary: Perceptible, @unchecked Sendable {
     }
 
     /** Asks for a title that isn't in the folder: it goes on the computer's list. */
-    public func request(_ ref: TitleRef, profile: String = "") async throws -> RequestAnswer {
+    public func request(_ ref: TitleRef, _ part: Part = Part(), profile: String = "") async throws -> RequestAnswer {
         let (at, token) = try pass()
         let now = watching.current
-        return try await FolderServer.request(at, token: token, ref, profile: profile, viewer: now.viewer, pass: now.pass)
+        return try await FolderServer.request(at, token: token, ref, part, profile: profile, viewer: now.viewer, pass: now.pass)
     }
 
     /** These are here now, so [profile] waits for them no more. */
@@ -506,6 +506,16 @@ public final class FolderLibrary: Perceptible, @unchecked Sendable {
         guard detail.ref.kind == .series, let own = self.detail(detail.ref)?.episodes, !own.isEmpty else { return detail }
         var d = detail
         d.episodes = own.map { mine in detail.episodes.first { $0.season == mine.season && $0.episode == mine.episode } ?? mine }
+        return d
+    }
+
+    /** [detail] with the folder's episodes and every other one that is out, which can be asked for. */
+    public func withMissing(_ detail: TitleDetail, today: String = Release.today()) -> TitleDetail {
+        guard title(detail.ref.id) != nil else { return detail }
+        var d = narrowed(detail)
+        guard detail.ref.imdbId != nil, d.ref.kind == .series else { return d }
+        let here = Set(d.episodes.map { Part(season: $0.season, episode: $0.episode) })
+        d.episodes += detail.episodes.filter { e in !here.contains(Part(season: e.season, episode: e.episode)) && Release.date(e.released).map { $0 <= today } ?? true }
         return d
     }
 

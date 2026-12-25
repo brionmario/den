@@ -69,6 +69,8 @@ struct SharedValue: Codable, Sendable, Equatable {
     var seen: Bool?
     var `as`: String?
     var list: [String]?
+    /** How many episodes the folder had when it was asked for. */
+    var had: Int?
 
     /** Short, so what was sent isn't kept twice. */
     var mark: String {
@@ -115,10 +117,10 @@ struct Kept: Equatable {
             all["seen:" + key] = (SharedValue(title: SharedTitle(h.title), season: h.season, episode: h.episode, at: h.at), h.at)
         }
         for id in library.hiddenFromContinue { all["hidden:" + SharedTitle.shared(id)] = (SharedValue(), nil) }
-        for a in asked { all["asked:" + SharedTitle.shared(a.ref.id)] = (SharedValue(title: SharedTitle(a.ref), as: a.by), nil) }
+        for a in asked { all["asked:" + SharedTitle.shared(a.key)] = (SharedValue(title: SharedTitle(a.ref), season: a.season, episode: a.episode, as: a.by, had: a.had), nil) }
         for n in news {
             let at = Int(n.at.timeIntervalSince1970 * 1000)
-            all["news:" + SharedTitle.shared(n.ref.id)] = (SharedValue(title: SharedTitle(n.ref), at: at, seen: n.seen), at)
+            all["news:" + SharedTitle.shared(n.key)] = (SharedValue(title: SharedTitle(n.ref), season: n.season, episode: n.episode, at: at, seen: n.seen), at)
         }
         if !searches.isEmpty { all["searches"] = (SharedValue(list: searches), nil) }
         return all
@@ -147,13 +149,13 @@ struct Kept: Equatable {
             let list = r.value?.list ?? []
             searches = Array((joining ? searches + list.filter { !searches.contains($0) } : list).prefix(RecentSearches.MAX))
         case "asked":
-            asked.removeAll { $0.ref.id == id }
-            if let title { asked.append(.init(ref: title, by: r.value?.as ?? "")) }
+            asked.removeAll { $0.key == id }
+            if let title { asked.append(.init(ref: title, by: r.value?.as ?? "", season: r.value?.season, episode: r.value?.episode, had: r.value?.had)) }
         case "news":
-            news.removeAll { $0.ref.id == id }
+            news.removeAll { $0.key == id }
             if let title {
                 let at = Date(timeIntervalSince1970: Double(r.value?.at ?? r.at) / 1000)
-                news = Array((news + [.init(ref: title, at: at, seen: r.value?.seen == true)]).sorted { $0.at > $1.at }.prefix(RequestList.most))
+                news = Array((news + [.init(ref: title, at: at, seen: r.value?.seen == true, season: r.value?.season, episode: r.value?.episode)]).sorted { $0.at > $1.at }.prefix(RequestList.most))
             }
         default: break
         }

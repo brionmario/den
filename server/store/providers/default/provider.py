@@ -28,7 +28,9 @@ key can be in it.
 #      save one over the maximum. Each is None when the owner has no preference. Sizes are in bytes.
 #   4. In download(), save into ask["work"], in chunks rather than all in memory, and return the path of the file or folder. Den
 #      names it after the title and saves it in the shared folder, so don't write there.
-#   5. For a series, put every episode in one folder, named like S01E02, and return the folder.
+#   5. For a series, get what was asked for: the whole show when ask["season"] is None, that season when only it is set, or
+#      the one episode when ask["episode"] is too. Put the episodes in one folder, named like S01E02, and return the folder.
+#      Den leaves out what wasn't asked for and what the shared folder has (ask["have"]), so don't download those.
 #   6. Keep the video's real extension, such as .mkv or .mp4. Subtitles go beside the video, with the same name.
 #   7. Print each step, and call progress() with how far the download is. See LOGS and DOWNLOADS PAGE below.
 #   8. Give every request a timeout. Let errors raise: Den shows their type and line, and asks again later.
@@ -158,6 +160,7 @@ key can be in it.
 #   DEN_TITLE="Metropolis" DEN_YEAR=1927 DEN_KIND=movie DEN_ID=tt0017136 DEN_FOLDER=/tmp/den-test python3 server/den_provider.py <my_store>
 #   echo $?
 #
+# For part of a show, add DEN_KIND=series DEN_SEASON=4, and DEN_EPISODE=1 for one episode.
 # To try the owner's choices too, add DEN_FORMAT=mkv, and DEN_SIZE_FROM, DEN_SIZE_TO and DEN_SIZE_MOST in bytes.
 #
 # 0: saved, so check that the file in /tmp/den-test plays. 75: the store doesn't have it. 1: it failed, and says why.
@@ -185,6 +188,9 @@ def process(ask):
     ask["page"]      1, the page of results to start at
     ask["year"]      1927, or None
     ask["id"]        the catalog's ID, such as "tt0017136"
+    ask["season"]    for a show, the season that was asked for (0 for specials), or None for all of them
+    ask["episode"]   the one episode of it, or None for the whole season
+    ask["have"]      the episodes that are in the shared folder already, as a list of (season, episode)
     ask["format"]    the file format to prefer: "mkv", "mp4", "webm", "mov", "avi", or None for any
     ask["size_from"], ask["size_to"]  the sizes to prefer for each film or episode, in bytes, or None
     ask["size_max"]  the largest one may be, in bytes, or None. Den doesn't save a larger one

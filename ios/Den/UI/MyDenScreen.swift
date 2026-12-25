@@ -15,7 +15,7 @@ struct MyDenScreen: View {
             let continuing = library.continueWatching().filter { !app.folderOnly || own.contains($0.id) }
             let saved = library.titles.map(\.title)
             let watched = library.historyTitles(limit: 20)
-            let asked = app.requests.asked.map(\.ref)
+            let asked = app.requests.asked.map(\.ref).reduce(into: [TitleRef]()) { all, t in if !all.contains(where: { $0.id == t.id }) { all.append(t) } }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: Spacing.section) {
                     FolderCard()

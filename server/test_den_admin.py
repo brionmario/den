@@ -297,6 +297,34 @@ class AdminTest(unittest.TestCase):
         self.admin("request-remove", {"ids": ["tt1160419"]})
         self.assertEqual(self.state()[1]["requests"], [])
 
+    def test_a_show_is_asked_for_whole_or_in_part(self):
+        self.sign_in()
+        def ask(**more):
+            r, raw = self.ask("POST", "/api/requests", json.dumps({"id": "tt0306414", "kind": "series", "name": "The Wire", "year": 2002, **more}), {"Authorization": "Bearer " + self.device})
+            return r.status, json.loads(raw)
+        for part in ({}, {"season": 4}, {"season": 4, "episode": 1}, {"season": 0}):
+            self.assertEqual(ask(**part), (200, {"added": True}), part)
+        self.assertEqual(ask(season=4), (200, {"added": False}))
+        for bad in ({"episode": 1}, {"season": -1}, {"season": "4"}, {"season": True}, {"season": 4, "episode": 0}, {"kind": "movie", "season": 1}):
+            self.assertEqual(ask(**bad)[0], 400, bad)
+        rows = self.state()[1]["requests"][::-1]
+        self.assertEqual([(r["id"], r.get("title"), r.get("season"), r.get("episode")) for r in rows],
+                         [("tt0306414", None, None, None), ("tt0306414:4", "tt0306414", 4, None), ("tt0306414:4:1", "tt0306414", 4, 1), ("tt0306414:0", "tt0306414", 0, None)])
+        self.assertEqual([den_admin.named(r) for r in rows], ["The Wire", "The Wire S04", "The Wire S04E01", "The Wire S00"])
+        # One part of a show at a time: the next may be here once the first is.
+        first = self.config.requests.take()[0]
+        self.assertIsNone(self.config.requests.take()[0])
+        self.config.requests.mark(first, "done")
+        self.config.requests.over(first)
+        self.assertEqual(self.config.requests.take()[0]["id"], "tt0306414:4")
+        # An episode that is here isn't asked for; the rest of its show can be.
+        file = self.base / "media/The Wire {imdb-tt0306414}/Season 04/The Wire S04E02.mkv"
+        file.parent.mkdir(parents=True)
+        file.write_bytes(b"video")
+        self.server.library.scanned = None
+        self.assertEqual(ask(season=4, episode=2), (200, {"added": False, "here": True}))
+        self.assertEqual(ask(season=4, episode=3), (200, {"added": True}))
+
     def test_the_request_list_has_an_end(self):
         for n in range(den_admin.Requests.MOST):
             self.config.requests.rows.append({"id": f"tt{n}", "kind": "movie", "name": "x", "year": None, "who": [], "at": 0, "state": "waiting"})
@@ -983,7 +1011,8 @@ class WorkerTest(unittest.TestCase):
         self.assertEqual(list(media.glob(".den-work*")), [])
         self.assertEqual(json.loads((self.base / "asked").read_text()), {
             "query": "Film", "category": "movie", "page": 1, "year": 2010, "id": "tt0017136", "work": mock.ANY,
-            "format": "mkv", "size_from": None, "size_to": 2 * 10 ** 9, "size_max": 4500 * 10 ** 6, "choice": None})  # Never who asked.
+            "format": "mkv", "size_from": None, "size_to": 2 * 10 ** 9, "size_max": 4500 * 10 ** 6, "choice": None,
+            "season": None, "episode": None, "have": []})  # Never who asked.
 
     def test_whoever_asked_chooses_when_a_provider_cannot(self):
         self.provider(

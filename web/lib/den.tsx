@@ -9,13 +9,17 @@ import { linkTo } from './link'
 import { changes, EMPTY, history, MOST_NEWS, MOST_SEARCHES, played, spotKey, type Asked, type Kept, type News, type Spot } from './kept'
 import { post } from './post'
 import { exchange, GUEST, keyFor, loadKept, RULES, useProfiles, type Everyone, type Profile, type Rules } from './profiles'
+import { askedFor, countOf, isHere, wantKey, wantName, type Part } from './wanted'
 
 export { post, type Asked, type News, type Rules }
 
 type Status = 'loading' | 'unpaired' | 'ready' | 'offline'
-export interface Playing { title: Mine; video: Video; fromStart?: boolean }
+/** `speed` is carried from the episode before. */
+export interface Playing { title: Mine; video: Video; fromStart?: boolean; speed?: number }
 /** `asked` is the title a notice follows on the request list. */
-export interface Notice { title: string; message: string; ready?: Title; asked?: Title }
+export interface Notice { title: string; message: string; ready?: Title & Part; asked?: Title & Part
+  /** An episode that isn't in the folder: the popup asks how much of its show to get. */
+  want?: Title & Part }
 /** A title on the computer's request list, oldest first. */
 export interface Queued { id: string; state: 'waiting' | 'working' | 'done' | 'failed' | 'missing' | 'choose'; progress: number | null
   /** The computer found several and can't decide. Only for a title this device asked for. */
@@ -85,6 +89,8 @@ interface Den {
   choose: (id: string, key: string) => Promise<string>
   /** Plays a title from the folder; one that isn't there goes on the request list. */
   play: (t: Title, at?: { season: number; episode: number }, fromStart?: boolean) => void
+  /** Puts a title, or a part of a show, on the request list. */
+  ask: (t: Title, part?: Part) => Promise<void>
   playing: Playing | null
   setPlaying: (p: Playing | null) => void
   notice: Notice | null
@@ -93,6 +99,8 @@ interface Den {
 const Context = createContext<Den | null>(null)
 export const useDen = (): Den => useContext(Context)!
 
+/** Only these, so nothing else of a request goes with it. */
+const partOf = ({ season, episode }: Part): Part => (season === undefined ? {} : episode === undefined ? { season } : { season, episode })
 const brief = ({ id, kind, name, year, poster, background, score, tmdb, adult }: Title): Title => ({ id, kind, name, year, poster, background, score, tmdb, adult })
 /** How a title on the request list is coming along. `step` is 0 while it is looked for, 1 while it is fetched and 2 while it is put in the
  *  folder. `percent` is how far that step is: null when it isn't known, and undefined when nothing is going on. */
@@ -140,6 +148,7 @@ function Own({ profile, children }: { profile: Profile | null; children: ReactNo
   const [playing, setPlaying] = useState<Playing | null>(null)
   const [notice, setNotice] = useState<Notice | null>(null)
   const [queue, setQueue] = useState<Queued[] | null>(null)
+  const [heard, setHeard] = useState(false)  // The computer said what is on its list, or that nothing works through it.
   const [seenFailed, setSeenFailed] = useState<string[]>([])
   const rules = accounts[owner] ?? RULES
   const [token, setToken] = useState('')
@@ -332,8 +341,8 @@ function Own({ profile, children }: { profile: Profile | null; children: ReactNo
 
   // Follows what was asked for: closely while its popup is open or it is being worked on. It goes on in a tab
   // that isn't in front, so its notification comes; browsers slow the timer there to about once a minute.
-  const following = notice?.asked?.id
-  const waiting = showing.downloads ? asked.map((a) => a.id).join() : following ?? ''  // While hidden, only what was just asked for.
+  const following = notice?.asked && wantKey(notice.asked.id, notice.asked)
+  const waiting = showing.downloads ? asked.map((a) => wantKey(a.id, a)).join() : following ?? ''  // While hidden, only what was just asked for.
   useEffect(() => {
     if (!waiting || status === 'unpaired') return
     const ids = waiting.split(',')
@@ -347,6 +356,7 @@ function Own({ profile, children }: { profile: Profile | null; children: ReactNo
         const { worker, requests } = (await r.json()) as { worker: boolean; requests: Queued[] }
         if (over) return
         setQueue(worker ? requests : null)
+        setHeard(true)
         if (worker) {
           const mine = ids.map((id) => requests.find((q) => q.id === id))
           // Finished, cleared by another device, or being fetched by something else: the file may be in the folder.
@@ -364,49 +374,51 @@ function Own({ profile, children }: { profile: Profile | null; children: ReactNo
   useEffect(() => {
     if (playing) return
     // What was chosen for it can be another title: then that is the one that is ready.
-    const got = new Map<Asked, Title>()
+    const got = new Map<Asked, Title & Part>()
     for (const a of asked) {
-      const path = queue?.find((q) => q.id === a.id)?.became
-      const it = path ? mine.find((m) => m.files.some((f) => f.item.path === path)) : mine.some((m) => same(m, a)) && a
-      if (it) got.set(a, brief(it))
+      const q = queue?.find((q) => q.id === wantKey(a.id, a))
+      if (q?.became) {
+        const it = mine.find((m) => m.files.some((f) => f.item.path === q.became))
+        if (it) got.set(a, brief(it))
+      } else if ((heard || a.kind === 'movie' || a.episode !== undefined) && isHere(a, mine.find((m) => same(m, a)), q?.state)) got.set(a, { ...brief(a), ...partOf(a) })
     }
     const here = [...got.keys()], ready = [...got.values()]
     if (!here.length) return
     for (const by of new Set(here.map((t) => t.as ?? ''))) {
-      void post('/api/requests/ready', { ids: here.filter((t) => (t.as ?? '') === by).map((t) => t.id), profile: by, account: owner }).catch(() => {})
+      void post('/api/requests/ready', { ids: here.filter((t) => (t.as ?? '') === by).map((t) => wantKey(t.id, t)), profile: by, account: owner }).catch(() => {})
     }
     change((k) => ({
-      ...k, asked: k.asked.filter((a) => !here.some((h) => h.id === a.id)),
-      news: [...ready.map((title) => ({ title, at: Date.now(), seen: false })), ...k.news.filter((n) => !ready.some((t) => same(t, n.title)))].slice(0, MOST_NEWS),
+      ...k, asked: k.asked.filter((a) => !here.some((h) => wantKey(h.id, h) === wantKey(a.id, a))),
+      news: [...ready.map((t) => ({ title: brief(t), ...partOf(t), at: Date.now(), seen: false })), ...k.news.filter((n) => !ready.some((t) => same(t, n.title) && wantKey('', t) === wantKey('', n)))].slice(0, MOST_NEWS),
     }))
-    const names = ready.map((t) => t.name).join(', ')
+    const names = ready.map((t) => wantName(t.name, t)).join(', ')
     const said = { title: 'Ready to watch', message: `${names} ${here.length > 1 ? 'are' : 'is'} in your folder now.` }
     setNotice({ ...said, ready: ready[0] })
-    if (!document.hasFocus()) notify(said.title, said.message, ready[0].id, () => { setNotice(null); router.push(linkTo(ready[0])) })
-  }, [owner, asked, mine, queue, playing, router, change])
+    if (!document.hasFocus()) notify(said.title, said.message, wantKey(ready[0].id, ready[0]), () => { setNotice(null); router.push(linkTo(ready[0])) })
+  }, [owner, asked, mine, queue, heard, playing, router, change])
 
   // The computer can't decide which one to get. The popup asks, at once when it is open for this title already.
   useEffect(() => {
     for (const q of queue ?? []) {
-      const title = asked.find((a) => a.id === q.id)
+      const title = asked.find((a) => wantKey(a.id, a) === q.id)
       if (!title || !q.choices?.length) continue
       const which = q.id + q.choices[0].key
       if (told.current.has(which)) continue
-      const open = () => setNotice({ title: 'On the request list', message: `Den is getting ${title.name}.`, asked: title })  // Shown once one is chosen.
+      const open = () => setNotice({ title: 'On the request list', message: `Den is getting ${wantName(title.name, title)}.`, asked: title })  // Shown once one is chosen.
       if (!document.hasFocus() && !told.current.has('away' + which)) {
         told.current.add('away' + which)
-        notify('Choose which one to get', choiceWords(title.name, q.choices), title.id, open)
+        notify('Choose which one to get', choiceWords(wantName(title.name, title), q.choices), q.id, open)
       }
-      if (playing || (notice && notice.asked?.id !== q.id)) continue  // Its turn comes when that is closed.
+      if (playing || (notice && (!notice.asked || wantKey(notice.asked.id, notice.asked) !== q.id))) continue  // Its turn comes when that is closed.
       told.current.add(which)
       if (!notice) open()
       return
     }
   }, [queue, asked, notice, playing])
 
-  const failed = useMemo(() => asked.filter((a) => queue?.some((q) => q.id === a.id && q.state === 'failed')).map((a) => a.id), [asked, queue])
+  const failed = useMemo(() => asked.map((a) => wantKey(a.id, a)).filter((id) => queue?.some((q) => q.id === id && q.state === 'failed')), [asked, queue])
   const unseen = news.filter((n) => !n.seen).length + failed.filter((id) => !seenFailed.includes(id)).length
-    + asked.filter((a) => queue?.some((q) => q.id === a.id && q.choices?.length)).length
+    + asked.filter((a) => queue?.some((q) => q.id === wantKey(a.id, a) && q.choices?.length)).length
   const seeNews = useCallback(() => {
     change((k) => (k.news.every((n) => n.seen) ? k : { ...k, news: k.news.map((n) => ({ ...n, seen: true })) }))
     setSeenFailed((old) => {
@@ -422,7 +434,7 @@ function Own({ profile, children }: { profile: Profile | null; children: ReactNo
       const r = await post('/api/requests/choose', { id, key, account: owner }, pass)
       if (r.status === 401) setStatus('unpaired')
       if (!r.ok) return ((await r.json().catch(() => ({}))) as { error?: string }).error ?? 'Something went wrong. Try again.'
-      setNotice((old) => (old?.asked?.id === id ? { ...old, title: 'On the request list', message: 'Den is getting the one you chose.' } : old))  // It can be another title.
+      setNotice((old) => (old?.asked && wantKey(old.asked.id, old.asked) === id ? { ...old, title: 'On the request list', message: 'Den is getting the one you chose.' } : old))  // It can be another title.
       setQueue((old) => old && old.map((q) => (q.id === id ? { id, state: 'waiting', progress: null } : q)))
       return ''
     } catch { return "The computer isn't answering." }
@@ -465,38 +477,46 @@ function Own({ profile, children }: { profile: Profile | null; children: ReactNo
     ...k, watchlist: k.watchlist.some((w) => same(w, t)) ? k.watchlist.filter((w) => !same(w, t)) : [{ ...brief(t), added: Date.now() }, ...k.watchlist],
   })), [change])
 
-  const ask = useCallback(async (t: Title) => {
+  const ask = useCallback(async (t: Title, part: Part = {}) => {
     if (asking.current) return
     const year = parseInt(t.year ?? '', 10) || null
-    const name = year ? `${t.name} (${year})` : t.name
+    const name = wantName(year ? `${t.name} (${year})` : t.name, part)
     const title = "This isn't in your folder yet"
     // Without IMDb's ID the computer couldn't keep it from everyone else's list once it is there.
     if (t.tmdb && !/^tt\d+$/.test(t.id)) { setNotice({ title, message: `${name} can't be asked for, as it isn't on IMDb.` }); return }
     asking.current = true
     try {
-      const r = await post('/api/requests', { id: t.id, kind: t.kind, name: t.name, year, profile: who, account: owner }, pass)
+      const r = await post('/api/requests', { id: t.id, kind: t.kind, name: t.name, year, ...part, profile: who, account: owner }, pass)
       const body = (await r.json()) as { added?: boolean; here?: boolean; error?: string }
       if (r.status === 401) { setStatus('unpaired'); return }
       if (!r.ok) throw new Error(body.error)
-      if (body.here) { await refresh(); setNotice({ title: 'Ready to watch', message: `${t.name} is in your folder now.`, ready: brief(t) }); return }
-      change((k) => (k.asked.some((a) => same(a, t)) ? k : { ...k, asked: [...k.asked, { ...brief(t), as: who }] }))
-      setNotice({ title, message: body.added ? `We've added ${name} to the request list.` : `${name} is already on the request list.`, asked: brief(t) })
+      if (body.here) { await refresh(); setNotice({ title: 'Ready to watch', message: `${wantName(t.name, part)} is in your folder now.`, ready: { ...brief(t), ...part } }); return }
+      const own = mine.find((m) => same(m, t))
+      const row: Asked = { ...brief(t), ...part, as: who, ...(own && t.kind === 'series' ? { had: countOf(own.files, part) } : {}) }
+      change((k) => (k.asked.some((a) => same(a, t) && wantKey('', a) === wantKey('', part)) ? k : { ...k, asked: [...k.asked, row] }))
+      setNotice({ title, message: body.added ? `We've added ${name} to the request list.` : `${name} is already on the request list.`, asked: { ...brief(t), ...part } })
     } catch (e) {
       const why = e instanceof Error && e.message && !(e instanceof TypeError) ? e.message : "The computer isn't answering."
       setNotice({ title, message: `${name} couldn't be added to the request list. ${why}` })
     } finally { asking.current = false }
-  }, [owner, who, pass, refresh, change])
+  }, [owner, who, pass, mine, refresh, change])
 
   const play = useCallback((t: Title, at?: { season: number; episode: number }, fromStart?: boolean) => {
     const own = mine.find((m) => same(m, t))
     const video = own && (at ? own.files.find((f) => f.season === at.season && f.episode === at.episode) : current(own, places))
     if (own && video) setPlaying({ title: own, video, fromStart })
-    else void ask(t)
-  }, [mine, places, ask])
+    else if (t.kind === 'movie') void ask(t)
+    else {
+      const name = wantName(t.name, at ?? {})
+      const coming = at && askedFor(asked.filter((a) => same(a, t)), at)
+      if (coming) setNotice({ title: 'On the request list', message: `Den is getting ${wantName(coming.name, coming)}.`, asked: coming })
+      else setNotice({ title: "This isn't in your folder yet", message: `${name} can be added to the request list. How much do you want?`, want: { ...brief(t), ...at } })
+    }
+  }, [mine, places, asked, ask])
 
   const value = useMemo(
-    () => ({ rules, open, unlock, lock, showing, show, searches, searched, clearSearches, status, mine, find, refresh, places, keep, placeOf, mark, hidden: kept.hidden, hide, watched, clearHistory, tmdb, watchlist, toggle, asked, queue, news, unseen, seeNews, clearNews, choose, play, playing, setPlaying, notice, setNotice }),
-    [rules, open, unlock, lock, showing, show, searches, searched, clearSearches, status, mine, find, refresh, places, keep, placeOf, mark, kept.hidden, hide, watched, clearHistory, tmdb, watchlist, toggle, asked, queue, news, unseen, seeNews, clearNews, choose, play, playing, notice],
+    () => ({ rules, open, unlock, lock, showing, show, searches, searched, clearSearches, status, mine, find, refresh, places, keep, placeOf, mark, hidden: kept.hidden, hide, watched, clearHistory, tmdb, watchlist, toggle, asked, queue, news, unseen, seeNews, clearNews, choose, play, ask, playing, setPlaying, notice, setNotice }),
+    [rules, open, unlock, lock, showing, show, searches, searched, clearSearches, status, mine, find, refresh, places, keep, placeOf, mark, kept.hidden, hide, watched, clearHistory, tmdb, watchlist, toggle, asked, queue, news, unseen, seeNews, clearNews, choose, play, ask, playing, notice],
   )
   return <Context.Provider value={value}>{children}</Context.Provider>
 }

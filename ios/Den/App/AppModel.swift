@@ -454,9 +454,26 @@ final class AppModel {
             library.touch(target.title)
             play(request)
         } else if folder.connected, !debridConnected {
-            ask(for: target.title)
+            want(target)
         } else {
             open(.sources(target, fromStart: fromStart))
+        }
+    }
+
+    /// What isn't in the folder is asked for on the computer, as nothing else could play it.
+    var asksInstead: Bool { folder.connected && !debridConnected }
+
+    /// A title's page for its list of episodes: with the ones to ask for too.
+    func listed(_ detail: TitleDetail) -> TitleDetail { asksInstead ? folder.withMissing(detail) : shaped(detail) }
+
+    /// A movie is asked for at once. Of a show the popup asks how much, unless this episode is on its way.
+    private func want(_ target: PlayTarget) {
+        guard target.title.kind == .series else { return ask(for: Wanted(target.title)) }
+        let part = Part(season: target.season, episode: target.episode)
+        if let coming = requests.coming(target.title, part) {
+            notice = .following(coming.wanted)
+        } else {
+            notice = Notice(title: "This isn't in your folder yet", message: "\(part.named(target.title.name)) can be added to the request list. How much do you want?", want: Wanted(target.title, part))
         }
     }
 
@@ -465,11 +482,13 @@ final class AppModel {
         let title: String
         let message: String
         /// Set when there is something new to watch.
-        var ready: TitleRef?
+        var ready: Wanted?
         /// The title on the request list that it follows.
-        var asked: TitleRef?
+        var asked: Wanted?
+        /// An episode that isn't in the folder: it asks how much of the show to get.
+        var want: Wanted?
 
-        static func following(_ title: TitleRef, failed: Bool = false) -> Notice {
+        static func following(_ title: Wanted, failed: Bool = false) -> Notice {
             Notice(title: "On the request list", message: failed ? title.name : "Den is getting \(title.name).", asked: title)
         }
     }
@@ -479,7 +498,7 @@ final class AppModel {
     @PerceptionIgnored private var asking = false
 
     /// A title that isn't in the folder goes on the computer's request list, and a popup follows it.
-    private func ask(for title: TitleRef) {
+    func ask(for wanted: Wanted) {
         guard !asking else { return }
         asking = true
         let list = requests
@@ -489,8 +508,9 @@ final class AppModel {
         let rules = account.state.rules
         Task {
             defer { asking = false }
-            let name = title.year.map { "\(title.name) (\($0.prefix(4)))" } ?? title.name
-            var title = title
+            var title = wanted.ref
+            let part = wanted.part
+            let name = part.named(title.year.map { "\(title.name) (\($0.prefix(4)))" } ?? title.name)
             do {
                 // The computer knows whose a title is by IMDb's ID. Without one it couldn't keep it from everyone else's list.
                 if title.imdbId == nil, !FolderLibrary.isUnmatched(title) {
@@ -504,18 +524,19 @@ final class AppModel {
                         return
                     }
                 }
-                let answer = try await folder.request(title, profile: by)
+                let answer = try await folder.request(title, part, profile: by)
                 if answer == .here {
                     await lookQuietly()
                     guard list === requests else { return }
-                    notice = Notice(title: "Ready to watch", message: "\(title.name) is in your folder now.", ready: title)
+                    notice = Notice(title: "Ready to watch", message: "\(part.named(title.name)) is in your folder now.", ready: Wanted(title, part))
                     return
                 }
                 list.belong(to: folder.state.address?.id)
-                list.add(title, by: by)
+                let own = folder.state.titles.first { FolderLibrary.same($0.ref, title) }
+                list.add(title, part, by: by, had: title.kind == .series ? part.count(in: own) : 0)
                 guard list === requests else { return }
                 let place = "the request list on \(folder.state.address?.name ?? "your computer")"
-                notice = Notice(title: "This isn't in your folder yet", message: answer == .added ? "We've added \(name) to \(place)." : "\(name) is already on \(place).", asked: title)
+                notice = Notice(title: "This isn't in your folder yet", message: answer == .added ? "We've added \(name) to \(place)." : "\(name) is already on \(place).", asked: Wanted(title, part))
             } catch {
                 guard list === requests else { return }
                 notice = Notice(title: "This isn't in your folder yet", message: "\(name) couldn't be added to the request list. \(error.localizedDescription)")
@@ -567,18 +588,18 @@ final class AppModel {
     private func sayArrived() {
         guard !playerUp else { return }
         let here = requests.arrive(folder.state.titles)
-        guard let first = here.first?.ref else { return }
+        guard let first = here.first?.ready else { return }
         for (by, part) in Dictionary(grouping: here, by: \.asked.by) {
             // Its own task: this one may end with the list it follows.
-            Task { try? await folder.ready(part.map(\.asked.ref.id), profile: by) }
+            Task { try? await folder.ready(part.map(\.asked.key), profile: by) }
         }
-        let names = here.map(\.ref.name).joined(separator: ", ")
+        let names = here.map(\.ready.name).joined(separator: ", ")
         notice = Notice(title: "Ready to watch", message: "\(names) \(here.count == 1 ? "is" : "are") in your folder now.", ready: first)
     }
 
     /// Asks which one to get when the computer can't decide, once.
     private func offerChoice() {
-        guard let title = requests.choiceToOffer(open: notice?.asked?.id, busy: notice != nil || playerUp) else { return }
+        guard let title = requests.choiceToOffer(open: notice?.asked?.key, busy: notice != nil || playerUp) else { return }
         if notice == nil { notice = .following(title) }
     }
 
@@ -589,7 +610,7 @@ final class AppModel {
             try await folder.choose(id, key)
             list.chosen(id)
             // It can be another title than the one asked for.
-            if let title = notice?.asked, title.id == id {
+            if let title = notice?.asked, title.key == id {
                 notice = Notice(title: "On the request list", message: "Den is getting the one you chose.", asked: title)
             }
             return nil

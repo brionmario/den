@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ago, call, useReady, wrong } from '@/lib/admin'
 import { Head } from './parts'
+import { wantName } from '@/lib/wanted'
 
 /** One thing that happened. `about` is the ID of the request it belongs to. */
 interface Row { id: number; at: number; kind: '' | 'ok' | 'warn' | 'error' | 'output'; text: string; about: string; title: string }
@@ -34,7 +35,7 @@ export function Logs() {
     return () => { gone = true; clearInterval(timer) }
   }, [refresh])
 
-  const titles = new Map([...state.requests.map((r) => [r.id, r.name] as const), ...(rows ?? []).filter((r) => r.about).map((r) => [r.about, r.title] as const)])
+  const titles = new Map([...state.requests.map((r) => [r.id, wantName(r.name, r)] as const), ...(rows ?? []).filter((r) => r.about).map((r) => [r.about, r.title] as const)])
   const shown = (rows ?? []).filter((r) => !about || r.about === about)
   // The newest line stays in sight, unless someone has scrolled up to read.
   useEffect(() => { if (follow.current && box.current) box.current.scrollTop = box.current.scrollHeight }, [rows, about])

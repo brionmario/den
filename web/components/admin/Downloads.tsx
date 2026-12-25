@@ -2,6 +2,7 @@
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
 import { call, useReady, wrong, type Request } from '@/lib/admin'
+import { partWords } from '@/lib/wanted'
 import { left, ownPage, size, stage } from '@/lib/downloads'
 import { Art } from './Requests'
 import { Act, Head } from './parts'
@@ -65,7 +66,7 @@ function Row({ request: r }: { request: Request }) {
     <li className="line download">
       <Art request={r} />
       <div className="grow">
-        <b>{r.name}{r.year ? ` (${r.year})` : ''}</b>{g?.using && <span className="using">{g.using}</span>}
+        <b>{r.name}{r.year ? ` (${r.year})` : ''}{partWords(r) && `: ${partWords(r)}`}</b>{g?.using && <span className="using">{g.using}</span>}
         <span className={`state${tone}`}>{words}{percent !== null && ` ${percent}%`}</span>
         {r.state === 'working' && (
           <div className={`going${percent === null ? ' moving' : ''}`} role="progressbar" aria-label={r.name} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent ?? undefined}>

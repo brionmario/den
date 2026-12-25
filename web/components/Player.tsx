@@ -2,12 +2,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useDen, type Playing } from '@/lib/den'
 import { after, label, partway } from '@/lib/folder'
+import { pressed, step, STEP } from '@/lib/controls'
 import { load, store } from '@/lib/found'
 import { converts, USUAL, type About } from '@/lib/plays'
 import { keyFor, useProfiles } from '@/lib/profiles'
 import { activeAt, asMode, PARTS, times, usable, type Segment } from '@/lib/skip'
-import { beside, inside, MOST, move, pick, shift, timing, type Track } from '@/lib/subtitles'
+import { beside, inside, pick, shift, type Track } from '@/lib/subtitles'
 import { Icon } from './icons'
+import { full, leaveFull, PlayerBar, toggleFull, type Menu, type SafariVideo } from './PlayerBar'
 
 const vtt = (text: string) => 'WEBVTT\n\n' + text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').replace(/(\d\d:\d\d:\d\d),(\d{3})/g, '$1.$2')
 
@@ -18,11 +20,13 @@ const ask = (file: string): Promise<About> => fetch(`${file}/play/about`).then((
 const BEFORE_END = 30, COUNT = 10
 /** How long the note about a part that was skipped by itself stays, in milliseconds. */
 const NOTE = 6000
+/** How long the controls stay over a video that plays, in milliseconds. */
+const AWAKE = 3000
 /** Whether the video is alone on the screen or in a small window, where nothing else of the page shows. */
-const alone = (v: HTMLVideoElement) => !!document.fullscreenElement || document.pictureInPictureElement === v || (v as { webkitDisplayingFullscreen?: boolean }).webkitDisplayingFullscreen === true || (v as { webkitPresentationMode?: string }).webkitPresentationMode === 'picture-in-picture'
+const alone = (v: SafariVideo) => document.pictureInPictureElement === v || v.webkitDisplayingFullscreen === true || v.webkitPresentationMode === 'picture-in-picture'
 
-/** The browser's own player over the page, which knows what each device can do with full screen and AirPlay. */
-export function Player({ playing: { title, video, fromStart } }: { playing: Playing }) {
+/** A video over the page, with Den's own controls. */
+export function Player({ playing: { title, video, fromStart, speed: carried } }: { playing: Playing }) {
   const { places, keep, setPlaying, refresh } = useDen()
   const { current } = useProfiles()
   const box = useRef<HTMLDivElement>(null)
@@ -30,14 +34,13 @@ export function Player({ playing: { title, video, fromStart } }: { playing: Play
   const start = useRef(fromStart ? null : partway(places[video.item.id]))
   const [problem, setProblem] = useState('')
   const [tracks, setTracks] = useState<Track[]>([])
-  /** What this profile last chose in the browser's own menu: a language, or "off". */
+  /** What this profile last chose: a language, or "off". */
   const choice = keyFor(current?.id ?? '', 'subtitles')
   const shown = useRef<string | null>(null)
   const [unread, setUnread] = useState(false)
-  /** The subtitles showing, how far they are moved, and whether the card for that is open. Each video starts on time, and so do other subtitles. */
+  /** The subtitles showing, and how far they are moved. Each video starts on time, and so do other subtitles. */
   const [showing, setShowing] = useState<string | null>(null)
   const [moved, setMoved] = useState(0)
-  const [moving, setMoving] = useState(false)
   const own = useRef(new WeakMap<object, [number, number]>())
   const next = after(title, video)
   const ext = video.item.path.split('.').pop()!.toLowerCase()
@@ -57,31 +60,85 @@ export function Player({ playing: { title, video, fromStart } }: { playing: Play
   const [skipped, setSkipped] = useState<Segment | null>(null)
   const once = useRef(new Set<string>())
 
+  /** The controls: over the video while it is paused, a menu is open, or something was just moved or pressed. */
+  const [running, setRunning] = useState(false)
+  const [waiting, setWaiting] = useState(true)
+  const [awake, setAwake] = useState(true)
+  const [menu, setMenu] = useState<Menu>(null)
+  const [speed, setSpeed] = useState(carried ?? 1)
+  const sleep = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const wake = useCallback(() => {
+    setAwake(true)
+    clearTimeout(sleep.current)
+    sleep.current = setTimeout(() => setAwake(false), AWAKE)
+  }, [])
+  useEffect(() => () => clearTimeout(sleep.current), [])
+  // Opening another source puts the speed back to the default one.
+  useEffect(() => { const v = view.current!; v.defaultPlaybackRate = speed; v.playbackRate = speed }, [speed])
+
   const save = useCallback((done = false) => {
     const v = view.current
     if (!v?.currentTime || !Number.isFinite(v.duration)) return
     keep(title, video, { at: Math.floor(v.currentTime), of: Math.floor(v.duration), done: done || v.currentTime > v.duration * 0.92, when: Date.now() })
   }, [keep, title, video])
-  const close = useCallback(() => { save(); setPlaying(null) }, [save, setPlaying])
-  const goOn = useCallback(() => setPlaying(next ? { title, video: next, fromStart: false } : null), [next, setPlaying, title])
+  const close = useCallback(() => { save(); leaveFull(); setPlaying(null) }, [save, setPlaying])
+  const goOn = useCallback(() => {
+    if (!next) leaveFull()
+    setPlaying(next ? { title, video: next, fromStart: false, speed } : null)
+  }, [next, setPlaying, title, speed])
 
   useEffect(() => {
     const v = view.current!
     const before = document.activeElement as HTMLElement | null
     const leave = () => save()
-    const keys = (e: KeyboardEvent) => { if (e.key === 'Escape' && !document.fullscreenElement) close() }
     box.current?.focus()
     document.body.style.overflow = 'hidden'
     addEventListener('pagehide', leave)
-    addEventListener('keydown', keys)
     return () => {
       document.body.style.overflow = ''
       removeEventListener('pagehide', leave)
-      removeEventListener('keydown', keys)
       v.pause()
       before?.focus?.()
     }
-  }, [save, close])
+  }, [save])
+
+  const toggle = () => {
+    const v = view.current!
+    if (v.paused) void v.play().catch(() => {}); else v.pause()
+  }
+  const seek = useCallback((to: number) => { view.current!.currentTime = to; wake() }, [wake])
+  const seekBy = (by: number) => { const v = view.current!; if (Number.isFinite(v.duration)) seek(step(v.currentTime, v.duration, by)) }
+  useEffect(() => {
+    const keys = (e: KeyboardEvent) => {
+      const v = view.current!
+      if (e.ctrlKey || e.metaKey || e.altKey) return
+      if (e.key === 'Escape') {
+        if (menu) { box.current?.querySelector<HTMLElement>('.opens[aria-expanded=true]')?.focus(); setMenu(null) } else if (!full()) close()
+        return
+      }
+      wake()
+      if (problem) return
+      const on = e.target as HTMLElement
+      const action = pressed(e.key, on.closest?.('[data-volume]') ? 'volume' : on.closest?.('button, a') ? 'button' : 'other')
+      if (!action) return
+      e.preventDefault()
+      if (e.repeat && (action === 'play' || action === 'mute' || action === 'full')) return
+      const louder = (by: number) => { v.volume = Math.min(1, Math.max(0, Math.round((v.volume + by) * 20) / 20)); v.muted = false }
+      if (action === 'play') toggle()
+      else if (action === 'back') seekBy(-STEP)
+      else if (action === 'forward') seekBy(STEP)
+      else if (action === 'louder') louder(0.05)
+      else if (action === 'quieter') louder(-0.05)
+      else if (action === 'mute') v.muted = !v.muted
+      else toggleFull(v)
+    }
+    addEventListener('keydown', keys)
+    return () => removeEventListener('keydown', keys)
+  })
+  /** A mouse plays and pauses on the picture; a finger only shows or hides the controls. */
+  const finger = useRef(false)
+  /** The press that closed a menu does nothing else. */
+  const closing = useRef(false)
 
   // It waits while the video is paused, or shows without the page: there the next one starts when this one ends.
   const counting = typeof left === 'number'
@@ -134,7 +191,7 @@ export function Player({ playing: { title, video, fromStart } }: { playing: Play
     v.currentTime = to
     setActive(null)
     setSkipped(null)
-    v.focus()
+    box.current?.focus()
     void v.play().catch(() => {})
   }
 
@@ -162,7 +219,20 @@ export function Player({ playing: { title, video, fromStart } }: { playing: Play
     return () => { live = false; links.forEach((l) => URL.revokeObjectURL(l)) }
   }, [video, file])
 
-  // A browser leaves subtitles off until it is told. What is then chosen in its menu holds for the next video too.
+  /** What is chosen holds for the next video too. */
+  const chosen = useCallback((now: Track | null) => {
+    if ((now?.src ?? null) === shown.current) return
+    shown.current = now?.src ?? null
+    setUnread(false)
+    setShowing(shown.current)
+    setMoved(0)
+    store(choice, now?.lang ?? 'off')
+  }, [choice])
+  const choose = (track: Track | null) => {
+    view.current!.querySelectorAll('track').forEach((el, i) => { el.track.mode = tracks[i] === track ? 'showing' : 'disabled' })
+    chosen(track)
+  }
+  // A browser leaves subtitles off until it is told. An iPhone in full screen has a menu of its own for them.
   useEffect(() => {
     const v = view.current!
     if (!tracks.length) return
@@ -176,18 +246,11 @@ export function Player({ playing: { title, video, fromStart } }: { playing: Play
     }
     const changed = () => {
       if (!v.readyState) return  // Another source is being opened: nobody chose anything.
-      const now = tracks.find((_, i) => all[i].track.mode === 'showing')
-      if ((now?.src ?? null) === shown.current) return
-      shown.current = now?.src ?? null
-      setUnread(false)
-      setShowing(shown.current)
-      setMoved(0)
-      if (!now) setMoving(false)
-      store(choice, now?.lang ?? 'off')
+      chosen(tracks.find((_, i) => all[i].track.mode === 'showing') ?? null)
     }
     v.textTracks.addEventListener('change', changed)
     return () => v.textTracks.removeEventListener('change', changed)
-  }, [tracks, choice])
+  }, [tracks, choice, chosen])
 
   // The lines are there once their file has loaded, which can be after they were moved.
   useEffect(() => {
@@ -248,31 +311,44 @@ export function Player({ playing: { title, video, fromStart } }: { playing: Play
       setProblem(converted ? `This ${ext.toUpperCase()} file couldn't be converted to play here. Den's own apps may play it.` : `This browser can't play this ${ext.toUpperCase()} file. MP4 files with H.264 video play here; Den's own apps play the rest.`)
     } catch { setProblem("The computer isn't answering. Check that Den is running there.") }
   }
+  const idle = running && !awake && !menu && !problem
   return (
-    <div className="player" role="dialog" aria-modal="true" aria-label={title.name} ref={box} tabIndex={-1}>
-      <div className="controls">
-        <button className="round" aria-label="Close" onClick={close}><Icon name="close" /></button>
-        <p>{[title.name, label(video)].filter(Boolean).join(' · ')}</p>
-        {showing !== null && <button className="round" aria-label="Subtitle timing" title="Subtitle timing" aria-expanded={moving} onClick={() => setMoving(!moving)}><Icon name="timing" /></button>}
-        {next && <button className="quiet" onClick={() => { save(); goOn() }}>Next episode</button>}
-      </div>
-      {(problem || unread) && <p className="error" role="alert">{problem || "These subtitles couldn't be read."}</p>}
-      {moving && showing !== null && (
-        <section className="timing" aria-label="Subtitle timing">
-          <button className="quiet" disabled={moved <= -MOST} onClick={() => setMoved(move(moved, -1))}>Earlier</button>
-          <b role="status">{timing(moved)}</b>
-          <button className="quiet" disabled={moved >= MOST} onClick={() => setMoved(move(moved, 1))}>Later</button>
-          <button className="quiet" disabled={!moved} onClick={() => setMoved(0)}>Reset</button>
-        </section>
-      )}
+    <div
+      className={idle ? 'player idle' : 'player'} role="dialog" aria-modal="true" aria-label={title.name} ref={box} tabIndex={-1}
+      onPointerMove={(e) => { if (e.pointerType === 'mouse' || e.buttons) wake() }}
+      onPointerDown={(e) => {
+        const on = e.target as HTMLElement
+        finger.current = e.pointerType === 'touch'
+        closing.current = menu !== null && !on.closest('.menu, .opens')
+        if (closing.current) setMenu(null)
+        if (on !== view.current) wake()
+      }}
+    >
       <video
-        ref={view} src={how === 'file' ? `${file}/video.${encodeURIComponent(ext)}` : undefined} controls playsInline autoPlay preload="metadata"
+        ref={view} src={how === 'file' ? `${file}/video.${encodeURIComponent(ext)}` : undefined} playsInline autoPlay preload="metadata"
+        onClick={() => {
+          if (closing.current) return
+          if (!finger.current) toggle()
+          else if (idle) wake()
+          else setAwake(false)
+        }}
+        onDoubleClick={() => { if (!finger.current) toggleFull(view.current!) }}
         onLoadedMetadata={(e) => { if (start.current) e.currentTarget.currentTime = start.current.at }}
         onTimeUpdate={(e) => { near(e.currentTarget); follow(e.currentTarget); if (Math.abs(e.currentTarget.currentTime - saved.current) > 10) { saved.current = e.currentTarget.currentTime; save() } }}
-        onPause={() => save()} onEnded={() => { save(true); goOn() }} onError={(e) => { if (e.currentTarget.getAttribute('src')) void failed() }}
+        onPlay={() => { setRunning(true); wake() }} onPause={() => { setRunning(false); setWaiting(false); save() }}
+        onWaiting={() => setWaiting(true)} onPlaying={() => setWaiting(false)} onCanPlay={() => setWaiting(false)} onSeeked={() => setWaiting(false)} onSuspend={() => setWaiting(false)}
+        onEnded={() => { save(true); goOn() }} onError={(e) => { if (e.currentTarget.getAttribute('src')) void failed() }}
       >
         {tracks.map((t) => <track key={t.src} kind="subtitles" src={t.src} srcLang={t.lang} label={t.label} onError={() => { if (shown.current === t.src) setUnread(true) }} />)}
       </video>
+      {waiting && !problem && <span className="loading" role="status"><span className="unseen">Loading</span></span>}
+      <div className="controls">
+        <button className="round" aria-label="Close" title="Close" onClick={close}><Icon name="close" /></button>
+        <p>{[title.name, label(video)].filter(Boolean).join(' · ')}</p>
+        {next && <button className="quiet" onClick={() => { save(); goOn() }}>Next episode</button>}
+      </div>
+      {(problem || unread) && <p className="error" role="alert">{problem || "These subtitles couldn't be read."}</p>}
+      {!problem && <PlayerBar {...{ view, toggle, seek, seekBy, menu, setMenu, tracks, showing, choose, moved, setMoved, speed, setSpeed }} playing={running} />}
       {counting && next && !problem && (
         <section className="next" aria-label="Next episode">
           <p role="status">Next episode in <span aria-live="off">{left} s</span></p>

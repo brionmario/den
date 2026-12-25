@@ -173,6 +173,28 @@ def choose(found, kind, title, year, wanted):
     return {at: (path, stat) for at, (_, path, stat) in best.items()}, unsure
 
 
+def part(env):
+    """How much of a show was asked for: (season, episode), each None for all of them."""
+    season, episode = (int(env[k]) if env.get(k, "").isdecimal() else None for k in ("DEN_SEASON", "DEN_EPISODE"))
+    return season, episode if season is not None else None
+
+
+def within(best, season, episode):
+    """Of the episodes found, those that were asked for."""
+    return {at: v for at, v in best.items() if season in (None, at[0]) and episode in (None, at[1])}
+
+
+def words(season, episode):
+    """What part() gives, for a sentence."""
+    return "the show" if season is None else ("the specials" if season == 0 else f"season {season}") + (f", episode {episode}" if episode is not None else "")
+
+
+def held(env, title, year, wanted):
+    """The episodes of a show that are in the shared folders already, by (season, episode)."""
+    shared = [f for f in [env.get("DEN_FOLDER", ""), *env.get("DEN_FOLDERS", "").split(os.pathsep)] if f]
+    return set(choose(videos(shared, set(), []), "series", title, year, wanted)[0])
+
+
 def unnumbered(found, title, year):
     """Videos of a show, as their name or folder says, that don't say which episode they are: often from a disc."""
     out = []
@@ -293,6 +315,17 @@ def main(env=os.environ):
     closed = []
     found = list(videos(roots, shared, closed))
     best, unsure = choose(found, kind, title, year, wanted)
+    if kind == "series":
+        season, episode = part(env)
+        have = held(env, title, year, wanted)
+        if episode is not None and (season, episode) in have:
+            print("It is in your folder already.")
+            return 0
+        asked = within(best, season, episode)
+        best = {at: v for at, v in asked.items() if at not in have}
+        if asked and not best:
+            print("Every episode found on this computer is in your folder already.")
+            return NOT_YET
     if not best:
         unclear = sorted(unnumbered(found, title, year)) if kind == "series" else []
         if unsure:

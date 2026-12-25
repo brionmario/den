@@ -3,6 +3,7 @@ import Link from 'next/link'
 import { useState } from 'react'
 import { ago, useAdmin, useReady, type Request } from '@/lib/admin'
 import { choiceWords } from '@/lib/den'
+import { partWords, wantName } from '@/lib/wanted'
 import { detail, useLoaded } from '@/lib/catalog'
 import { Choices } from '../Choices'
 import { Picture } from '../Posters'
@@ -17,7 +18,7 @@ export function Requests() {
       <Head title="Requests">Titles someone tried to play that aren&apos;t in your folder. {state.finds ? 'Den looks for each one on this computer and its drives, and copies it in.' : state.worker ? 'Your script runs for each one.' : 'Add the file yourself.'} Once the file is in your folder, the request clears and the app that asked says it is ready.</Head>
       {state.requests.length ? (
         <section className="card"><ul>{state.requests.map((r) => (
-          <Line key={r.id} art={<Art request={r} />} title={r.name} detail={<>{r.year ? `${r.year} · ` : ''}{r.kind === 'series' ? 'Show' : 'Movie'}<br />{r.by.join(', ')} · {ago(r.at, state.now)}{state.worker && r.note && <><br />{r.note}</>}</>}>
+          <Line key={r.id} art={<Art request={r} />} title={r.name} detail={<>{r.year ? `${r.year} · ` : ''}{r.kind === 'series' ? partWords(r) || 'Full show' : 'Movie'}<br />{r.by.join(', ')} · {ago(r.at, state.now)}{state.worker && r.note && <><br />{r.note}</>}</>}>
             {state.worker && <span className={`state${STATES[r.state][1]}`}>{state.finds && r.state === 'done' ? 'Copied in' : STATES[r.state][0]}{r.progress !== undefined && ` ${r.progress}%`}</span>}
             {state.worker && r.choices && <Choose request={r} />}
             {state.worker && (r.state === 'failed' || r.state === 'done' || r.state === 'missing' || r.state === 'choose') && <Act name="request-retry" data={{ id: r.id }} done={`${r.name} is waiting to run again.`}>{r.state === 'missing' || r.state === 'choose' ? 'Look again' : 'Try again'}</Act>}
@@ -44,7 +45,7 @@ function Choose({ request: r }: { request: Request }) {
       <button type="button" onClick={() => setOpen(true)}>Choose</button>
       {open && (
         <Sheet title="Choose which one to get" onClose={() => setOpen(false)}>
-          <p>{choiceWords(r.name, r.choices!)}</p>
+          <p>{choiceWords(wantName(r.name, r), r.choices!)}</p>
           <Choices choices={r.choices!} pick={pick} />
           <div className="actions"><button type="button" className="quiet" onClick={() => setOpen(false)}>Not now</button></div>
         </Sheet>
@@ -54,6 +55,7 @@ function Choose({ request: r }: { request: Request }) {
 }
 
 export function Art({ request: r }: { request: Request }) {
-  const { data } = useLoaded(/^tt\d{5,}$/.test(r.id) ? r.id : null, () => detail(r.kind, r.id))
+  const id = r.title ?? r.id
+  const { data } = useLoaded(/^tt\d{5,}$/.test(id) ? id : null, () => detail(r.kind, id))
   return <span className="thumb"><Picture src={data?.poster} /></span>
 }

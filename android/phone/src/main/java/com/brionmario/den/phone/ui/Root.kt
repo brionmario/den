@@ -29,7 +29,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -69,10 +68,10 @@ private enum class Tab(val label: String, val icon: Int) {
 fun PhoneRoot(app: PhoneApp) {
     val profiles by app.profiles.state.collectAsState()
     val address = app.folder.state.collectAsState().value.address?.id
-    val waiting = app.requests.state.collectAsState().value.waiting.map { it.ref.id }
+    val waiting = app.requests.state.collectAsState().value.waiting.map { it.key }
     val notice by app.asks.notice.collectAsState()
     // When one of these changes the computer is asked, or told, again at once.
-    WhileShown(profiles.currentId, address, waiting, notice?.asked?.id, notice == null) { app.asks.follow() }
+    WhileShown(profiles.currentId, address, waiting, notice?.asked?.key, notice == null) { app.asks.follow() }
     WhileShown(profiles.currentId, address) { app.viewers.followAccount() }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { app.viewers.leave() }
     // Another profile starts afresh: its own pages, places and lists.
@@ -90,7 +89,6 @@ private fun WhileShown(vararg keys: Any?, work: suspend () -> Unit) {
 @Composable
 private fun Pages(app: PhoneApp) {
     val nav = rememberNavController()
-    val asks = rememberCoroutineScope()
     fun openTitle(ref: TitleRef) = nav.navigate(Routes.detail(Handoff.title(ref)))
     fun openCategory(c: Category, kind: Kind?) = nav.navigate(Routes.category(Handoff.category(c), kind))
     fun openSources(target: PlayTarget, fromStart: Boolean, from: String? = null, auto: Boolean = false, choose: Boolean = false) {
@@ -101,7 +99,7 @@ private fun Pages(app: PhoneApp) {
         }
         // What isn't in the folder, with nothing else to play it from, goes on the computer's request list.
         if (!choose && from == null && app.folder.asksInstead) {
-            asks.launch { app.asks.ask(target.title) }
+            app.asks.want(target)
             return
         }
         val key = Handoff.target(target)
@@ -122,7 +120,7 @@ private fun Pages(app: PhoneApp) {
     val here = nav.currentBackStackEntryAsState().value?.destination?.route
     LaunchedEffect(here) { app.asks.playing = here == Routes.PLAYER }
     DisposableEffect(Unit) { onDispose { app.asks.playing = false } }
-    notice?.takeIf { here != Routes.PLAYER }?.let { NoticeDialog(app, it, ::openTitle) }
+    notice?.takeIf { here != Routes.PLAYER }?.let { NoticeDialog(app, it, ::openTitle) { target -> openSources(target, fromStart = false) } }
 
     // A private account was closed: the pages open may be about something that is hidden now. A video plays on, and
     // the profile being edited stays, with only the tabs under it.

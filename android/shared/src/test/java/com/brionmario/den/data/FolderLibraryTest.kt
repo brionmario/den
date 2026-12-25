@@ -103,17 +103,17 @@ class FolderLibraryTest {
         val asks = Asks(folder, { list }, by = { "Ana" }, imdb = { null }, look = {}, scope = jobs)
         assertTrue(folder.asksInstead)
         reply("""{"added":true}""")
-        asks.ask(dune)
+        asks.ask(Wanted(dune))
         val sent = server.takeRequest()
         assertEquals("""{"id":"tt1160419","kind":"movie","name":"Dune","year":2021,"profile":"Ana","account":""}""", sent.body?.utf8())
         assertEquals("Bearer t0ken", sent.headers["Authorization"])
         assertEquals("We've added Dune (2021) to the request list on My Mac.", asks.notice.value?.message)
-        assertEquals(dune, asks.notice.value?.asked)
+        assertEquals(Wanted(dune), asks.notice.value?.asked)
         reply("""{"added":false}""")
-        asks.ask(dune)
+        asks.ask(Wanted(dune))
         assertTrue(asks.notice.value!!.message.contains("already on the request list"))
         reply("""{"error":"The request list is full."}""", 400)
-        asks.ask(TitleRef("tt0000002", Kind.Movie, "Other"))
+        asks.ask(Wanted(TitleRef("tt0000002", Kind.Movie, "Other")))
         assertTrue(asks.notice.value!!.message.contains("couldn't be added") && list.state.value.waiting.size == 1)
         asks.close()
         // A video isn't disturbed: it is said once that has closed.
@@ -125,7 +125,7 @@ class FolderLibraryTest {
         assertNull(asks.notice.value)
         reply("{}")
         asks.playing = false
-        assertEquals("tt1160419", asks.notice.value?.ready?.id)
+        assertEquals("tt1160419", asks.notice.value?.ready?.ref?.id)
         assertTrue(list.state.value.waiting.isEmpty())
         repeat(4) { server.takeRequest() }
         assertEquals("""{"ids":["tt1160419"],"profile":"Ana","account":""}""", server.takeRequest().body?.utf8())
@@ -138,13 +138,13 @@ class FolderLibraryTest {
         val dune = TitleRef("tmdb:movie:438631", Kind.Movie, "Dune", year = "2021")
         var id: String? = null
         val asks = Asks(folder, { list }, alone = { true }, imdb = { id }, look = {}, scope = CoroutineScope(Dispatchers.IO))
-        asks.ask(dune)
+        asks.ask(Wanted(dune))
         assertEquals("Dune (2021) can't be asked for, as it isn't on IMDb.", asks.notice.value?.message)
         id = "tt1160419"
         reply("""{"added":false,"here":true}""")
-        asks.ask(dune)
+        asks.ask(Wanted(dune))
         assertTrue(server.takeRequest().body!!.utf8().contains("tt1160419"))
-        assertEquals("tt1160419", asks.notice.value?.ready?.id)
+        assertEquals("tt1160419", asks.notice.value?.ready?.ref?.id)
         assertTrue(list.state.value.waiting.isEmpty())
     }
 
@@ -194,6 +194,25 @@ class FolderLibraryTest {
         folder.refresh { show }
         val all = TitleDetail(show, episodes = (1..3).map { EpisodeInfo(1, it, "Name $it") })
         assertEquals(listOf("Name 2"), folder.narrowed(all).episodes.map { it.title })
+        val later = all.copy(episodes = all.episodes + EpisodeInfo(2, 1, "Later", released = "2030-01-01"))
+        assertEquals(listOf("Name 2", "Name 1", "Name 3"), folder.withMissing(later, "2026-01-01").episodes.map { it.title })
+    }
+
+    @Test fun ofAShowItAsksHowMuchFirst() = runBlocking {
+        val folder = paired()
+        server.takeRequest()
+        val list = RequestList(null)
+        val asks = Asks(folder, { list }, imdb = { null }, look = {}, scope = CoroutineScope(Dispatchers.IO))
+        asks.want(PlayTarget(show, 4, 2))
+        val want = asks.notice.value?.want
+        assertEquals(Part(4, 2), want?.part)
+        reply("""{"added":true}""")
+        asks.ask(Wanted(show, Part(4)))
+        assertTrue(server.takeRequest().body!!.utf8().contains(""""season":4,"profile""""))
+        assertEquals("${show.id}:4", asks.notice.value?.asked?.key)
+        // The season brings this one, so its popup opens instead.
+        asks.want(PlayTarget(show, 4, 3))
+        assertTrue(asks.notice.value?.want == null && asks.notice.value?.asked?.part == Part(4))
     }
 
     @Test fun readsAddresses() {

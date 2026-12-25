@@ -157,7 +157,7 @@ fun HomeScreen(
     val nextRow = remember { FocusRequester() }
     val folder by app.folder.state.collectAsState()
     val own = remember(folder) { folder.titles.map { it.ref } }
-    val asked = app.requests.state.collectAsState().value.waiting.map { it.ref }.asReversed()
+    val asked = app.requests.state.collectAsState().value.waiting.map { it.ref }.asReversed().distinctBy { it.id }
     val folderFailed = app.folder.status.collectAsState().value is com.brionmario.den.data.FolderStatus.Failed
     LaunchedEffect(focusNextRow) {
         if (!focusNextRow) return@LaunchedEffect

@@ -15,7 +15,10 @@ export interface AccountRow { key: string; name: string; guest: boolean; avatar:
   /** It was private and is no longer there, but titles are still hidden for it. */
   gone?: boolean
 }
-export interface Request { id: string; kind: Kind; name: string; year: number | null; by: string[]; at: number
+export interface Request { id: string
+  /** For a part of a show: the show's own ID, and which part. */
+  title?: string; season?: number; episode?: number
+  kind: Kind; name: string; year: number | null; by: string[]; at: number
   /** `missing`: it isn't on the computer yet, and is looked for again later. */
   state: 'waiting' | 'working' | 'done' | 'failed' | 'missing' | 'choose'
   /** What went wrong last time. */

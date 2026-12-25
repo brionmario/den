@@ -29,6 +29,7 @@ accepts.
 | `SubtitleTiming.kt`, `SubtitleTiming.swift`, `move` and `timing` in `web/lib/subtitles.ts` | How far subtitles can be moved, and the words for it: change the three together. On Android `SubtitleRenderer` in `player/` gives Media3's subtitle renderer a later or earlier time; on iPhone and iPad the overlay does it, so the subtitles AVPlayer draws itself in Picture in Picture and AirPlay stay as they are; in a browser the lines get new times. |
 | `Picture` in `core/` | The size that fills the screen, and whether there are bars to fill. The TV sizes its video surface with it. The phone's `PlayerView` zooms by itself, so `keepOnScreen` keeps the subtitles inside it to the screen. |
 | `Skip.kt`, `Skip.swift`, `web/lib/skip.ts` | Which skip times fit a video, and the words for them: change the three together. The words for the setting are in `SkipMode`, and in `SKIP_MODES` in a browser, where each profile's choice stays in that browser. |
+| `web/components/PlayerBar.tsx`, `web/lib/controls.ts` | The browser player's own controls; `Player.tsx` has the video and what it does. Full screen is the whole page, not the video, so Den's buttons and the next episode stay in it. An iPhone can only do it with the video, and shows its own controls there. |
 | `web/lib/profiles.tsx`, `kept.ts`, `themes.ts` | Who is watching in a browser, and what each keeps on every device. `Shell.tsx` shows `Who` until someone is chosen, for as long as the tab is open, and `DenProvider` starts afresh for each profile. The Guest's `localStorage` keys are the plain names; each other one's start with `profile:<id>:` (`keyFor`). The animals, their colours, the theme (`THEMES`) and its five accents (`ACCENTS`) are those of the apps: change them together. An avatar never takes the accent's colours. |
 | `web/lib/names.ts` | The movie or episode a file's name means, by the rules of `FolderName.swift`, `FolderName.kt` and `den_find.py`; change the four together. |
 | `web/lib/devices.ts` | The kind of each paired device on the admin's Devices page, from the name and app it paired with. `Pairing.tsx` names a browser and each app names itself; change them together. |
@@ -131,9 +132,14 @@ has no focus handling to keep.
   see the script's path, since anyone with that password could then run a program here.
   `GET /api/requests` gives a paired device the queue to poll: each title's state, progress
   and whether this device, or the profile in `?profile=` on any device, asked for it, with the ID only then, and never who else did or what the script printed.
+  A show can be asked for whole, by the season or by the episode: `season` and `episode` beside the title's `id`, both left out for all of it. Each part is a
+  row of its own, with the ID `tt1`, `tt1:4` or `tt1:4:2`, which the queue, `/choose`, `/ready` and the `asked:` and `news:` records use too; `title` in a row is the show's ID.
+  Rows of one show run one at a time, and only the part asked for is saved, without the episodes that are there (`within()` in `den_find.py`, `save()` in `den_provider.py`).
+  An app calls an episode here once its file is. A season or a show is when the computer is done with it, or, if it isn't at work on it, when there are more episodes than when it was asked
+  for (`had`). `web/lib/wanted.ts`, `Wanted.swift` and `Wanted.kt` have the parts, their words and what covers what: change the three together.
   A title that isn't on the computer goes to the movie store chosen on the admin's Library page: a provider, one of the
-  folders in `server/store/providers/`: `default`, or one of the owner's in `custom/`, with its code in `provider.py`, its picture in `image.png` and the packages it needs in `requirements.txt`, which `den_provider.py --install` puts in its own `packages/`. `den_provider.py` runs it in a process of its own with the title, category, page, year and
-  ID, never who asked, and saves what it gets in the shared folder. It also gets the format and
+  folders in `server/store/providers/`: `default`, or one of the owner's in `custom/`, with its code in `provider.py`, its picture in `image.png` and the packages it needs in `requirements.txt`, which `den_provider.py --install` puts in its own `packages/`. `den_provider.py` runs it in a process of its own with the title, category, page, year,
+  ID and, for a show, the season, episode and what is there already, never who asked, and saves what it gets in the shared folder. It also gets the format and
   sizes from Downloads on the Library page (`want` in the settings, in GB; `ask` has bytes), and only the maximum is
   enforced, in `save()`. A list from `run()` means it can't decide: `den_worker.py` marks the request `choose`,
   `GET /api/requests` gives `choices` (a key, name, size and `about`, a line with the seeders and quality that `details()` in `den_provider.py` writes, never the provider's own ID) to those who asked, and

@@ -104,3 +104,14 @@ test('a browser from before it had a history gets it from the computer, and take
   assert.deepStrictEqual(history(k.seen).map((t) => t.id), ['tt3', 'tt2', 'tt1'])
   assert.deepStrictEqual(changes(k, 60), [])
 })
+
+test('parts of a show asked for are records of their own', () => {
+  const show = { id: 'tt5', kind: 'series' as const, name: 'Show' }
+  const a: Kept = { ...EMPTY, asked: [{ ...show, as: '' }, { ...show, as: '', season: 4, had: 2 }, { ...show, as: '', season: 4, episode: 1 }], news: [{ title: show, season: 3, at: 5, seen: false }] }
+  const sent = changes(a, 10)
+  assert.deepStrictEqual(sent.map((r) => r.key), ['asked:tt5', 'asked:tt5:4', 'asked:tt5:4:1', 'news:tt5:3'])
+  const b = follow(EMPTY, [], JSON.parse(JSON.stringify(sent)), 'x', 11)
+  assert.deepStrictEqual(b.asked.map((t) => [t.id, t.season, t.episode, t.had]), [['tt5', undefined, undefined, undefined], ['tt5', 4, undefined, 2], ['tt5', 4, 1, undefined]])
+  assert.deepStrictEqual(b.news.map((n) => [n.title.id, n.season]), [['tt5', 3]])
+  assert.deepStrictEqual(changes(b, 12), [])
+})

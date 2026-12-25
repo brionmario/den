@@ -73,6 +73,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
@@ -96,6 +97,8 @@ import com.brionmario.den.core.Episode
 import com.brionmario.den.core.Mark
 import com.brionmario.den.core.SeasonCount
 import com.brionmario.den.core.defaultSeason
+import com.brionmario.den.data.isMissing
+import com.brionmario.den.data.missingWords
 
 /** Detail: decide to watch this title (or episode). */
 @Composable
@@ -171,8 +174,10 @@ private fun DetailBody(
     // The round buttons, so Back from a panel returns to the one that opened it.
     val panelFocus = remember { Extra.entries.associateWith { FocusRequester() } }
     val inLibrary = library.titles.any { it.title.id == title.id }
-    val seasons = d.seasons
-    val counts = remember(d) { seasons.map { s -> SeasonCount(s.toUInt(), d.episodesIn(s).size.toUInt()) } }
+    // The list of episodes has the ones that can be asked for too; what Play goes on with is in the folder.
+    val all = remember(d, folder) { app.catalog.listed(d) }
+    val seasons = all.seasons
+    val counts = remember(all) { seasons.map { s -> SeasonCount(s.toUInt(), all.episodesIn(s).size.toUInt()) } }
     // A private account may keep no history, so there is nothing to mark.
     val marks = app.account.state.collectAsState().value.marks
     val scope = rememberCoroutineScope()
@@ -233,7 +238,8 @@ private fun DetailBody(
         if (panel != null) lastPanel = panel else if (was != null) runCatching { panelFocus.getValue(was).requestFocus() }
     }
 
-    val episodes = remember(d, season) { season?.let { d.episodesIn(it) }.orEmpty() }
+    val episodes = remember(all, season) { season?.let { all.episodesIn(it) }.orEmpty() }
+    val requests by app.requests.state.collectAsState()
     // The episode the details under the row describe: the focused card, else where you'd continue.
     var focusedEpisode by remember(episodes) {
         mutableStateOf(episodes.firstOrNull { it.season == primaryTarget?.season && it.episode == primaryTarget?.episode } ?: episodes.firstOrNull())
@@ -407,7 +413,7 @@ private fun DetailBody(
                             up = seasonTab,
                         )
                         }
-                        focusedEpisode?.let { EpisodeDetails(title, it, library, marks) }
+                        focusedEpisode?.let { EpisodeDetails(title, it, library, marks, missingWords(app.folder, requests, title, it)) }
                     }
                 }
             }
@@ -484,6 +490,7 @@ private fun EpisodeCard(
 ) {
     val p = library.entry(title.id, e.season, e.episode)
     val marks = app.account.state.collectAsState().value.marks
+    val missing = isMissing(app.folder, title, e)
     val fraction = p?.takeIf { !it.watched && it.positionMs > 0 }?.durationMs?.takeIf { it > 0 }?.let { (p.positionMs.toFloat() / it).coerceIn(0f, 1f) }
     Column(Modifier.width(224.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Card(
@@ -495,7 +502,7 @@ private fun EpisodeCard(
         ) {
             Box(Modifier.fillMaxSize().background(Palette.surfaceHigh)) {
                 if (e.thumbnail != null) {
-                    AsyncImage(model = e.thumbnail, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                    AsyncImage(model = e.thumbnail, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().alpha(if (missing) 0.5f else 1f))
                 }
                 Text(
                     "E${e.episode}",
@@ -521,9 +528,9 @@ private fun EpisodeCard(
 
 /** Under the row: the focused episode's name, date, progress and story. */
 @Composable
-private fun EpisodeDetails(title: TitleRef, e: EpisodeInfo, library: LibraryData, marks: Boolean) {
+private fun EpisodeDetails(title: TitleRef, e: EpisodeInfo, library: LibraryData, marks: Boolean, missing: String?) {
     val p = library.entry(title.id, e.season, e.episode)
-    val state = when {
+    val state = missing ?: when {
         p?.watched == true -> "Watched"
         p != null && p.positionMs > 0 && p.durationMs != null -> timeLeft((p.durationMs!! - p.positionMs).coerceAtLeast(0))
         else -> null

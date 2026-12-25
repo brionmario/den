@@ -90,6 +90,22 @@ class FindTest(unittest.TestCase):
                          [("series", "The Wire", 1, 2, "tt0306414"), ("series", "The Wire", 2, 1, "tt0306414")])
         self.assertEqual([i["size"] for i in den_server.Library([str(self.folder)]).list()], [50, 10])
 
+    def test_only_the_part_of_a_show_that_was_asked_for(self):
+        for at in ("S01E01", "S04E01", "S04E02"):
+            self.put(f"The.Wire.{at}.mkv")
+        wire = lambda **env: self.find("The Wire", 2002, "series", "tt0306414", **env)
+        episodes = lambda: [f[-10:-4] for f in self.copied()]
+        self.assertEqual(wire(DEN_SEASON="4", DEN_EPISODE="2")[0], 0)
+        self.assertEqual(episodes(), ["S04E02"])
+        self.assertIn("already", wire(DEN_SEASON="4", DEN_EPISODE="2")[1])
+        self.assertEqual(wire(DEN_SEASON="4")[0], 0)
+        self.assertEqual(episodes(), ["S04E01", "S04E02"])
+        code, said = wire(DEN_SEASON="4")  # So the store is asked for the rest of it.
+        self.assertEqual((code, "already" in said), (den_find.NOT_YET, True))
+        self.assertEqual(wire(DEN_SEASON="2")[0], den_find.NOT_YET)
+        self.assertEqual(wire(DEN_SEASON="", DEN_EPISODE="")[0], 0)
+        self.assertEqual(episodes(), ["S01E01", "S04E01", "S04E02"])
+
     def test_a_disc_without_episode_numbers_is_reported(self):
         wire = lambda: self.find("The Wire", 2002, "series", "tt0306414")
         for other in ("The Wire (2002).mkv", "THE_OFFICE_S1_D1/title_t00.mkv", "The Wire (1990)/title_t00.mkv", "The Wire/trailer.mkv"):

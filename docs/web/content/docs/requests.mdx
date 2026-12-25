@@ -4,7 +4,7 @@ description: What happens when someone plays a title that isn't in your folder.
 ---
 
 While Den plays from **My folder**, Home, Movies and Shows still list titles to browse. Pressing Play on one you don't have
-adds it to **Requests** on [the admin page](/docs/admin).
+adds it to **Requests** on [the admin page](/docs/admin). For a show, Den first asks [how much of it you want](#one-episode-a-season-or-the-full-show).
 
 1. **Den looks on your computer**: in Downloads, Movies (or Videos) and connected drives (on Windows, every drive but the one Windows is on). A match is copied into your folder,
    with the subtitles beside it. The original stays where it is.
@@ -13,9 +13,25 @@ adds it to **Requests** on [the admin page](/docs/admin).
 3. **Den looks again** after 10 minutes, then less and less often, up to every 6 hours. **Look again** does it at once.
 
 You can also add the file yourself. Either way the request clears, and the device that asked says *Ready to watch*. When several
-devices ask for the same title it is on the list once, and each is told.
+devices ask for the same title, or the same part of a show, it is on the list once, and each is told.
 
 Removing a request on the admin page stops it, also halfway through a download.
+
+## One episode, a season or the full show
+
+Press an episode you don't have and choose:
+
+- **One episode**: only that one.
+- **The whole season**: every episode of it that can be found.
+- **The full show**: every season.
+
+A show's page lists all the episodes that are out. Those that aren't in your folder are dimmed, and show how they are coming along once
+you ask. Asking for a season leaves the episodes you have alone and gets only the others.
+
+Each part is a request of its own, so you can ask for one episode now and the season later. Parts of the same show are worked on one at a time.
+
+Den can't tell whether a season or a show is complete. The request clears once your computer has added what it found, even if some episodes
+are missing. Ask again for the rest.
 
 ## Follow one
 
@@ -29,7 +45,7 @@ browser can also [notify you](/docs/browser#notifications).
 ## What Den can find
 
 A film's name needs its year, such as `Dune (2021).mkv` or `Dune.2021.1080p.mkv`, or its IMDb ID. Without either, Den says it
-found the file but doesn't guess. For a show it copies [every episode it can name](/docs/name-your-files). After you rename a file,
+found the file but doesn't guess. For a show it copies [every episode it can name](/docs/name-your-files) of the part you asked for. After you rename a file,
 press **Look again**.
 
 ## Look somewhere else, or not at all

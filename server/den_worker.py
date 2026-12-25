@@ -17,7 +17,7 @@ import threading
 import time
 from pathlib import Path
 
-from den_admin import FIND, ServiceError
+from den_admin import FIND, ServiceError, named, title_of
 from den_find import NOT_YET, UNFINISHED
 from den_provider import clear, figures, in_env
 from den_log import Output, hidden
@@ -108,7 +108,7 @@ class Worker:
 
     def _get(self, row):
         requests = self.config.requests
-        self.say(f"Working on a request: {self._plain(row['name'])}")
+        self.say(f"Working on a request: {self._plain(named(row))}")
         script = self.config.on_request
         self._log(row, "Looking for it on this computer and its drives." if script == FIND else "Running your script.")
         problem = self._run(row, [sys.executable, str(HERE / "den_find.py")] if script == FIND else [script])
@@ -116,31 +116,31 @@ class Worker:
             problem = self._provide(row, problem)
         if problem is not None and not requests.wanted(row):
             self._log(row, "It was removed, so Den stopped getting it.")
-            return self.say(f"Stopped, as it was removed: {self._plain(row['name'])}")
+            return self.say(f"Stopped, as it was removed: {self._plain(named(row))}")
         if self.stopping.is_set():
             requests.mark(row, "waiting")
             self._log(row, "Stopped. It starts again with the server.", "warn")
         elif problem is None:
             requests.mark(row, "done", **({"note": f"Something else was chosen, so it is saved as {row['became']}."} if row.get("became") else {}))
             self._log(row, "It is in your folder now." if script == FIND else "Your script finished.", "ok")
-            self.say(f"Done: {self._plain(row['name'])}")
+            self.say(f"Done: {self._plain(named(row))}")
         elif isinstance(problem, Choose):
             requests.mark(row, "choose", choices=problem.choices)
             self._log(row, f"The movie store has {len(problem.choices)} and can't decide. Den asks whoever wanted it to choose.", "warn")
-            self.say(f"Waiting for a choice: {self._plain(row['name'])}")
+            self.say(f"Waiting for a choice: {self._plain(named(row))}")
         elif isinstance(problem, NotYet):
             looks = row.get("looks", 0) + 1
             wait = min(LOOK_AGAIN * 2 ** min(looks - 1, 10), LOOK_LEAST)
             requests.mark(row, "missing", looks=looks, note=problem or "It isn't here yet.", next=time.time() + wait)
             self._log(row, f"Not here yet. Den looks again in {self._time(wait)}.", "warn")
-            self.say(f"Not here yet: {self._plain(row['name'])}")
+            self.say(f"Not here yet: {self._plain(named(row))}")
         else:
             tries = row.get("tries", 0) + 1
             again = tries <= len(self.pauses)
             requests.mark(row, "waiting" if again else "failed", tries=tries, note=problem,
                           next=time.time() + self.pauses[tries - 1] if again else 0)
             self._log(row, f"{problem} " + (f"Den tries again in {self._time(self.pauses[tries - 1])}." if again else "Den stopped trying."), "error")
-            self.say(f"The script failed for {self._plain(row['name'])}: {self._plain(problem)}")
+            self.say(f"The script failed for {self._plain(named(row))}: {self._plain(problem)}")
 
     def _provide(self, row, problem, again=False):
         """Has the provider get a title that isn't here. None when it is saved now, or the note."""
@@ -182,7 +182,7 @@ class Worker:
         if result.is_file() and not seen.exists() and self.config.requests.wanted(row):
             it = json.loads(result.read_text("utf-8"))
             if it.get("became"):
-                self.config.accounts.passes(row["id"], it["top"], it["here"])
+                self.config.accounts.passes(title_of(row), it["top"], it["here"])
             seen.touch()
 
     def _going(self, row, going):
@@ -195,8 +195,8 @@ class Worker:
     def _run(self, row, command, more={}, meanwhile=None):
         """None when the script ended well, or a line saying what went wrong."""
         # Values go in the environment, never in a command line: the title comes from a device.
-        env = {**os.environ, "DEN_ID": row["id"], "DEN_KIND": row["kind"], "DEN_TITLE": row["name"],
-               "DEN_YEAR": str(row["year"] or ""), "DEN_FOLDER": next(iter(self.config.folders), ""),
+        env = {**os.environ, "DEN_ID": title_of(row), "DEN_KIND": row["kind"], "DEN_TITLE": row["name"],
+               "DEN_YEAR": str(row["year"] or ""), **{f"DEN_{k.upper()}": str(row.get(k, "")) for k in ("season", "episode")}, "DEN_FOLDER": next(iter(self.config.folders), ""),
                "DEN_FOLDERS": os.pathsep.join(self.config.folders),
                "PYTHONUNBUFFERED": "1",  # So what a Python script prints is in the log at once,
                "PYTHONIOENCODING": "utf-8", **more}  # and Windows lets it print a title in any alphabet.
@@ -243,7 +243,7 @@ class Worker:
 
     def _read(self, out, tail, row):
         """Keeps the end of what the script prints, and how far it says it is."""
-        lines = Output(self.config.log, row["id"], row["name"])
+        lines = Output(self.config.log, row["id"], named(row))
         with out:
             while True:
                 some = out.read1(4096)
@@ -257,7 +257,7 @@ class Worker:
                     self.config.requests.progress(row, int(found[-1]))
 
     def _log(self, row, words, kind=""):
-        self.config.log.add(hidden(words) if kind == "error" else words, kind, row["id"], row["name"])
+        self.config.log.add(hidden(words) if kind == "error" else words, kind, row["id"], named(row))
 
     @staticmethod
     def _time(seconds):

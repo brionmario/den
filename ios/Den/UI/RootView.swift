@@ -127,8 +127,8 @@ private struct Following: Equatable {
         self.active = active
         profile = app.profiles.state.currentId
         computer = app.folder.state.address?.id
-        waiting = app.requests.asked.map(\.ref.id)
-        open = app.notice?.asked?.id
+        waiting = app.requests.asked.map(\.key)
+        open = app.notice?.asked?.key
         quiet = app.notice == nil
     }
 }

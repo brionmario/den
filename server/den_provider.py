@@ -26,7 +26,7 @@ import traceback
 from datetime import date
 from pathlib import Path
 
-from den_find import EXTRA, IMDB, NOT_YET, VIDEO, Problem, key, parse, place, target, titled
+from den_find import EXTRA, IMDB, NOT_YET, VIDEO, Problem, held, key, parse, part, place, target, titled, within, words
 
 FOLDER = Path(__file__).resolve().parent / "store" / "providers"
 SECRETS = FOLDER.parent / ".env"  # Out of git. Read for each run, so a change needs no restart.
@@ -310,6 +310,8 @@ def main(name, env=os.environ, folder=None):
     if name not in names(folder):
         raise Problem(f"The provider {name} isn't on this computer.")
     low, high, most = (int(env.get(f"DEN_SIZE_{k}") or 0) or None for k in ("FROM", "TO", "MOST"))
+    season, episode = part(env) if kind == "series" else (None, None)
+    have = held(env, title, year, wanted) if kind == "series" else set()
     choice, own = env.get("DEN_CHOICE") or None, json.loads(env.get("DEN_OWN") or "null")
     file, work, saved = str(home(name, folder) / CODE), Path(tempfile.mkdtemp(prefix=f"{WORK}{os.getpid()}-", dir=shared)), []
 
@@ -340,8 +342,23 @@ def main(name, env=os.environ, folder=None):
             raise Problem(f"The provider {name} gave no {'video' if real == 'movie' else 'episodes named like S01E02'}.")
         if real == "movie" and really(found, "movie", None, title)[0] == "series" and len(pick(found, "series")) > 1:
             raise Problem(f"The provider {name} gave several episodes, not a movie.")
-        if real == "series" and videos(found) > len(best):
-            print(f"Left out {videos(found) - len(best)} of {videos(found)} videos: the same episode twice, or no number like S01E02.")
+        if real == "series" and not it:  # Another title that was picked is kept whole.
+            asked = within(best, season, episode)
+            if not asked:
+                tell(useless=True)
+                raise Problem(f"The provider {name} gave other episodes, not {words(season, episode)}.")
+            if len(asked) < len(best):
+                print(f"Left out {len(best) - len(asked)} of {len(best)} episodes: only {words(season, episode)} was asked for.")
+            new = {at: v for at, v in asked.items() if at not in have}
+            if not new:
+                print("Your folder has every episode of it already.")
+                saved.append(found)
+                return
+            unnamed, best = videos(found) - len(best), new
+        else:
+            unnamed = videos(found) - len(best)
+        if real == "series" and unnamed > 0:
+            print(f"Left out {unnamed} of {videos(found)} videos: the same episode twice, or no number like S01E02.")
         fits = {at: v for at, v in best.items() if not most or v[1].st_size <= most}
         if not fits:
             tell(useless=True)
@@ -364,7 +381,8 @@ def main(name, env=os.environ, folder=None):
         if not callable(space.get("run")):
             raise Problem(f"The provider {name} has no run function.")
         given = space["run"]({"query": title, "category": kind, "page": 1, "year": year, "id": wanted, "work": str(work),
-                      "format": env.get("DEN_FORMAT") or None, "size_from": low, "size_to": high, "size_max": most, "choice": choice}, save)
+                      "format": env.get("DEN_FORMAT") or None, "size_from": low, "size_to": high, "size_max": most, "choice": choice,
+                      "season": season, "episode": episode, "have": sorted(have)}, save)
         if isinstance(given, (list, tuple)) and not saved:
             offered(given, most, env, title, kind, year, wanted)
     except Problem:

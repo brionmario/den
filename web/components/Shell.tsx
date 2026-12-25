@@ -4,6 +4,9 @@ import { usePathname, useRouter } from 'next/navigation'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { canAskToNotify, choiceWords, stage, useDen, type Queued } from '@/lib/den'
 import { useProfiles } from '@/lib/profiles'
+import { askedFor, partsOf, partWords, wantKey, wantName, type Part } from '@/lib/wanted'
+import type { Title } from '@/lib/catalog'
+import { same } from '@/lib/folder'
 import { Bell } from './Bell'
 import { Choices } from './Choices'
 import { Icon, Logo, type IconName } from './icons'
@@ -56,16 +59,24 @@ export function Shell({ children }: { children: ReactNode }) {
 }
 
 function NoticeBox() {
-  const { notice, setNotice, playing, queue, choose } = useDen()
+  const { notice, setNotice, playing, queue, choose, play } = useDen()
   const router = useRouter()
   const box = useRef<HTMLDialogElement>(null)
   const main = useRef<HTMLButtonElement>(null)
   const open = !!notice && !playing
-  useEffect(() => { if (open && !box.current?.open) { box.current?.showModal(); main.current?.focus() } }, [open])
+  const asks = !!notice?.want
+  // The button that was pressed goes away once a part is chosen, so the focus moves on to OK.
+  useEffect(() => {
+    if (!open) return
+    if (!box.current?.open) box.current?.showModal()
+    main.current?.focus()
+  }, [open, asks])
   if (!open) return null
   const ready = notice.ready
-  const about = notice.asked ?? ready
-  const at = notice.asked && queue ? queue.findIndex((q) => q.id === notice.asked!.id) : -1
+  const about = notice.asked ?? ready ?? notice.want
+  const id = notice.asked ? wantKey(notice.asked.id, notice.asked) : ''
+  const { season, episode } = ready ?? {}
+  const at = notice.asked && queue ? queue.findIndex((q) => q.id === id) : -1
   const choices = queue?.[at]?.choices
   return (
     <dialog ref={box} className="notice" aria-labelledby="notice-title" onClose={() => setNotice(null)} onClick={(e) => { if (e.target === box.current) setNotice(null) }}>
@@ -74,16 +85,41 @@ function NoticeBox() {
           {about?.poster && <span className="thumb"><Picture src={about.poster} eager /></span>}
           <div>
             <h2 id="notice-title">{choices ? 'Choose which one to get' : notice.title}</h2>
-            <p>{choices ? choiceWords(notice.asked!.name, choices) : notice.message}</p>
+            <p>{choices ? choiceWords(wantName(notice.asked!.name, notice.asked!), choices) : notice.message}</p>
           </div>
         </div>
-        {choices ? <Choices key={choices[0].key} choices={choices} pick={(key) => choose(notice.asked!.id, key)} /> : queue && at >= 0 && <Progress key={notice.asked!.id} queue={queue} id={notice.asked!.id} />}
+        {choices ? <Choices key={choices[0].key} choices={choices} pick={(key) => choose(id, key)} /> : queue && at >= 0 && <Progress key={id} queue={queue} id={id} />}
+        {notice.want && <HowMuch key={wantKey(notice.want.id, notice.want)} want={notice.want} />}
         <div className="actions">
           {ready && <button className="quiet" onClick={() => setNotice(null)}>Not now</button>}
-          <button ref={main} onClick={() => { setNotice(null); if (ready) router.push(linkTo(ready)) }} className={choices && 'quiet'}>{ready ? 'Open' : choices ? 'Not now' : 'OK'}</button>
+          <button ref={main} onClick={() => {
+            setNotice(null)
+            if (ready && season !== undefined && episode !== undefined) play(ready, { season, episode })
+            else if (ready) router.push(linkTo(ready))
+          }} className={choices || notice.want ? 'quiet' : undefined}>{ready ? (episode !== undefined ? 'Play' : 'Open') : choices || notice.want ? 'Not now' : 'OK'}</button>
         </div>
       </div>
     </dialog>
+  )
+}
+
+/** One episode, its season or the whole show. What is on the request list already can't be asked for again. */
+function HowMuch({ want }: { want: Title & Part }) {
+  const { ask, asked } = useDen()
+  const [busy, setBusy] = useState(false)
+  const mine = asked.filter((a) => same(a, want))
+  return (
+    <div className="choices">
+      {partsOf(want).map((part) => {
+        const listed = !!askedFor(mine, part)
+        return (
+          <button key={wantKey('', part)} type="button" className="quiet" disabled={busy || listed} onClick={() => { setBusy(true); void ask(want, part).finally(() => setBusy(false)) }}>
+            <span>{part.season === undefined ? 'The full show' : part.episode === undefined ? (part.season ? 'The whole season' : 'All the specials') : 'One episode'}
+              <small>{listed ? 'On the request list' : partWords(part) || 'Every season'}</small></span>
+          </button>
+        )
+      })}
+    </div>
   )
 }
 

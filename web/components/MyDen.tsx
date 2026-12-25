@@ -23,7 +23,7 @@ export function MyDen() {
         <section><h2>Watchlist</h2>
           {watchlist.length ? grid(watchlist) : <div className="empty"><p>Titles you save for later are kept here.</p><Link className="button quiet" href="/">Find something</Link></div>}
         </section>
-        {asked.length > 0 && <section><h2>Asked for</h2>{grid(asked)}</section>}
+        {asked.length > 0 && <section><h2>Asked for</h2>{grid([...new Map(asked.map((a) => [a.id, a])).values()])}</section>}
         {watched.length > 0 && (
           <section>
             <div className="heading"><h2>Recently watched</h2>{!clearing && <button className="link" onClick={() => setClearing(true)}>Clear</button>}</div>

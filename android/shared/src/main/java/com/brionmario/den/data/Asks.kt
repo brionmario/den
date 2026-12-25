@@ -1,5 +1,7 @@
 package com.brionmario.den.data
 
+import com.brionmario.den.model.Kind
+import com.brionmario.den.model.PlayTarget
 import com.brionmario.den.model.TitleRef
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -15,12 +17,14 @@ data class FolderNotice(
     val title: String,
     val message: String,
     /** Set when there is something new to watch. */
-    val ready: TitleRef? = null,
+    val ready: Wanted? = null,
     /** The title on the request list that it follows. */
-    val asked: TitleRef? = null,
+    val asked: Wanted? = null,
+    /** An episode that isn't in the folder: it asks how much of the show to get. */
+    val want: Wanted? = null,
 ) {
     companion object {
-        fun following(title: TitleRef, failed: Boolean = false) =
+        fun following(title: Wanted, failed: Boolean = false) =
             FolderNotice("On the request list", if (failed) title.name else "Den is getting ${title.name}.", asked = title)
     }
 }
@@ -64,15 +68,27 @@ class Asks(
 
     fun open(notice: FolderNotice) { _notice.value = notice }
 
+    /** What to play isn't in the folder. A movie is asked for at once. Of a show the popup asks how much, unless this episode is on its way. */
+    fun want(target: PlayTarget) {
+        if (target.title.kind == Kind.Movie) return get(Wanted(target.title))
+        val part = Part(target.season, target.episode)
+        _notice.value = list().state.value.coming(target.title, part)?.let { FolderNotice.following(it.wanted) }
+            ?: FolderNotice(NOT_HERE, "${part.named(target.title.name)} can be added to the request list. How much do you want?", want = Wanted(target.title, part))
+    }
+
+    /** [ask] in its own job, so it goes on when the popup it was pressed in has closed. */
+    fun get(wanted: Wanted) { scope.launch { ask(wanted) } }
+
     /** Puts a title that isn't in the folder on the computer's request list, and a popup follows it. */
-    suspend fun ask(wanted: TitleRef) {
+    suspend fun ask(wanted: Wanted) {
         if (!asking.tryLock()) return
         val list = list()
         // Another profile may be watching by the time the computer answers.
         fun say(notice: FolderNotice) { if (list === list()) _notice.value = notice }
-        val name = wanted.year?.let { "${wanted.name} (${it.take(4)})" } ?: wanted.name
+        val part = wanted.part
+        val name = part.named(wanted.ref.year?.let { "${wanted.ref.name} (${it.take(4)})" } ?: wanted.ref.name)
         try {
-            var title = wanted
+            var title = wanted.ref
             // The computer knows whose a title is by IMDb's ID. Without one it couldn't keep it from everyone else's list.
             if (title.imdbId == null && !FolderLibrary.isUnmatched(title)) {
                 val own = alone() || title.adult == true
@@ -86,16 +102,17 @@ class Asks(
                 if (own && title.imdbId == null) return say(FolderNotice(NOT_HERE, "$name can't be asked for, as it isn't on IMDb."))
             }
             val profile = by()
-            val answer = folder.request(title, profile)
+            val answer = folder.request(title, profile, part)
             if (answer == RequestAnswer.Here) {
                 look()
-                return say(FolderNotice(READY, "${title.name} is in your folder now.", ready = title))
+                return say(FolderNotice(READY, "${part.named(title.name)} is in your folder now.", ready = Wanted(title, part)))
             }
             val at = folder.state.value.address
             list.belong(at?.id)
-            list.add(title, profile)
+            val own = folder.state.value.titles.firstOrNull { FolderLibrary.same(it.ref, title) }
+            list.add(title, profile, part, had = if (title.kind == Kind.Series) part.countIn(own) else 0)
             val place = "the request list on ${at?.name ?: "your computer"}"
-            say(FolderNotice(NOT_HERE, if (answer == RequestAnswer.Added) "We've added $name to $place." else "$name is already on $place.", asked = title))
+            say(FolderNotice(NOT_HERE, if (answer == RequestAnswer.Added) "We've added $name to $place." else "$name is already on $place.", asked = Wanted(title, part)))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -135,7 +152,7 @@ class Asks(
         val here = list().arrive(folder.state.value.titles).ifEmpty { return }
         here.groupBy { it.first.by }.forEach { (by, part) ->
             // Its own job: what follows the list may end with it. The admin page clears it too.
-            scope.launch { try { folder.ready(part.map { it.first.ref.id }, by) } catch (e: CancellationException) { throw e } catch (_: Exception) {} }
+            scope.launch { try { folder.ready(part.map { it.first.key }, by) } catch (e: CancellationException) { throw e } catch (_: Exception) {} }
         }
         val names = here.joinToString { it.second.name }
         _notice.value = FolderNotice(READY, "$names ${if (here.size == 1) "is" else "are"} in your folder now.", ready = here[0].second)
@@ -144,7 +161,7 @@ class Asks(
     /** Asks which one to get when the computer can't decide, once. */
     private fun offerChoice() {
         val now = notice.value
-        val title = list().choiceToOffer(open = now?.asked?.id, busy = now != null || playing) ?: return
+        val title = list().choiceToOffer(open = now?.asked?.key, busy = now != null || playing) ?: return
         if (now == null) _notice.value = FolderNotice.following(title)
     }
 
@@ -155,7 +172,7 @@ class Asks(
             folder.choose(id, key)
             list.chosen(id)
             // It can be another title than the one asked for.
-            notice.value?.asked?.takeIf { it.id == id }?.let { _notice.value = FolderNotice("On the request list", "Den is getting the one you chose.", asked = it) }
+            notice.value?.asked?.takeIf { it.key == id }?.let { _notice.value = FolderNotice("On the request list", "Den is getting the one you chose.", asked = it) }
             null
         } catch (e: CancellationException) {
             throw e

@@ -38,9 +38,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qsl, unquote, urlsplit
 
-from den_admin import FIND, LOCAL, DEFAULT_USER, PRIVATE_SECONDS, Account, Accounts, Admin, Devices, Requests, ServiceError, Services, adult_query, words
+from den_admin import FIND, LOCAL, DEFAULT_USER, PRIVATE_SECONDS, Account, Accounts, Admin, Devices, Requests, ServiceError, Services, adult_query, title_of, words
 from den_convert import Busy, Converter
 from den_provider import DEFAULT, wanted_files
+from den_find import parse
 from den_kept import Kept
 from den_log import Log
 from den_worker import Worker
@@ -444,16 +445,22 @@ class Handler(BaseHTTPRequestHandler):
         config, wanted = self.server.config, data.get("id")
         accounts, token = config.accounts, self.headers.get(OPEN)
         viewer = accounts.viewer(device, data.get("account"))
+        season, episode = config.requests.part(data)
         files = [i for i in self.server.items() if Accounts.title(i) == wanted]
-        if files and all(accounts.hidden(i, viewer, token) for i in files):
+        here = files
+        if season is not None:
+            here = [i for i in files if (n := parse(i["path"])).season == season and episode in (None, n.episode)]
+        if here and all(accounts.hidden(i, viewer, token) for i in files):
             # Someone's, who keeps their downloads to themselves. It is here, so nothing is fetched again.
             accounts.asks(wanted, viewer, False)
             # A private account that isn't open hears what it would for any other title: its list doesn't show this one.
             return {"added": False, "here": True} if accounts.unlocked(viewer, token) else {"added": True}
+        if here and episode is not None:
+            return {"added": False, "here": True}
         before = config.requests.list()
         added = config.requests.add(data, device, viewer)
         secret = accounts.secret(wanted, viewer)
-        accounts.asks(wanted, viewer, added and not files, before)
+        accounts.asks(wanted, viewer, added and not files and not any(title_of(r) == wanted for r in before), before)
         return {"added": added or secret}  # That a private account waits for it too is nobody's business.
 
     def read_body(self, limit):

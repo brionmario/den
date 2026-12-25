@@ -279,6 +279,10 @@ class Catalog(
     private fun shaped(d: TitleDetail): TitleDetail =
         if (folderOnly || (folder.title(d.ref.id) != null && folder.debrid == null)) folder.narrowed(d) else d
 
+    /** [d] for its list of episodes: with the ones that can be asked for on the computer too. */
+    fun listed(d: TitleDetail): TitleDetail =
+        if (!folder.asksInstead) d else (details[d.ref.id] ?: loads[d.ref.id]?.state?.value)?.let { folder.withMissing(it) } ?: d
+
     /** The page of a title from the folder alone, when the catalog has none to give. */
     private fun own(ref: TitleRef): TitleDetail = folder.detail(ref) ?: throw PlaybackException("It isn't in your folder any more.")
 

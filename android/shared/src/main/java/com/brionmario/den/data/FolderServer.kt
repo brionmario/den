@@ -179,12 +179,14 @@ object FolderServer {
     }
 
     /** Puts a title that isn't in the folder on the computer's request list. [profile] is who asks, when they have a name, and [viewer] their account. */
-    suspend fun request(at: FolderAddress, token: String, ref: TitleRef, profile: String = "", viewer: String = "", pass: String? = null): RequestAnswer {
+    suspend fun request(at: FolderAddress, token: String, ref: TitleRef, profile: String = "", viewer: String = "", pass: String? = null, part: Part = Part()): RequestAnswer {
         val body = accepted(post(at, "api/requests", token, buildJsonObject {
             put("id", ref.id)
             put("kind", if (ref.kind == Kind.Movie) "movie" else "series")
             put("name", ref.name)
             ref.year?.take(4)?.toIntOrNull()?.let { put("year", it) }
+            part.season?.let { put("season", it) }
+            part.episode?.let { put("episode", it) }
             put("profile", profile)
             put("account", viewer)
         }, pass))

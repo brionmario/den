@@ -111,6 +111,9 @@ public struct RequestStage: Sendable, Equatable {
 
     /** The percentage to write beside the words, while there is one between nothing and all. */
     public var percent: Int? { if case .at(let p) = bar, p > 0, p < 100 { p } else { nil } }
+
+    /** The words with the percentage after them. */
+    public var line: String { percent.map { "\(words), \($0)%" } ?? words }
 }
 
 /** About how long the rest takes, from how fast it went since it was first looked at. */
@@ -140,6 +143,14 @@ public final class RequestList: Perceptible, @unchecked Sendable {
         public let ref: TitleRef
         /** The profile's name when it was asked for: the computer has it by that, whatever the name is now. */
         public let by: String
+        /** The part of a show that was asked for; neither for all of it. */
+        public var season: Int? = nil
+        public var episode: Int? = nil
+        /** How many episodes of that the folder had then. */
+        var had: Int? = nil
+
+        public var wanted: Wanted { Wanted(ref, Part(season: season, episode: episode)) }
+        public var key: String { wanted.key }
     }
 
     /** Something asked for that became ready. */
@@ -147,6 +158,11 @@ public final class RequestList: Perceptible, @unchecked Sendable {
         public let ref: TitleRef
         public let at: Date
         public var seen: Bool
+        public var season: Int? = nil
+        public var episode: Int? = nil
+
+        public var wanted: Wanted { Wanted(ref, Part(season: season, episode: episode)) }
+        public var key: String { wanted.key }
     }
 
     struct State: Codable, Equatable {
@@ -159,6 +175,8 @@ public final class RequestList: Perceptible, @unchecked Sendable {
         var seenFailed: [String] = []
         /** The computer's list, oldest first; nil when nothing there works through it. */
         var queue: [QueuedRequest]?
+        /** The computer has said what is on it. */
+        var heard = false
         /** A private account that isn't open: what it asked for is kept, and doesn't show. */
         var hidden = false
 
@@ -245,8 +263,16 @@ public final class RequestList: Perceptible, @unchecked Sendable {
         }
     }
 
+    /** How what was asked for of a title is coming along; that [part] of it, or the first being worked on. The smallest that brings it counts. */
+    public func coming(_ title: TitleRef, _ part: Part? = nil) -> Asked? {
+        let s = state, all = s.waiting.filter { FolderLibrary.same($0.ref, title) }
+        guard let part else { return all.first { a in s.queue?.contains { $0.id == a.key && $0.state == .working } == true } ?? all.first }
+        func size(_ a: Asked) -> Int { a.season == nil ? 0 : a.episode == nil ? 1 : 2 }
+        return all.filter { $0.wanted.part.covers(part) }.max { size($0) < size($1) }
+    }
+
     private static func failed(_ s: State) -> [String] {
-        s.waiting.map(\.ref.id).filter { id in s.queue?.contains { $0.id == id && $0.state == .failed } == true }
+        s.waiting.map(\.key).filter { id in s.queue?.contains { $0.id == id && $0.state == .failed } == true }
     }
 
     /** How many things in the bell are new or need an answer. */
@@ -254,7 +280,7 @@ public final class RequestList: Perceptible, @unchecked Sendable {
         let s = state
         return (s.hidden ? [] : s.news).filter { !$0.seen }.count
             + Self.failed(s).filter { !s.seenFailed.contains($0) }.count
-            + s.waiting.filter { a in s.queue?.contains { $0.id == a.ref.id && !$0.choices.isEmpty } == true }.count
+            + s.waiting.filter { a in s.queue?.contains { $0.id == a.key && !$0.choices.isEmpty } == true }.count
     }
 
     /** Whether a file asked for may be in the folder: finished, cleared by another device, or fetched by something else. */
@@ -262,7 +288,7 @@ public final class RequestList: Perceptible, @unchecked Sendable {
         let s = state
         guard let queue = s.queue else { return !s.waiting.isEmpty }
         return s.waiting.contains { a in
-            guard let q = queue.first(where: { $0.id == a.ref.id }) else { return true }
+            guard let q = queue.first(where: { $0.id == a.key }) else { return true }
             return q.state == .done || q.state == .missing
         }
     }
@@ -271,7 +297,7 @@ public final class RequestList: Perceptible, @unchecked Sendable {
     public func pause(following: Bool) -> Double {
         let s = state
         guard let queue = s.queue else { return 60 }
-        let working = s.waiting.contains { a in queue.contains { $0.id == a.ref.id && $0.state == .working } }
+        let working = s.waiting.contains { a in queue.contains { $0.id == a.key && $0.state == .working } }
         return following || working ? 2 : 10
     }
 
@@ -291,15 +317,16 @@ public final class RequestList: Perceptible, @unchecked Sendable {
         }
     }
 
-    public func add(_ ref: TitleRef, by: String) {
+    /** [had]: how many episodes of it the folder has already. */
+    public func add(_ ref: TitleRef, _ part: Part = Part(), by: String, had: Int = 0) {
         update { s in
-            guard !s.asked.contains(where: { FolderLibrary.same($0.ref, ref) }) else { return }
-            s.asked.append(Asked(ref: ref, by: by))
+            guard !s.asked.contains(where: { FolderLibrary.same($0.ref, ref) && $0.wanted.part == part }) else { return }
+            s.asked.append(Asked(ref: ref, by: by, season: part.season, episode: part.episode, had: had > 0 ? had : nil))
         }
     }
 
     /** What the computer's list says now. */
-    public func follow(_ queue: [QueuedRequest]?) { update { $0.queue = queue } }
+    public func follow(_ queue: [QueuedRequest]?) { update { $0.queue = queue; $0.heard = true } }
 
     /** One was chosen: it waits for its turn, until the computer says more. */
     public func chosen(_ id: String) {
@@ -312,20 +339,35 @@ public final class RequestList: Perceptible, @unchecked Sendable {
      * Moves what is in the folder now to the news. Gives what was asked for, and the folder's own title for each: another one
      * when that was chosen in its place.
      */
-    public func arrive(_ titles: [FolderTitle], at now: Date = Date()) -> [(asked: Asked, ref: TitleRef)] {
+    public func arrive(_ titles: [FolderTitle], at now: Date = Date()) -> [(asked: Asked, ready: Wanted)] {
         let s = storage.current
-        let here = s.waiting.compactMap { a -> (asked: Asked, ref: TitleRef)? in
-            let path = s.queue?.first { $0.id == a.ref.id }?.became
-            let it = titles.first { t in path.map { p in t.items.contains { $0.file.path == p } } ?? FolderLibrary.same(t.ref, a.ref) }
-            return it.map { (asked: a, ref: $0.ref) }
+        let here = s.waiting.compactMap { a -> (asked: Asked, ready: Wanted)? in
+            let q = s.queue?.first { $0.id == a.key }
+            if let path = q?.became {
+                return titles.first { t in t.items.contains { $0.file.path == path } }.map { (asked: a, ready: Wanted($0.ref)) }
+            }
+            guard let it = titles.first(where: { FolderLibrary.same($0.ref, a.ref) }), Self.isHere(a, it, q?.state, heard: s.heard) else { return nil }
+            return (asked: a, ready: Wanted(it.ref, a.wanted.part))
         }
         guard !here.isEmpty else { return [] }
         update { s in
             s.asked.removeAll { a in here.contains { $0.asked == a } }
-            let old = s.news.filter { n in !here.contains { FolderLibrary.same($0.ref, n.ref) } }
-            s.news = Array((here.map { News(ref: $0.ref, at: now, seen: false) } + old).prefix(Self.most))
+            let old = s.news.filter { n in !here.contains { FolderLibrary.same($0.ready.ref, n.ref) && $0.ready.part == n.wanted.part } }
+            s.news = Array((here.map { News(ref: $0.ready.ref, at: now, seen: false, season: $0.ready.part.season, episode: $0.ready.part.episode) } + old).prefix(Self.most))
         }
         return here
+    }
+
+    /**
+     * Whether what was asked for is in the folder. A movie or an episode is once its file is. Nobody can tell that of a season or
+     * a show from its files, so the computer has to be done with it, or, when it isn't at work on it, there have to be more than there were.
+     */
+    static func isHere(_ a: Asked, _ own: FolderTitle, _ state: QueuedRequest.State?, heard: Bool) -> Bool {
+        if a.ref.kind == .movie { return true }
+        let now = a.wanted.part.count(in: own)
+        guard now > 0 else { return false }
+        if a.episode != nil || state == .done { return true }
+        return heard && state != .working && now > (a.had ?? 0)
     }
 
     /** The bell was looked at. A choice still to be made keeps counting. */
@@ -343,10 +385,10 @@ public final class RequestList: Perceptible, @unchecked Sendable {
      * A title whose choice should open by itself: once for each set of choices. [open] is the title a popup
      * follows now; with [busy], a popup about something else or a video is up, so the choice waits its turn.
      */
-    public func choiceToOffer(open: String?, busy: Bool) -> TitleRef? {
+    public func choiceToOffer(open: String?, busy: Bool) -> Wanted? {
         let s = storage.current
         for q in s.queue ?? [] {
-            guard let first = q.choices.first, let title = s.waiting.first(where: { $0.ref.id == q.id })?.ref else { continue }
+            guard let first = q.choices.first, let title = s.waiting.first(where: { $0.key == q.id })?.wanted else { continue }
             let which = "\(q.id) \(first.key)"
             if told.current.contains(which) || (busy && open != q.id) { continue }
             told.withLock { _ = $0.insert(which) }

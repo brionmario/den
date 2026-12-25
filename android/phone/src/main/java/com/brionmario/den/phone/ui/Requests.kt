@@ -55,6 +55,8 @@ import com.brionmario.den.data.FolderNotice
 import com.brionmario.den.data.RequestChoice
 import com.brionmario.den.data.RequestPace
 import com.brionmario.den.data.RequestStage
+import com.brionmario.den.data.Wanted
+import com.brionmario.den.model.PlayTarget
 import com.brionmario.den.model.TitleRef
 import com.brionmario.den.phone.PhoneApp
 import com.brionmario.den.phone.R
@@ -99,15 +101,15 @@ private fun NewsSheet(app: PhoneApp, onClose: () -> Unit, open: (TitleRef) -> Un
                     style = MaterialTheme.typography.bodyMedium, color = Palette.muted, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
                 )
             }
-            items(state.waiting.asReversed(), key = { "a-" + it.ref.id }) { asked ->
-                val stage = state.stage(asked.ref.id)
-                NewsRow(asked.ref, stage.line(), strong = stage.choose || stage.failed, bar = stage.bar) {
+            items(state.waiting.asReversed(), key = { "a-" + it.key }) { asked ->
+                val stage = state.stage(asked.key)
+                NewsRow(asked.wanted, stage.line(), strong = stage.choose || stage.failed, bar = stage.bar) {
                     onClose()
-                    app.asks.open(FolderNotice.following(asked.ref, stage.failed))
+                    app.asks.open(FolderNotice.following(asked.wanted, stage.failed))
                 }
             }
-            items(state.ready, key = { "n-" + it.ref.id }) { news ->
-                NewsRow(news.ref, "Ready to watch · ${moment(news.at)}") { onClose(); open(news.ref) }
+            items(state.ready, key = { "n-" + it.key }) { news ->
+                NewsRow(news.wanted, "Ready to watch · ${moment(news.at)}") { onClose(); open(news.ref) }
             }
         }
     }
@@ -120,15 +122,16 @@ private fun moment(at: Long): String =
     else DateUtils.formatDateTime(LocalContext.current, at, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH or DateUtils.FORMAT_NO_YEAR)
 
 @Composable
-private fun NewsRow(title: TitleRef, words: String, strong: Boolean = false, bar: RequestStage.Bar = RequestStage.Bar.None, onClick: () -> Unit) {
+private fun NewsRow(wanted: Wanted, words: String, strong: Boolean = false, bar: RequestStage.Bar = RequestStage.Bar.None, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 24.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Thumb(title, 48.dp)
+        Thumb(wanted.ref, 48.dp)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(title.name, style = MaterialTheme.typography.titleSmall, color = Palette.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(wanted.ref.name, style = MaterialTheme.typography.titleSmall, color = Palette.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            wanted.part.words?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Palette.text) }
             Text(words, style = MaterialTheme.typography.bodySmall, color = if (strong) Palette.accentHigh else Palette.muted)
             RequestBar(bar)
         }
@@ -155,31 +158,37 @@ private fun RequestBar(bar: RequestStage.Bar) {
 
 /** The small popup over the pages: a title asked for and how it is coming along, which one to get, or what is ready. */
 @Composable
-fun NoticeDialog(app: PhoneApp, notice: FolderNotice, open: (TitleRef) -> Unit) {
+fun NoticeDialog(app: PhoneApp, notice: FolderNotice, open: (TitleRef) -> Unit, play: (PlayTarget) -> Unit) {
     val list by app.requests.state.collectAsState()
     val asked = notice.asked
     val ready = notice.ready
-    val queued = asked?.let { list.queued(it.id) }
+    val queued = asked?.let { list.queued(it.key) }
     val choices = queued?.choices.orEmpty()
     val close = app.asks::close
+    fun answer() {
+        close()
+        val it = ready ?: return
+        if (it.part.episode != null) play(PlayTarget(it.ref, it.part.season, it.part.episode)) else open(it.ref)
+    }
     AlertDialog(
         onDismissRequest = close,
         title = { Text(if (choices.isEmpty()) notice.title else "Choose which one to get") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    (asked ?: ready)?.takeIf { it.poster != null }?.let { Thumb(it, 64.dp) }
+                    (asked ?: ready ?: notice.want)?.ref?.takeIf { it.poster != null }?.let { Thumb(it, 64.dp) }
                     Text(if (choices.isEmpty()) notice.message else RequestChoice.words(asked?.name.orEmpty(), choices), modifier = Modifier.weight(1f))
                 }
                 when {
+                    notice.want != null -> HowMuch(app, notice.want!!)
                     asked == null -> {}
-                    choices.isNotEmpty() -> Choices(app, asked.id, choices)
+                    choices.isNotEmpty() -> Choices(app, asked.key, choices)
                     // While downloads are hidden the title doesn't come up when it is here, so there is nothing more to wait for.
-                    queued != null -> Coming(asked.id, if (list.hidden && queued.state == "done") RequestStage.READY else list.stage(asked.id))
+                    queued != null -> Coming(asked.key, if (list.hidden && queued.state == "done") RequestStage.READY else list.stage(asked.key))
                 }
             }
         },
-        confirmButton = { TextButton(onClick = { close(); ready?.let(open) }) { Text(if (ready != null) "Open" else if (choices.isEmpty()) "OK" else "Not now") } },
+        confirmButton = { TextButton(onClick = ::answer) { Text(if (ready != null) (if (ready.part.episode != null) "Play" else "Open") else if (choices.isEmpty() && notice.want == null) "OK" else "Not now") } },
         dismissButton = if (ready != null) ({ TextButton(onClick = close) { Text("Not now") } }) else null,
     )
 }
@@ -213,6 +222,26 @@ private fun Coming(id: String, stage: RequestStage) {
             }
         }
         if (!stage.failed && stage.step != RequestStage.STEPS.size) Hint("You can close this. Den says when it is ready to watch.")
+    }
+}
+
+/** One episode, its season or the whole show. What is on the request list already can't be asked for again. */
+@Composable
+private fun HowMuch(app: PhoneApp, want: Wanted) {
+    val list by app.requests.state.collectAsState()
+    var busy by remember(want) { mutableStateOf(false) }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        want.part.choices.forEach { part ->
+            val listed = list.coming(want.ref, part) != null
+            Column(
+                Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).background(Palette.tonal)
+                    .clickable(enabled = !busy && !listed) { busy = true; app.asks.get(Wanted(want.ref, part)) }
+                    .heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 10.dp),
+            ) {
+                Text(part.choiceName, style = MaterialTheme.typography.bodyMedium, color = if (listed) Palette.muted else Palette.text)
+                Text(if (listed) "On the request list" else part.words ?: "Every season", style = MaterialTheme.typography.bodySmall, color = Palette.muted)
+            }
+        }
     }
 }
 

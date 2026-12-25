@@ -20,7 +20,7 @@ struct DetailScreen: View {
         WithPerceptionTracking {
             Group {
                 if let d = detail {
-                    DetailBody(d: app.shaped(d), complete: complete)
+                    DetailBody(d: app.shaped(d), all: app.listed(d), complete: complete)
                 } else if let error {
                     Message("Couldn't load \(ref.name)", body: error, action: "Try again") { attempt += 1 }
                         .frame(maxHeight: .infinity)
@@ -81,6 +81,8 @@ private enum Extra: String, Identifiable {
 
 private struct DetailBody: View {
     let d: TitleDetail
+    /// With the episodes that can be asked for too.
+    let all: TitleDetail
     let complete: Bool
 
     @Environment(AppModel.self) private var app
@@ -93,7 +95,7 @@ private struct DetailBody: View {
         WithPerceptionTracking {
             let library = app.library.state
             let title = d.ref
-            let seasons = d.seasons
+            let seasons = all.seasons
             let continueAt = continuePoint(d, library)
             let notOut = Release.notOutYet(title, Release.today())
             let primary = primaryTarget(continueAt, notOut)
@@ -104,7 +106,7 @@ private struct DetailBody: View {
             let left: String? = resuming ? progress?.durationMs.map { timeLeft(max(0, $0 - progress!.positionMs)) } : nil
             let inFolder = app.folder.title(title.id) != nil
             let showEpisodes = title.kind == .series && !seasons.isEmpty && (title.imdbId != nil || inFolder)
-            let shownSeason = season ?? defaultSeason(nil, continueAt, seasons.map { SeasonCount(season: $0, episodes: d.episodesIn($0).count) }) ?? seasons.first
+            let shownSeason = season ?? defaultSeason(nil, continueAt, seasons.map { SeasonCount(season: $0, episodes: all.episodesIn($0).count) }) ?? seasons.first
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
@@ -146,7 +148,7 @@ private struct DetailBody: View {
                     }
                     if showEpisodes, let shownSeason {
                         EpisodeSection(
-                            d: d,
+                            d: all,
                             seasons: seasons,
                             season: Binding(get: { shownSeason }, set: { season = $0 }),
                             current: primary
@@ -260,14 +262,17 @@ private struct WhereLine: View {
     }
 
     private var words: String? {
-        if inFolder { return "In your folder" }
+        if inFolder { return ["In your folder", app.asksInstead ? coming : nil].compactMap { $0 }.joined(separator: "  ·  ") }
         // An account plays what the folder hasn't got.
         if app.debridConnected { return nil }
-        if let asked = app.requests.asked.first(where: { FolderLibrary.same($0.ref, title) }) {
-            let stage = app.requests.stage(asked.ref.id)
-            return stage.percent.map { "\(stage.words), \($0)%" } ?? stage.words
-        }
-        return canAsk ? "Not in your folder. Press Play to ask for it." : "Not in your folder"
+        return coming ?? (canAsk ? "Not in your folder. Press Play to ask for it." : "Not in your folder")
+    }
+
+    /// How what was asked for of it is coming along.
+    private var coming: String? {
+        guard let asked = app.requests.coming(title) else { return nil }
+        let words = app.requests.stage(asked.key).line
+        return asked.wanted.part.words.map { "\($0): \(words)" } ?? words
     }
 }
 
@@ -438,7 +443,10 @@ private struct EpisodeCard: View {
                 guard !p.watched, p.positionMs > 0, let d = p.durationMs, d > 0 else { return nil }
                 return min(1, Double(p.positionMs) / Double(d))
             }
+            let missing = app.asksInstead && app.folder.file(target) == nil
             let state: String? = {
+                if missing, let asked = app.requests.coming(title, Part(season: e.season, episode: e.episode)) { return app.requests.stage(asked.key).line }
+                if missing, !watched, app.folder.title(title.id) != nil { return "Not in your folder" }
                 if watched { return "Watched" }
                 if let p = progress, p.positionMs > 0, let d = p.durationMs { return timeLeft(max(0, d - p.positionMs)) }
                 return e.released.flatMap(Release.fullDay)
@@ -464,6 +472,7 @@ private struct EpisodeCard: View {
                         }
                     }
                     .frame(width: width, height: width * 9 / 16)
+                    .opacity(missing && app.folder.title(title.id) != nil ? 0.5 : 1)
                     .clipShape(RoundedRectangle(cornerRadius: 14))
                     .overlay(RoundedRectangle(cornerRadius: 14).stroke(.white, lineWidth: isCurrent ? 2 : 0))
                     Text("EPISODE \(e.episode)").font(.caption2.weight(.semibold)).foregroundStyle(Palette.muted).padding(.top, 2)

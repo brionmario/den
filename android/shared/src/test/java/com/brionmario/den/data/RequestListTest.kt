@@ -79,8 +79,8 @@ class RequestListTest {
         assertEquals(2, list.now.waiting.size)
         // Another film of the same name isn't the one asked for.
         assertTrue(list.arrive(listOf(FolderTitle(TitleRef("tt0087182", Kind.Movie, "Dune", year = "1984"), emptyList()))).isEmpty())
-        val (asked, ref) = list.arrive(listOf(FolderTitle(TitleRef("tt1160419", Kind.Movie, "Dune", year = "2021"), emptyList()))).single()
-        assertEquals(listOf("tmdb:438631", "Ana", "tt1160419"), listOf(asked.ref.id, asked.by, ref.id))
+        val (asked, ready) = list.arrive(listOf(FolderTitle(TitleRef("tt1160419", Kind.Movie, "Dune", year = "2021"), emptyList()))).single()
+        assertEquals(listOf("tmdb:438631", "Ana", "tt1160419"), listOf(asked.ref.id, asked.by, ready.ref.id))
         assertTrue(list.now.waiting.single().ref == heat && list.now.unseen == 1)
         list.see()
         assertTrue(list.now.unseen == 0 && list.now.ready.size == 1)
@@ -95,7 +95,7 @@ class RequestListTest {
         list.follow(listOf(QueuedRequest(dune.id, "done", became = path)))
         val show = TitleRef("tt0000009", Kind.Series, "Show")
         assertTrue(list.arrive(listOf(FolderTitle(show, emptyList()))).isEmpty())
-        assertEquals(show, list.arrive(listOf(FolderTitle(show, listOf(FolderTitle.Item(FolderFile("f", path, 1, 1), 1, 1))))).single().second)
+        assertEquals(Wanted(show), list.arrive(listOf(FolderTitle(show, listOf(FolderTitle.Item(FolderFile("f", path, 1, 1), 1, 1))))).single().second)
     }
 
     @Test fun saysWhetherTheTitleItselfIsAmongTheChoices() {
@@ -116,7 +116,7 @@ class RequestListTest {
         assertEquals(1, list.now.unseen)
         // Its turn comes when the popup about something else has closed, and it opens by itself once.
         assertNull(list.choiceToOffer(null, true))
-        assertEquals(heat, list.choiceToOffer(null, false))
+        assertEquals(Wanted(heat), list.choiceToOffer(null, false))
         assertNull(list.choiceToOffer(null, false))
         list.chosen(heat.id)
         assertTrue(list.now.unseen == 0 && list.now.stage(heat.id).words == "Starting")
@@ -131,7 +131,7 @@ class RequestListTest {
         val list = RequestList(null)
         list.add(heat, "")
         list.follow(listOf(QueuedRequest(heat.id, "choose", choices = listOf(RequestChoice("1", "A")))))
-        assertEquals(heat, list.choiceToOffer(heat.id, true))
+        assertEquals(Wanted(heat), list.choiceToOffer(heat.id, true))
     }
 
     @Test fun asksMoreOftenWhileSomethingIsUnderWay() {
@@ -161,5 +161,44 @@ class RequestListTest {
         again.add(heat, "")
         again.belong(null)
         assertTrue(again.now.waiting.isEmpty())
+    }
+
+    private val show = TitleRef("tt0000009", Kind.Series, "Show", year = "2020")
+    private fun own(vararg at: Pair<Int, Int>) = listOf(FolderTitle(show, at.map { FolderTitle.Item(FolderFile("$it", "$it", 1, 1), it.first, it.second) }))
+
+    @Test fun namesEachPartOfAShow() {
+        val parts = listOf(Part(), Part(4), Part(4, 2), Part(0))
+        assertEquals(listOf("tt1", "tt1:4", "tt1:4:2", "tt1:0"), parts.map { it.key("tt1") })
+        assertEquals(listOf("Show", "Show: Season 4", "Show: Season 4, episode 2", "Show: Specials"), parts.map { it.named("Show") })
+        assertEquals(listOf(Part(4, 2), Part(4), Part()), Part(4, 2).choices)
+        assertEquals(Part(1, 1), Part().choices[0])
+    }
+
+    @Test fun eachPartOfAShowIsFollowedAndArrivesByItself() {
+        val list = RequestList(null)
+        list.add(show, "", Part(4), had = 1)
+        list.add(show, "", Part(4, 2))
+        list.add(show, "", Part(4, 2))
+        assertEquals(listOf("tt0000009:4", "tt0000009:4:2"), list.now.waiting.map { it.key })
+        assertEquals("tt0000009:4:2", list.now.coming(show, Part(4, 2))?.key)
+        assertEquals("tt0000009:4", list.now.coming(show, Part(4, 3))?.key)
+        assertNull(list.now.coming(show, Part(1, 1)))
+        list.follow(listOf(QueuedRequest("tt0000009:4", "working"), QueuedRequest("tt0000009:4:2", "waiting")))
+        assertTrue(list.arrive(own(4 to 1)).isEmpty())
+        assertEquals(listOf(Wanted(show, Part(4, 2))), list.arrive(own(4 to 1, 4 to 2)).map { it.second })
+        list.follow(listOf(QueuedRequest("tt0000009:4", "done")))
+        assertTrue(list.arrive(own(1 to 1)).isEmpty())
+        assertEquals(listOf("tt0000009:4"), list.arrive(own(4 to 1, 4 to 2)).map { it.first.key })
+        assertTrue(list.now.waiting.isEmpty())
+        assertEquals(setOf("tt0000009:4", "tt0000009:4:2"), list.now.ready.map { it.key }.toSet())
+    }
+
+    @Test fun aSeasonIsHereWhenTheComputerIsDoneOrMoreWasAdded() {
+        val list = RequestList(null)
+        list.add(show, "", had = 1)
+        assertTrue(list.arrive(own(1 to 1, 1 to 2)).isEmpty())  // Nothing was heard yet.
+        list.follow(listOf(QueuedRequest(show.id, "missing")))
+        assertTrue(list.arrive(own(1 to 1)).isEmpty())
+        assertEquals(1, list.arrive(own(1 to 1, 1 to 2)).size)
     }
 }

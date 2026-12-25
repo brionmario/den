@@ -364,10 +364,10 @@ class Accounts:
     def _settle(self, requests):
         """Fills in who asked for what is on the request list from before that was kept here."""
         for r in requests:
-            known = self.asked.get(r["id"], [""])
+            known = self.asked.get(title_of(r), [""])
             if "" in known:
                 who = [self._asker(w) for w in r["who"]]
-                self.asked[r["id"]] = list(dict.fromkeys([*(k for k in known if k), *who])) or [""]
+                self.asked[title_of(r)] = list(dict.fromkeys([*(k for k in known if k), *who])) or [""]
 
     def _asker(self, who):
         if who.get("account"):
@@ -380,7 +380,7 @@ class Accounts:
     def asks(self, title, viewer, anew, requests=()):
         """Someone asked for a title. `anew` when it isn't here and nobody else waits for it."""
         with self.lock:
-            self._settle(r for r in requests if r["id"] == title)
+            self._settle(r for r in requests if title_of(r) == title)
             others = [] if anew else self.asked.get(title, [""])  # Here or asked for with nothing kept: everyone's.
             if anew:
                 self.shared.discard(title)
@@ -454,6 +454,17 @@ class Accounts:
                             "key": k, "guest": False, "private": True, "gone": True} for k in lost]
 
 
+def title_of(row):
+    """The catalog ID of what a request is for. Its own ID can also say which season or episode."""
+    return row.get("title") or row["id"]
+
+
+def named(row):
+    """What was asked for, for the logs: "Show S04E01"."""
+    season, episode = row.get("season"), row.get("episode")
+    return row["name"] + ("" if season is None else f" S{season:02}" + ("" if episode is None else f"E{episode:02}"))
+
+
 class Requests:
     """Titles someone tried to play that aren't in the folder: a list for the admin page, and for den_worker.py.
 
@@ -461,6 +472,7 @@ class Requests:
     the owner on the admin page, has to say which, or missing: not here yet, and looked for again later.
     Only the worker moves it on; without one it just waits.
     What was chosen can be another title. It is saved as that, and `became` is its path in the folder.
+    A show can be asked for whole, or by the season or the episode, each a row of its own: "tt1", "tt1:4" and "tt1:4:2".
     Each row keeps who asked: the device's own ID, as two can share a name, and the profile if it sent one. What a
     profile asked for is its own on every device.
     """
@@ -473,7 +485,8 @@ class Requests:
         self.log = log
         self.changed = threading.Event()  # Wakes the worker.
         self.dropped = lambda row: None  # The worker ends the run of one that is removed.
-        self.busy = set()  # What runs now, by ID, so one removed and asked for anew meanwhile waits for the first run to end.
+        self.busy = set()  # The titles that run now, so one removed and asked for anew meanwhile waits for the first run to
+        # end, and so does another part of the same show: it may be here by then.
         for r in self.rows:
             r.pop("progress", None)
             r.pop("going", None)
@@ -490,12 +503,24 @@ class Requests:
     def _asker(data, device, account):
         return {"device": device["id"], "name": device["name"], "profile": text(data.get("profile"), 40), **({"account": account} if account else {})}
 
+    @staticmethod
+    def part(data):
+        """The season and episode that were asked for, each None for all of them. Older apps send neither."""
+        season, episode = data.get("season"), data.get("episode")
+        good = all(n is None or type(n) is int and 0 <= n < 1000 for n in (season, episode)) and episode != 0
+        if not good or season is None and episode is not None or season is not None and data.get("kind") != "series":
+            raise ServiceError("Send the season, and the episode.")
+        return season, episode
+
     def add(self, data, device, account=""):
         """True when it is new. Someone else asking for it only adds them."""
         wanted, kind, name, year = data.get("id"), data.get("kind"), text(data.get("name"), 200), data.get("year")
         if not (isinstance(wanted, str) and self.ID.fullmatch(wanted) and kind in ("movie", "series") and name):
             raise ServiceError("Send the title.")
         year = year if type(year) is int and 1800 < year < 2200 else None
+        season, episode = self.part(data)
+        scope = {k: n for k, n in (("season", season), ("episode", episode)) if n is not None}
+        title, wanted = wanted, ":".join([wanted, *map(str, scope.values())])
         asker = self._asker(data, device, account)
         with self.lock:
             row = next((r for r in self.rows if r["id"] == wanted), None)
@@ -510,9 +535,9 @@ class Requests:
             elif len(self.rows) >= self.MOST:
                 raise ServiceError("The request list is full. Remove some on the admin page.")
             else:
-                self.rows.append({"id": wanted, "kind": kind, "name": name, "year": year, "who": [asker], "at": int(time.time()), "state": "waiting"})
+                self.rows.append({"id": wanted, **({"title": title, **scope} if scope else {}), "kind": kind, "name": name, "year": year, "who": [asker], "at": int(time.time()), "state": "waiting"})
         if self.log:
-            self.log.add(f"{device['name']} asked for it again. It is on the list already." if row else f"{device['name']} asked for it.", "", wanted, name)
+            self.log.add(f"{device['name']} asked for it again. It is on the list already." if row else f"{device['name']} asked for it.", "", wanted, named({"name": name, **scope}))
         if again:
             return False
         self.save()
@@ -523,18 +548,18 @@ class Requests:
         """The oldest one that is due, now being worked on, or None and the seconds until one is (None: nothing waits)."""
         now = time.time()
         with self.lock:
-            waiting = [r for r in self.rows if r["state"] in ("waiting", "missing") and r["id"] not in self.busy]
+            waiting = [r for r in self.rows if r["state"] in ("waiting", "missing") and title_of(r) not in self.busy]
             row = next((r for r in waiting if r.get("next", 0) <= now), None)
             if row is None:
                 return None, min((r["next"] - now for r in waiting), default=None)
             row["state"] = "working"
-            self.busy.add(row["id"])
+            self.busy.add(title_of(row))
             return row, None
 
     def over(self, row):
         """Its run has ended."""
         with self.lock:
-            self.busy.discard(row["id"])
+            self.busy.discard(title_of(row))
 
     def progress(self, row, percent):
         """How far the script says it is. Kept in memory only: it is saved with the next change, and dropped on a restart."""
@@ -601,7 +626,7 @@ class Requests:
             del row["choices"]
             row.update(state="waiting", choice=one["id"], own=one.get("own"))
         if self.log:
-            self.log.add(f"{device['name'] if device else 'The admin page'} chose {one['name']}.", "", row["id"], row["name"])
+            self.log.add(f"{device['name'] if device else 'The admin page'} chose {one['name']}.", "", row["id"], named(row))
         self.save()
         self.changed.set()
 

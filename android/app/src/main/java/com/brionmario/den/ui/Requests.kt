@@ -64,6 +64,8 @@ import com.brionmario.den.data.FolderNotice
 import com.brionmario.den.data.RequestChoice
 import com.brionmario.den.data.RequestPace
 import com.brionmario.den.data.RequestStage
+import com.brionmario.den.data.Wanted
+import com.brionmario.den.model.PlayTarget
 import com.brionmario.den.model.TitleRef
 import kotlinx.coroutines.launch
 
@@ -114,17 +116,17 @@ private fun NewsDialog(app: DenApp, onClose: () -> Unit, open: (TitleRef) -> Uni
         Column(Modifier.fillMaxWidth().heightIn(max = 260.dp).verticalScroll(rememberScrollState()).padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             val waiting = state.waiting.asReversed()
             waiting.forEachIndexed { n, asked ->
-                val stage = state.stage(asked.ref.id)
-                key("a-" + asked.ref.id) {
-                    NewsRow(asked.ref, stage.line(), if (n == 0) Modifier.focusRequester(firstRow) else Modifier, strong = stage.choose || stage.failed, bar = stage.bar) {
+                val stage = state.stage(asked.key)
+                key("a-" + asked.key) {
+                    NewsRow(asked.wanted, stage.line(), if (n == 0) Modifier.focusRequester(firstRow) else Modifier, strong = stage.choose || stage.failed, bar = stage.bar) {
                         onClose()
-                        app.asks.open(FolderNotice.following(asked.ref, stage.failed))
+                        app.asks.open(FolderNotice.following(asked.wanted, stage.failed))
                     }
                 }
             }
             state.ready.forEachIndexed { n, news ->
-                key("n-" + news.ref.id) {
-                    NewsRow(news.ref, "Ready to watch · ${moment(news.at)}", if (n == 0 && waiting.isEmpty()) Modifier.focusRequester(firstRow) else Modifier) { onClose(); open(news.ref) }
+                key("n-" + news.key) {
+                    NewsRow(news.wanted, "Ready to watch · ${moment(news.at)}", if (n == 0 && waiting.isEmpty()) Modifier.focusRequester(firstRow) else Modifier) { onClose(); open(news.ref) }
                 }
             }
         }
@@ -138,7 +140,7 @@ private fun moment(at: Long): String =
     else DateUtils.formatDateTime(LocalContext.current, at, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH or DateUtils.FORMAT_NO_YEAR)
 
 @Composable
-private fun NewsRow(title: TitleRef, words: String, modifier: Modifier, strong: Boolean = false, bar: RequestStage.Bar = RequestStage.Bar.None, onClick: () -> Unit) {
+private fun NewsRow(wanted: Wanted, words: String, modifier: Modifier, strong: Boolean = false, bar: RequestStage.Bar = RequestStage.Bar.None, onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
     Button(
         onClick = onClick,
@@ -149,10 +151,10 @@ private fun NewsRow(title: TitleRef, words: String, modifier: Modifier, strong: 
         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
     ) {
         Box(Modifier.size(36.dp, 54.dp).clip(RoundedCornerShape(6.dp)).background(Palette.surfaceHigh)) {
-            if (title.poster != null) AsyncImage(model = title.poster, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())
+            if (wanted.ref.poster != null) AsyncImage(model = wanted.ref.poster, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())
         }
         Column(Modifier.weight(1f).padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(title.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(wanted.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(words, style = MaterialTheme.typography.bodySmall, color = if (strong) (if (focused) Palette.accentOnFocus else Palette.accent) else if (focused) Palette.outline else Palette.muted)
             if (bar != RequestStage.Bar.None) StepBar(bar, onFocus = focused)
         }
@@ -161,31 +163,39 @@ private fun NewsRow(title: TitleRef, words: String, modifier: Modifier, strong: 
 
 /** The popup about a request: how the title asked for is coming along, which one to get, or what is ready. */
 @Composable
-internal fun NoticeDialog(app: DenApp, notice: FolderNotice, open: (TitleRef) -> Unit) {
+internal fun NoticeDialog(app: DenApp, notice: FolderNotice, open: (TitleRef) -> Unit, play: (PlayTarget) -> Unit) {
     val list by app.requests.state.collectAsState()
     val asked = notice.asked
     val ready = notice.ready
-    val queued = asked?.let { list.queued(it.id) }
+    val queued = asked?.let { list.queued(it.key) }
     val choices = queued?.choices.orEmpty()
     val close = app.asks::close
-    ConfirmDialog(
+    fun answer() {
+        close()
+        val it = ready ?: return
+        if (it.part.episode != null) play(PlayTarget(it.ref, it.part.season, it.part.episode)) else open(it.ref)
+    }
+    // Another popup once one is chosen, so its own button takes focus.
+    key(notice.want != null) { ConfirmDialog(
         icon = if (ready != null) R.drawable.ic_check else R.drawable.ic_folder,
         title = if (choices.isEmpty()) notice.title else "Choose which one to get",
         body = if (choices.isEmpty()) notice.message else RequestChoice.words(asked?.name.orEmpty(), choices),
-        first = if (ready != null) "Open" else if (choices.isEmpty()) "OK" else "Not now",
-        onFirst = { close(); ready?.let(open) },
+        first = if (ready != null) (if (ready.part.episode != null) "Play" else "Open") else if (choices.isEmpty() && notice.want == null) "OK" else "Not now",
+        onFirst = ::answer,
         second = if (ready != null) "Not now" else null,
         onSecond = close,
         onDismiss = close,
         wide = choices.isNotEmpty(),
+        focusFirst = notice.want == null,
     ) {
         when {
+            notice.want != null -> HowMuch(app, notice.want!!)
             asked == null -> {}
-            choices.isNotEmpty() -> Choices(app, asked.id, choices)
+            choices.isNotEmpty() -> Choices(app, asked.key, choices)
             // While downloads are hidden the title doesn't come up when it is here, so there is nothing more to wait for.
-            queued != null -> Coming(asked.id, if (list.hidden && queued.state == "done") RequestStage.READY else list.stage(asked.id))
+            queued != null -> Coming(asked.key, if (list.hidden && queued.state == "done") RequestStage.READY else list.stage(asked.key))
         }
-    }
+    } }
 }
 
 /** How the title is coming along: the words, the time left, and the three steps. */
@@ -231,6 +241,34 @@ private fun StepBar(bar: RequestStage.Bar, onFocus: Boolean = false) {
     }
 }
 
+/** One episode, its season or the whole show. What is on the request list already can't be asked for again. */
+@Composable
+private fun HowMuch(app: DenApp, want: Wanted) {
+    val list by app.requests.state.collectAsState()
+    var busy by remember(want) { mutableStateOf(false) }
+    val first = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
+    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(Spacing.buttons)) {
+        want.part.choices.forEachIndexed { n, part ->
+            val listed = list.coming(want.ref, part) != null
+            Button(
+                // Not disabled: focus would jump away.
+                onClick = { if (!busy && !listed) { busy = true; app.asks.get(Wanted(want.ref, part)) } },
+                modifier = (if (n == 0) Modifier.focusRequester(first) else Modifier).fillMaxWidth(),
+                scale = ButtonDefaults.scale(focusedScale = 1f),
+                shape = ButtonDefaults.shape(RoundedCornerShape(12.dp)),
+                colors = ButtonDefaults.colors(containerColor = Palette.raised, contentColor = Palette.text, focusedContainerColor = Palette.focus, focusedContentColor = Palette.onFocus),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+            ) {
+                Column(Modifier.weight(1f).alpha(if (listed) 0.6f else 1f)) {
+                    Text(part.choiceName, style = MaterialTheme.typography.titleSmall)
+                    Text(if (listed) "On the request list" else part.words ?: "Every season", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 2.dp).alpha(0.7f))
+                }
+            }
+        }
+    }
+}
+
 /** What the computer found for a title when it can't decide between them. */
 @Composable
 private fun Choices(app: DenApp, id: String, choices: List<RequestChoice>) {
@@ -264,12 +302,13 @@ private fun Choices(app: DenApp, id: String, choices: List<RequestChoice>) {
 @Composable
 internal fun WhereLine(app: DenApp, title: TitleRef, inFolder: Boolean, canAsk: Boolean) {
     val requests by app.requests.state.collectAsState()
+    // How what was asked for of it is coming along.
+    val coming = requests.coming(title)?.let { a -> listOfNotNull(a.wanted.part.words, requests.stage(a.key).line(", ")).joinToString(": ") }
     val words = when {
-        inFolder -> "In your folder"
+        inFolder -> listOfNotNull("In your folder", coming.takeIf { app.folder.asksInstead }).joinToString("  ·  ")
         // An account plays what the folder hasn't got.
         !app.folder.asksInstead -> return
-        else -> requests.waiting.firstOrNull { FolderLibrary.same(it.ref, title) }?.let { requests.stage(it.ref.id).line(", ") }
-            ?: if (canAsk) "Not in your folder. Press Play to ask for it." else "Not in your folder"
+        else -> coming ?: if (canAsk) "Not in your folder. Press Play to ask for it." else "Not in your folder"
     }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Icon(painterResource(if (inFolder) R.drawable.ic_check else R.drawable.ic_folder), contentDescription = null, tint = Palette.muted, modifier = Modifier.size(14.dp))

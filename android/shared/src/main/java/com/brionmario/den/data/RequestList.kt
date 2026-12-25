@@ -1,5 +1,6 @@
 package com.brionmario.den.data
 
+import com.brionmario.den.model.Kind
 import com.brionmario.den.model.TitleRef
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -122,11 +123,22 @@ class RequestList(dir: File?) {
         val ref: TitleRef,
         /** The profile's name when it was asked for: the computer has it by that, whatever the name is now. */
         val by: String = "",
-    )
+        /** The part of a show that was asked for; neither for all of it. */
+        val season: Int? = null,
+        val episode: Int? = null,
+        /** How many episodes of that the folder had then. */
+        val had: Int? = null,
+    ) {
+        val wanted: Wanted get() = Wanted(ref, Part(season, episode))
+        val key: String get() = wanted.key
+    }
 
     /** Something asked for that became ready. */
     @Serializable
-    data class News(val ref: TitleRef, val at: Long, val seen: Boolean = false)
+    data class News(val ref: TitleRef, val at: Long, val seen: Boolean = false, val season: Int? = null, val episode: Int? = null) {
+        val wanted: Wanted get() = Wanted(ref, Part(season, episode))
+        val key: String get() = wanted.key
+    }
 
     @Serializable
     data class State(
@@ -141,6 +153,8 @@ class RequestList(dir: File?) {
         @Transient val queue: List<QueuedRequest>? = null,
         /** A private account that isn't open: what it asked for is kept, and doesn't show. */
         @Transient val hidden: Boolean = false,
+        /** The computer has said what is on its list. */
+        @Transient internal val heard: Boolean = false,
     ) {
         /** What shows of what was asked for, oldest first. */
         val waiting: List<Asked> get() = if (hidden) emptyList() else asked
@@ -148,6 +162,13 @@ class RequestList(dir: File?) {
         val ready: List<News> get() = if (hidden) emptyList() else news
 
         fun queued(id: String): QueuedRequest? = queue?.firstOrNull { it.id == id }
+
+        /** How what was asked for of a title is coming along; that [part] of it, or the first being worked on. The smallest that brings it counts. */
+        fun coming(title: TitleRef, part: Part? = null): Asked? {
+            val all = waiting.filter { FolderLibrary.same(it.ref, title) }
+            if (part == null) return all.firstOrNull { queued(it.key)?.state == "working" } ?: all.firstOrNull()
+            return all.filter { it.wanted.part.covers(part) }.maxByOrNull { if (it.season == null) 0 else if (it.episode == null) 1 else 2 }
+        }
 
         fun stage(id: String): RequestStage {
             val at = queue?.indexOfFirst { it.id == id } ?: -1
@@ -172,18 +193,18 @@ class RequestList(dir: File?) {
             }
         }
 
-        internal val failed: List<String> get() = waiting.map { it.ref.id }.filter { queued(it)?.state == "failed" }
+        internal val failed: List<String> get() = waiting.map { it.key }.filter { queued(it)?.state == "failed" }
 
         /** How many things in the bell are new or need an answer. */
-        val unseen: Int get() = ready.count { !it.seen } + failed.count { it !in seenFailed } + waiting.count { queued(it.ref.id)?.choices.orEmpty().isNotEmpty() }
+        val unseen: Int get() = ready.count { !it.seen } + failed.count { it !in seenFailed } + waiting.count { queued(it.key)?.choices.orEmpty().isNotEmpty() }
 
         /** Whether a file asked for may be in the folder: finished, cleared by another device, or fetched by something else. */
-        val worthALook: Boolean get() = if (queue == null) waiting.isNotEmpty() else waiting.any { a -> queued(a.ref.id)?.let { it.state == "done" || it.state == "missing" } ?: true }
+        val worthALook: Boolean get() = if (queue == null) waiting.isNotEmpty() else waiting.any { a -> queued(a.key)?.let { it.state == "done" || it.state == "missing" } ?: true }
 
         /** Until the list is asked for again: soon while its popup is open or something is under way. */
         fun pauseMs(following: Boolean): Long = when {
             queue == null -> 60_000
-            following || waiting.any { queued(it.ref.id)?.state == "working" } -> 2_000
+            following || waiting.any { queued(it.key)?.state == "working" } -> 2_000
             else -> 10_000
         }
     }
@@ -201,7 +222,7 @@ class RequestList(dir: File?) {
         val old = _state.value
         val next = change(old)
         _state.value = next
-        fun kept(s: State) = s.copy(queue = null, hidden = false)
+        fun kept(s: State) = s.copy(queue = null, hidden = false, heard = false)
         if (file != null && kept(next) != kept(old)) replace(file, json.encodeToString(State.serializer(), next))
     }
 
@@ -212,10 +233,14 @@ class RequestList(dir: File?) {
         if (s.computer != null && s.computer != computer) State(computer, hidden = s.hidden) else s.copy(computer = computer)
     }
 
-    fun add(ref: TitleRef, by: String) = update { s -> if (s.asked.any { FolderLibrary.same(it.ref, ref) }) s else s.copy(asked = s.asked + Asked(ref, by)) }
+    /** [had]: how many episodes of it the folder has already. */
+    fun add(ref: TitleRef, by: String, part: Part = Part(), had: Int = 0) = update { s ->
+        if (s.asked.any { FolderLibrary.same(it.ref, ref) && it.wanted.part == part }) s
+        else s.copy(asked = s.asked + Asked(ref, by, part.season, part.episode, had.takeIf { it > 0 }))
+    }
 
     /** What the computer's list says now. */
-    fun follow(queue: List<QueuedRequest>?) = update { it.copy(queue = queue) }
+    fun follow(queue: List<QueuedRequest>?) = update { it.copy(queue = queue, heard = true) }
 
     /** One was chosen: it waits for its turn, until the computer says more. */
     fun chosen(id: String) = update { s -> s.copy(queue = s.queue?.map { if (it.id == id) QueuedRequest(id, "waiting") else it }) }
@@ -225,16 +250,17 @@ class RequestList(dir: File?) {
      * another one when that was chosen in its place.
      */
     @Synchronized
-    fun arrive(titles: List<FolderTitle>, now: Long = System.currentTimeMillis()): List<Pair<Asked, TitleRef>> {
+    fun arrive(titles: List<FolderTitle>, now: Long = System.currentTimeMillis()): List<Pair<Asked, Wanted>> {
         val s = _state.value
         val here = s.waiting.mapNotNull { a ->
-            val path = s.queued(a.ref.id)?.became
-            titles.firstOrNull { t -> if (path != null) t.items.any { it.file.path == path } else FolderLibrary.same(t.ref, a.ref) }?.let { a to it.ref }
+            val q = s.queued(a.key)
+            if (q?.became != null) titles.firstOrNull { t -> t.items.any { it.file.path == q.became } }?.let { a to Wanted(it.ref) }
+            else titles.firstOrNull { FolderLibrary.same(it.ref, a.ref) }?.takeIf { isHere(a, it, q?.state, s.heard) }?.let { a to Wanted(it.ref, a.wanted.part) }
         }
         if (here.isEmpty()) return here
         update { old ->
-            val before = old.news.filter { n -> here.none { FolderLibrary.same(it.second, n.ref) } }
-            old.copy(asked = old.asked.filter { a -> here.none { it.first == a } }, news = (here.map { News(it.second, now) } + before).take(MOST))
+            val before = old.news.filter { n -> here.none { FolderLibrary.same(it.second.ref, n.ref) && it.second.part == n.wanted.part } }
+            old.copy(asked = old.asked.filter { a -> here.none { it.first == a } }, news = (here.map { (_, it) -> News(it.ref, now, season = it.part.season, episode = it.part.episode) } + before).take(MOST))
         }
         return here
     }
@@ -252,11 +278,11 @@ class RequestList(dir: File?) {
      * follows now; with [busy], a popup about something else or a video is up, so the choice waits its turn.
      */
     @Synchronized
-    fun choiceToOffer(open: String?, busy: Boolean): TitleRef? {
+    fun choiceToOffer(open: String?, busy: Boolean): Wanted? {
         val s = _state.value
         for (q in s.queue.orEmpty()) {
             val first = q.choices.firstOrNull() ?: continue
-            val title = s.waiting.firstOrNull { it.ref.id == q.id }?.ref ?: continue
+            val title = s.waiting.firstOrNull { it.key == q.id }?.wanted ?: continue
             val which = "${q.id} ${first.key}"
             if (which in told || (busy && open != q.id)) continue
             told += which
@@ -270,5 +296,15 @@ class RequestList(dir: File?) {
 
     internal companion object {
         const val MOST = 30
+
+        /**
+         * Whether what was asked for is in the folder. A movie or an episode is once its file is. Nobody can tell that of a season or
+         * a show from its files, so the computer has to be done with it, or, when it isn't at work on it, there have to be more than there were.
+         */
+        fun isHere(a: Asked, own: FolderTitle, state: String?, heard: Boolean): Boolean {
+            if (a.ref.kind == Kind.Movie) return true
+            val now = a.wanted.part.countIn(own)
+            return now > 0 && (a.episode != null || state == "done" || (heard && state != "working" && now > (a.had ?: 0)))
+        }
     }
 }

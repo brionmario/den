@@ -92,10 +92,10 @@ fun DenRoot(
 ) {
     val profiles by app.profiles.state.collectAsState()
     val address = app.folder.state.collectAsState().value.address?.id
-    val waiting = app.requests.state.collectAsState().value.waiting.map { it.ref.id }
+    val waiting = app.requests.state.collectAsState().value.waiting.map { it.key }
     val notice by app.asks.notice.collectAsState()
     // When one of these changes the computer is asked, or told, again at once.
-    WhileShown(profiles.currentId, address, waiting, notice?.asked?.id, notice == null) { app.asks.follow() }
+    WhileShown(profiles.currentId, address, waiting, notice?.asked?.key, notice == null) { app.asks.follow() }
     WhileShown(profiles.currentId, address) { app.viewers.followAccount() }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { app.viewers.leave() }
     // A home screen's link is about the profile in use, so nobody is asked who is watching.
@@ -151,9 +151,8 @@ private fun Pages(
     val settled = { nav.currentBackStackEntry?.lifecycle?.currentState == Lifecycle.State.RESUMED }
     val openTitle: (TitleRef) -> Unit = { if (settled()) nav.navigate(Routes.detail(Handoff.title(it))) }
     val openResume: (TitleRef) -> Unit = { if (settled()) nav.navigate(Routes.resume(Handoff.title(it))) }
-    val asks = rememberCoroutineScope()
     // What isn't in the folder, with nothing else to play it from, goes on the computer's request list.
-    val ask: (PlayTarget) -> Boolean = { target -> app.folder.asksInstead.also { if (it) asks.launch { app.asks.ask(target.title) } } }
+    val ask: (PlayTarget) -> Boolean = { target -> app.folder.asksInstead.also { if (it) app.asks.want(target) } }
     val openSources: (PlayTarget) -> Unit = {
         if (settled()) {
             val play = folderRoute(app, it)
@@ -454,7 +453,7 @@ private fun Pages(
     val notice by app.asks.notice.collectAsState()
     val here = nav.currentBackStackEntryAsState().value?.destination?.route
     LaunchedEffect(here) { app.asks.playing = here == Routes.PLAYER }
-    notice?.takeIf { here != Routes.PLAYER }?.let { NoticeDialog(app, it) { title -> nav.navigate(Routes.detail(Handoff.title(title))) } }
+    notice?.takeIf { here != Routes.PLAYER }?.let { NoticeDialog(app, it, open = { title -> nav.navigate(Routes.detail(Handoff.title(title))) }, play = openSources) }
 
     DisposableEffect(Unit) { onDispose { app.asks.playing = false } }
 

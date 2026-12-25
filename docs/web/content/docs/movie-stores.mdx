@@ -34,7 +34,8 @@ server/store/providers/
 ```python title="provider.py"
 def process(ask):
     # ask: query, category ("movie" or "series"), page (1), year, id, work,
-    # format, size_from, size_to, size_max (in bytes), choice
+    # format, size_from, size_to, size_max (in bytes), choice,
+    # season, episode, have (for a show)
     print("Asking the store.")  # Shown under Logs.
     with urllib.request.urlopen("https://store.example/search?" + urllib.parse.urlencode({"q": ask["query"]}), timeout=30) as answer:
         films = json.load(answer)  # [{"id": "8841", "name": "Metropolis, 1080p, MKV", "size": 4200000000}, ...]
@@ -58,6 +59,11 @@ def download(ask, found):
 Den names the result after the title and saves it in your folder, with its subtitles. From a folder it takes the film, or every
 episode named like `S01E02`.
 
+For a show, `ask["season"]` and `ask["episode"]` say how much of it is wanted: neither for the full show, only the season for all of that season
+(0 for specials), and both for one episode. `ask["have"]` lists the episodes your folder has already, as `(season, episode)`. Den saves only
+what was asked for and isn't there yet, so a provider that ignores these downloads more than it needs to. If nothing it gives is part of what was
+asked for, the request fails and says so.
+
 A provider is never told who asked. If it fails, **Requests** says on which line, and Den asks it again the next time it looks.
 
 ## Let someone choose
@@ -69,7 +75,7 @@ answer in `ask["choice"]`, which is kept if the download fails.
 
 The list can also have what comes closest. What is picked is then saved under its own name, not that of the title asked for; a
 show keeps every numbered episode. Whoever asked is told that one is ready, and the request clears. If what was picked can't be
-used, such as a show without episode numbers, Den asks the store again instead of downloading it twice.
+used, such as a show without episode numbers or with only other seasons, Den asks the store again instead of downloading it twice.
 
 A choice can say what it is with `title`, `year`, `category`, `exact` and `episodes`; otherwise Den goes by its name, so start that
 with the title and year.

@@ -5,6 +5,7 @@ import type { Title } from '@/lib/catalog'
 import { useAway } from '@/lib/away'
 import { canAskToNotify, stage, useDen } from '@/lib/den'
 import { linkTo } from '@/lib/link'
+import { partWords, wantKey, wantName, type Part } from '@/lib/wanted'
 import { Icon } from './icons'
 import { Picture } from './Posters'
 
@@ -31,17 +32,17 @@ export function Bell() {
           {asked.length + news.length === 0 && <p className="muted">Nothing yet. When you play a title that isn&apos;t in your folder, how it is coming along shows here.</p>}
           <ul>
             {[...asked].reverse().map((t) => {
-              const { words, percent, choose, failed } = stage(queue, t.id)
+              const { words, percent, choose, failed } = stage(queue, wantKey(t.id, t))
               return (
-                <Row key={t.id} title={t} strong={choose || failed} words={percent && percent < 100 ? `${words} · ${percent}%` : words} onOpen={() => {
+                <Row key={wantKey(t.id, t)} title={t} part={t} strong={choose || failed} words={percent && percent < 100 ? `${words} · ${percent}%` : words} onOpen={() => {
                   setOpen(false)
-                  setNotice({ title: 'On the request list', message: failed ? t.name : `Den is getting ${t.name}.`, asked: t })
+                  setNotice({ title: 'On the request list', message: failed ? wantName(t.name, t) : `Den is getting ${wantName(t.name, t)}.`, asked: t })
                 }}>
                   {percent !== undefined && <span className={percent === null ? 'track moving' : 'track'} aria-hidden="true"><i style={percent === null ? undefined : { width: `${percent}%` }} /></span>}
                 </Row>
               )
             })}
-            {news.map((n) => <Row key={n.title.id + n.at} title={n.title} words={`Ready to watch · ${when(n.at)}`} href={linkTo(n.title)} onOpen={() => setOpen(false)} />)}
+            {news.map((n) => <Row key={wantKey(n.title.id, n) + n.at} title={n.title} part={n} words={`Ready to watch · ${when(n.at)}`} href={linkTo(n.title)} onOpen={() => setOpen(false)} />)}
           </ul>
           <Allow />
         </section>
@@ -50,8 +51,8 @@ export function Bell() {
   )
 }
 
-function Row({ title, words, strong, href, onOpen, children }: { title: Title; words: string; strong?: boolean; href?: string; onOpen: () => void; children?: ReactNode }) {
-  const inside = <><span className="thumb"><Picture src={title.poster} /></span><span className="told"><b>{title.name}</b><small className={strong ? 'strong' : undefined}>{words}</small>{children}</span></>
+function Row({ title, part, words, strong, href, onOpen, children }: { title: Title; part: Part; words: string; strong?: boolean; href?: string; onOpen: () => void; children?: ReactNode }) {
+  const inside = <><span className="thumb"><Picture src={title.poster} /></span><span className="told"><b>{title.name}</b>{partWords(part) && <small>{partWords(part)}</small>}<small className={strong ? 'strong' : undefined}>{words}</small>{children}</span></>
   return <li>{href ? <Link href={href} onClick={onOpen}>{inside}</Link> : <button onClick={onOpen}>{inside}</button>}</li>
 }
 

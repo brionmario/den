@@ -70,17 +70,17 @@ private struct NewsPanel: View {
                         Text("Nothing yet. When you play a title that isn't in your folder, how it is coming along shows here.")
                             .font(.subheadline).foregroundStyle(Palette.muted)
                     }
-                    ForEach(asked.reversed(), id: \.ref.id) { item in
+                    ForEach(asked.reversed(), id: \.key) { item in
                         WithPerceptionTracking {
-                            let stage = list.stage(item.ref.id)
-                            NewsRow(title: item.ref, words: stage.percent.map { "\(stage.words) · \($0)%" } ?? stage.words, strong: stage.choose || stage.failed, bar: stage.bar) {
-                                next = .following(item.ref, failed: stage.failed)
+                            let stage = list.stage(item.key)
+                            NewsRow(title: item.ref, part: item.wanted.part.words, words: stage.percent.map { "\(stage.words) · \($0)%" } ?? stage.words, strong: stage.choose || stage.failed, bar: stage.bar) {
+                                next = .following(item.wanted, failed: stage.failed)
                                 close()
                             }
                         }
                     }
-                    ForEach(news, id: \.ref.id) { item in
-                        NewsRow(title: item.ref, words: "Ready to watch · \(when(item.at))") {
+                    ForEach(news, id: \.key) { item in
+                        NewsRow(title: item.ref, part: item.wanted.part.words, words: "Ready to watch · \(when(item.at))") {
                             close()
                             app.openTitle(item.ref)
                         }
@@ -107,6 +107,8 @@ private struct NewsPanel: View {
 
 private struct NewsRow: View {
     let title: TitleRef
+    /// The season or episode, when it isn't all of it.
+    let part: String?
     let words: String
     var strong = false
     var bar = RequestStage.Bar.none
@@ -124,6 +126,7 @@ private struct NewsRow: View {
                     .clipShape(RoundedRectangle(cornerRadius: 8))
                     VStack(alignment: .leading, spacing: 5) {
                         Text(title.name).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.text).lineLimit(2)
+                        if let part { Text(part).font(.footnote).foregroundStyle(Palette.text) }
                         Text(words).font(.footnote).foregroundStyle(strong ? Palette.accent : Palette.muted)
                         RequestBar(bar: bar)
                     }
@@ -183,7 +186,7 @@ struct NoticeCard: View {
 
     var body: some View {
         WithPerceptionTracking {
-            let queued = notice.asked.flatMap { app.requests.queued($0.id) }
+            let queued = notice.asked.flatMap { app.requests.queued($0.key) }
             let choices = queued?.choices ?? []
             ZStack {
                 Color.black.opacity(0.6).ignoresSafeArea()
@@ -191,7 +194,7 @@ struct NoticeCard: View {
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 14) {
                     HStack(alignment: .top, spacing: 16) {
-                        if let poster = (notice.asked ?? notice.ready)?.poster, let url = URL(string: poster) {
+                        if let poster = (notice.asked ?? notice.ready ?? notice.want)?.ref.poster, let url = URL(string: poster) {
                             RemoteImage(url: url, points: 96).frame(width: 64, height: 96).clipShape(RoundedRectangle(cornerRadius: 10))
                                 .accessibilityHidden(true)
                         }
@@ -204,19 +207,25 @@ struct NoticeCard: View {
                     }
                     if let asked = notice.asked {
                         if let first = choices.first {
-                            Choices(id: asked.id, choices: choices).id(first.key)
+                            Choices(id: asked.key, choices: choices).id(first.key)
                         } else if let queued {
                             // While downloads are hidden the title doesn't come up when it is here, so there is nothing more to wait for.
                             let over = app.requests.hidden && queued.state == .done
-                            Progress(stage: over ? RequestStage(words: "Ready", step: RequestStage.steps.count) : app.requests.stage(asked.id)).id(asked.id)
+                            Progress(stage: over ? RequestStage(words: "Ready", step: RequestStage.steps.count) : app.requests.stage(asked.key)).id(asked.key)
                         }
                     }
+                    if let want = notice.want { HowMuch(want: want).id(want.key) }
                     HStack(spacing: Spacing.buttons) {
                         if let ready = notice.ready {
                             button("Not now", main: false) { close() }
-                            button("Open", main: true) { close(); app.openTitle(ready) }
+                            if let episode = ready.part.episode {
+                                button("Play", main: true) { close(); app.start(PlayTarget(title: ready.ref, season: ready.part.season, episode: episode)) }
+                            } else {
+                                button("Open", main: true) { close(); app.openTitle(ready.ref) }
+                            }
                         } else {
-                            button(choices.isEmpty ? "OK" : "Not now", main: choices.isEmpty) { close() }
+                            let plain = choices.isEmpty && notice.want == nil
+                            button(plain ? "OK" : "Not now", main: plain) { close() }
                         }
                     }
                     .padding(.top, 4)
@@ -295,6 +304,41 @@ private struct Progress: View {
         }
         // The words above say the same.
         .accessibilityHidden(true)
+    }
+}
+
+/// One episode, its season or the whole show. What is on the request list already can't be asked for again.
+private struct HowMuch: View {
+    let want: Wanted
+    @Environment(AppModel.self) private var app
+    @State private var busy = false
+
+    var body: some View {
+        WithPerceptionTracking {
+            VStack(spacing: 8) {
+                ForEach(want.part.choices, id: \.self) { part in
+                    WithPerceptionTracking {
+                        let listed = app.requests.coming(want.ref, part) != nil
+                        Button {
+                            busy = true
+                            app.ask(for: Wanted(want.ref, part))
+                        } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(part.choiceName).font(.subheadline.weight(.medium)).foregroundStyle(listed ? Palette.muted : Palette.text)
+                                Text(listed ? "On the request list" : part.words ?? "Every season").font(.footnote).foregroundStyle(Palette.muted)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 14).padding(.vertical, 10)
+                            .frame(minHeight: 48)
+                            .background(Palette.surfaceHigh, in: RoundedRectangle(cornerRadius: 12))
+                            .contentShape(RoundedRectangle(cornerRadius: 12))
+                        }
+                        .buttonStyle(PressStyle())
+                        .disabled(busy || listed)
+                    }
+                }
+            }
+        }
     }
 }
 

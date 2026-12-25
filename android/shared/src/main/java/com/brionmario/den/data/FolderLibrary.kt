@@ -4,6 +4,7 @@ import com.brionmario.den.model.EpisodeInfo
 import com.brionmario.den.model.FolderName
 import com.brionmario.den.model.Kind
 import com.brionmario.den.model.PlayTarget
+import com.brionmario.den.model.Release
 import com.brionmario.den.model.StreamCandidate
 import com.brionmario.den.model.TitleDetail
 import com.brionmario.den.model.TitleRef
@@ -299,10 +300,10 @@ class FolderLibrary(
         (state.value.address ?: throw ProviderException.Network()) to (token() ?: throw ProviderException.Network())
 
     /** Asks for a title that isn't in the folder: it goes on the computer's list. */
-    suspend fun request(ref: TitleRef, profile: String = ""): RequestAnswer {
+    suspend fun request(ref: TitleRef, profile: String = "", part: Part = Part()): RequestAnswer {
         val (at, token) = pass()
         val now = synchronized(this) { watching }
-        return FolderServer.request(at, token, ref, profile, now.viewer, now.pass)
+        return FolderServer.request(at, token, ref, profile, now.viewer, now.pass, part)
     }
 
     /** These are here now, so [profile] waits for them no more. */
@@ -398,6 +399,15 @@ class FolderLibrary(
         val own = detail(detail.ref)?.episodes.orEmpty()
         if (detail.ref.kind != Kind.Series || own.isEmpty()) return detail
         return detail.copy(episodes = own.map { mine -> detail.episodes.firstOrNull { it.season == mine.season && it.episode == mine.episode } ?: mine })
+    }
+
+    /** [detail] with the folder's episodes and every other one that is out, which can be asked for. */
+    fun withMissing(detail: TitleDetail, today: String = Release.today()): TitleDetail {
+        if (title(detail.ref.id) == null) return detail
+        val d = narrowed(detail)
+        if (detail.ref.imdbId == null || detail.ref.kind != Kind.Series) return d
+        val here = d.episodes.map { it.season to it.episode }.toSet()
+        return d.copy(episodes = d.episodes + detail.episodes.filter { e -> (e.season to e.episode) !in here && (Release.date(e.released)?.let { it <= today } ?: true) })
     }
 
     companion object {
