@@ -2,6 +2,9 @@ package com.brionmario.den.phone.ui
 
 import android.content.Context
 import android.os.Looper
+import android.view.Gravity
+import android.view.ViewGroup
+import android.widget.FrameLayout
 import android.content.pm.ActivityInfo
 import android.graphics.Typeface
 import android.net.Uri
@@ -13,6 +16,9 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -66,12 +72,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
@@ -100,6 +109,7 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
 import androidx.media3.ui.SubtitleView
+import com.brionmario.den.core.Picture
 import com.brionmario.den.core.Role
 import com.brionmario.den.core.Speed
 import com.brionmario.den.core.Subtitle
@@ -170,7 +180,7 @@ private sealed interface SubtitleSearch {
 
 /**
  * The player, full screen and sideways. Tap shows or hides the controls; a double tap on
- * the left or right half goes back or on 10 seconds. It resumes where you stopped, saves
+ * the left or right half goes back or on 10 seconds; a pinch fills the screen. It resumes where you stopped, saves
  * as it plays, tries the next source when one won't start, skips intros with IntroDB
  * times, and counts down to the next episode.
  */
@@ -266,6 +276,10 @@ fun PlayerScreen(
         .setMediaMetadata(MediaMetadata.Builder().setTitle("${target.title.name} ${target.label}").build())
         .setSubtitleConfigurations(request.folder?.subtitleConfigurations().orEmpty())
         .build()
+
+    // Whether the picture fills the screen, cutting off what doesn't fit, for this video only.
+    var fill by remember { mutableStateOf(false) }
+    var screen by remember { mutableStateOf(IntSize.Zero) }
 
     // How far the subtitles are moved, for this video and these subtitles only.
     var timing by remember { mutableIntStateOf(0) }
@@ -755,6 +769,9 @@ fun PlayerScreen(
                         jump = (if (back) -1 else 1) to ((jump?.second ?: 0) + 1)
                     },
                 )
+            }
+            .pointerInput(finished) {
+                if (!finished) detectPinch { fill = it }
             },
     ) {
         AndroidView(
@@ -767,8 +784,16 @@ fun PlayerScreen(
                     this.player = player
                 }
             },
-            update = { v -> v.subtitleView?.let { styleSubtitles(it, prefs.subtitleStyle, prefs.subtitleSize, lifted = controls) } },
-            modifier = Modifier.fillMaxSize(),
+            update = { v ->
+                // The small window has the video's own shape.
+                val filled = fill && !pip.on
+                v.resizeMode = if (filled) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT
+                v.subtitleView?.let {
+                    keepOnScreen(it, screen.takeIf { filled })
+                    styleSubtitles(it, prefs.subtitleStyle, prefs.subtitleSize, lifted = controls)
+                }
+            },
+            modifier = Modifier.fillMaxSize().onSizeChanged { screen = it },
         )
 
         if ((buffering || trying != null) && !finished) {
@@ -807,6 +832,8 @@ fun PlayerScreen(
                 onTracks = { sheet = Sheet.Tracks },
                 onSpeed = { sheet = Sheet.Speed },
                 onPip = pip.enter,
+                fill = fill,
+                onFill = if (Picture.leavesBars(screen.width, screen.height, shape.first.toFloat() / shape.second)) ({ fill = !fill; interaction++ }) else null,
                 onSources = if (hasSources) ({ toSources() }) else null,
                 onNext = { next?.let { goNext(it) } },
             )
@@ -945,6 +972,28 @@ private class PhoneRenderersFactory(context: Context, private val night: NightAu
             .build()
 }
 
+/** Calls [onFill] as a pinch ends: true when the fingers moved apart, false when together. */
+private suspend fun PointerInputScope.detectPinch(onFill: (Boolean) -> Unit) = awaitEachGesture {
+    awaitFirstDown(requireUnconsumed = false)
+    var zoom = 1f
+    do {
+        val event = awaitPointerEvent()
+        zoom *= event.calculateZoom()
+        // Two fingers never count as a tap.
+        if (event.changes.size > 1) event.changes.forEach { it.consume() }
+    } while (event.changes.any { it.pressed })
+    if (zoom > 1.08f) onFill(true) else if (zoom < 0.92f) onFill(false)
+}
+
+/** The subtitles are inside the picture, which is larger than the [screen] when it fills it: they keep to the screen then. Null for the picture. */
+@OptIn(UnstableApi::class)
+private fun keepOnScreen(view: SubtitleView, screen: IntSize?) {
+    val width = screen?.width ?: ViewGroup.LayoutParams.MATCH_PARENT
+    val height = screen?.height ?: ViewGroup.LayoutParams.MATCH_PARENT
+    if (view.layoutParams.width == width && view.layoutParams.height == height) return
+    view.layoutParams = FrameLayout.LayoutParams(width, height, Gravity.CENTER)
+}
+
 @OptIn(UnstableApi::class)
 private fun styleSubtitles(view: SubtitleView, style: SubtitleStyle, size: SubtitleSize, lifted: Boolean) {
     view.setApplyEmbeddedStyles(false)
@@ -986,6 +1035,9 @@ private fun Controls(
     onSpeed: () -> Unit,
     /** Null on a phone without Picture in Picture. */
     onPip: (() -> Unit)?,
+    fill: Boolean,
+    /** Null when the picture has the screen's shape already. */
+    onFill: (() -> Unit)?,
     /** Null when there are none to change to: a file from the folder and no debrid account. */
     onSources: (() -> Unit)?,
     onNext: () -> Unit,
@@ -996,6 +1048,9 @@ private fun Controls(
             Column(Modifier.weight(1f)) {
                 Text(title, color = Color.White, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 subtitle?.let { Text(it, color = Color.White.copy(alpha = 0.75f), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            }
+            if (onFill != null) {
+                IconButton(onClick = onFill) { AppIcon(if (fill) R.drawable.ic_fit else R.drawable.ic_fill, contentDescription = if (fill) "Fit to screen" else "Fill screen", tint = Color.White) }
             }
             if (onPip != null) IconButton(onClick = onPip) { AppIcon(R.drawable.ic_pip, contentDescription = "Picture in Picture", tint = Color.White) }
         }

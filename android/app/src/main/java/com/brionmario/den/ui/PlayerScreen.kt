@@ -22,7 +22,9 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.composed
 import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.annotation.OptIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -74,6 +76,8 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
@@ -134,6 +138,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
+import com.brionmario.den.core.Picture
 import com.brionmario.den.core.Role
 import com.brionmario.den.core.Subtitle
 import com.brionmario.den.core.SubtitleTiming
@@ -319,6 +324,10 @@ fun PlayerScreen(
                 prepare()
             }
     }
+
+    // Whether the picture fills the screen, cutting off what doesn't fit, for this video only.
+    var fill by remember { mutableStateOf(false) }
+    var screen by remember { mutableStateOf(IntSize.Zero) }
 
     // How far the subtitles are moved, for this video and these subtitles only.
     var timing by remember { mutableIntStateOf(0) }
@@ -1025,8 +1034,8 @@ fun PlayerScreen(
             .focusRequester(rootFocus)
             .focusable(),
     ) {
-        // The video surface, sized to the picture's own shape and centred.
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        // The video surface, in the picture's own shape and centred: whole, or filling the screen.
+        Box(Modifier.fillMaxSize().onSizeChanged { screen = it }, contentAlignment = Alignment.Center) {
             val a = aspect
             if (a != null) {
                 AndroidView(
@@ -1044,7 +1053,7 @@ fun PlayerScreen(
                             })
                         }
                     },
-                    modifier = Modifier.aspectRatio(a),
+                    modifier = if (fill) Modifier.filling(a) else Modifier.aspectRatio(a),
                 )
             }
         }
@@ -1089,6 +1098,8 @@ fun PlayerScreen(
                 onTracks = { overlay = Overlay.Tracks },
                 speed = speed,
                 onSpeed = { overlay = Overlay.Speed },
+                fill = fill,
+                onFill = if (Picture.leavesBars(screen.width, screen.height, aspect)) ({ fill = !fill }) else null,
                 onEpisodes = if (target.title.kind == Kind.Series) onTitle else null,
                 qualityNow = qualityOf(app, stream),
                 onSources = if (hasSources) ({ toSources() }) else null,
@@ -1405,6 +1416,15 @@ private fun styleSubtitles(view: SubtitleView, style: SubtitleStyle, size: Subti
     view.setBottomPaddingFraction(maxOf(lift ?: 0f, SubtitleView.DEFAULT_BOTTOM_PADDING_FRACTION))
 }
 
+/** Covers the whole screen with a picture of the shape [aspect]; what doesn't fit goes past the edges. */
+private fun Modifier.filling(aspect: Float): Modifier = layout { measurable, constraints ->
+    val (width, height) = Picture.filling(constraints.maxWidth, constraints.maxHeight, aspect)
+    val placeable = measurable.measure(Constraints.fixed(width, height))
+    layout(constraints.maxWidth, constraints.maxHeight) {
+        placeable.place((constraints.maxWidth - width) / 2, (constraints.maxHeight - height) / 2)
+    }
+}
+
 /** Space between the subtitles and an overlay under them. */
 private const val SUBTITLE_GAP_DP = 12
 
@@ -1593,6 +1613,9 @@ private fun Controls(
     onTracks: () -> Unit,
     speed: Float,
     onSpeed: () -> Unit,
+    fill: Boolean,
+    /** Null when the picture has the screen's shape already. */
+    onFill: (() -> Unit)?,
     /** Series only: leaves for the show's page and its episodes. */
     onEpisodes: (() -> Unit)?,
     /** The playing source's quality, for the Sources button. */
@@ -1632,6 +1655,10 @@ private fun Controls(
                     ActionPill(R.drawable.ic_speed, "Speed", speedLabel(speed), onSpeed)
                     if (onSources != null) ActionPill(R.drawable.ic_sources, "Sources", qualityNow, onSources)
                     if (onEpisodes != null) ActionPill(R.drawable.ic_episodes, "Episodes", null, onEpisodes)
+                    if (onFill != null) {
+                        // A show with other sources has the fullest row: only the icon fits there.
+                        ActionPill(if (fill) R.drawable.ic_fit else R.drawable.ic_fill, if (fill) "Fit to screen" else "Fill screen", null, onFill, iconOnly = onEpisodes != null && onSources != null)
+                    }
                     if (skip != null) {
                         OutlinedButton(onClick = { onSkip(skip) }) {
                             Icon(painterResource(R.drawable.ic_forward), contentDescription = null, modifier = Modifier.size(18.dp))
@@ -1654,7 +1681,7 @@ private fun Controls(
 
 /** A labelled action under the seek bar, with what is set now beside its name. */
 @Composable
-private fun ActionPill(icon: Int, label: String, value: String?, onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun ActionPill(icon: Int, label: String, value: String?, onClick: () -> Unit, modifier: Modifier = Modifier, iconOnly: Boolean = false) {
     var focused by remember { mutableStateOf(false) }
     Button(
         onClick = onClick,
@@ -1666,7 +1693,8 @@ private fun ActionPill(icon: Int, label: String, value: String?, onClick: () -> 
             focusedContentColor = Palette.onFocus,
         ),
     ) {
-        Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(18.dp))
+        Icon(painterResource(icon), contentDescription = label.takeIf { iconOnly }, modifier = Modifier.size(18.dp))
+        if (iconOnly) return@Button
         Spacer(Modifier.width(10.dp))
         Text(label, maxLines = 1, softWrap = false)
         if (value != null) {
