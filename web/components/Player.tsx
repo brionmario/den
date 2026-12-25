@@ -5,7 +5,7 @@ import { after, label, partway } from '@/lib/folder'
 import { load, store } from '@/lib/found'
 import { converts, USUAL, type About } from '@/lib/plays'
 import { keyFor, useProfiles } from '@/lib/profiles'
-import { beside, inside, pick, type Track } from '@/lib/subtitles'
+import { beside, inside, MOST, move, pick, shift, timing, type Track } from '@/lib/subtitles'
 import { Icon } from './icons'
 
 const vtt = (text: string) => 'WEBVTT\n\n' + text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').replace(/(\d\d:\d\d:\d\d),(\d{3})/g, '$1.$2')
@@ -31,6 +31,11 @@ export function Player({ playing: { title, video, fromStart } }: { playing: Play
   const choice = keyFor(current?.id ?? '', 'subtitles')
   const shown = useRef<string | null>(null)
   const [unread, setUnread] = useState(false)
+  /** The subtitles showing, how far they are moved, and whether the card for that is open. Each video starts on time, and so do other subtitles. */
+  const [showing, setShowing] = useState<string | null>(null)
+  const [moved, setMoved] = useState(0)
+  const [moving, setMoving] = useState(false)
+  const own = useRef(new WeakMap<object, [number, number]>())
   const next = after(title, video)
   const ext = video.item.path.split('.').pop()!.toLowerCase()
   const saved = useRef(0)
@@ -116,6 +121,7 @@ export function Player({ playing: { title, video, fromStart } }: { playing: Play
     const all = [...v.querySelectorAll('track')]
     const on = pick(tracks, navigator.languages, load<string | null>(choice, null))
     shown.current = on?.src ?? null
+    setShowing(shown.current)
     if (on) {
       for (const t of Array.from(v.textTracks)) t.mode = 'disabled'
       all[tracks.indexOf(on)].track.mode = 'showing'
@@ -126,11 +132,24 @@ export function Player({ playing: { title, video, fromStart } }: { playing: Play
       if ((now?.src ?? null) === shown.current) return
       shown.current = now?.src ?? null
       setUnread(false)
+      setShowing(shown.current)
+      setMoved(0)
+      if (!now) setMoving(false)
       store(choice, now?.lang ?? 'off')
     }
     v.textTracks.addEventListener('change', changed)
     return () => v.textTracks.removeEventListener('change', changed)
   }, [tracks, choice])
+
+  // The lines are there once their file has loaded, which can be after they were moved.
+  useEffect(() => {
+    const file = view.current!.querySelectorAll('track')[tracks.findIndex((t) => t.src === showing)]
+    if (!file) return
+    const place = () => { if (file.track.cues) shift(Array.from(file.track.cues), own.current, moved) }
+    place()
+    file.addEventListener('load', place)
+    return () => file.removeEventListener('load', place)
+  }, [tracks, showing, moved])
 
   useEffect(() => {
     if (how) return
@@ -186,9 +205,18 @@ export function Player({ playing: { title, video, fromStart } }: { playing: Play
       <div className="controls">
         <button className="round" aria-label="Close" onClick={close}><Icon name="close" /></button>
         <p>{[title.name, label(video)].filter(Boolean).join(' · ')}</p>
+        {showing !== null && <button className="round" aria-label="Subtitle timing" title="Subtitle timing" aria-expanded={moving} onClick={() => setMoving(!moving)}><Icon name="timing" /></button>}
         {next && <button className="quiet" onClick={() => { save(); goOn() }}>Next episode</button>}
       </div>
       {(problem || unread) && <p className="error" role="alert">{problem || "These subtitles couldn't be read."}</p>}
+      {moving && showing !== null && (
+        <section className="timing" aria-label="Subtitle timing">
+          <button className="quiet" disabled={moved <= -MOST} onClick={() => setMoved(move(moved, -1))}>Earlier</button>
+          <b role="status">{timing(moved)}</b>
+          <button className="quiet" disabled={moved >= MOST} onClick={() => setMoved(move(moved, 1))}>Later</button>
+          <button className="quiet" disabled={!moved} onClick={() => setMoved(0)}>Reset</button>
+        </section>
+      )}
       <video
         ref={view} src={how === 'file' ? `${file}/video.${encodeURIComponent(ext)}` : undefined} controls playsInline autoPlay preload="metadata"
         onLoadedMetadata={(e) => { if (start.current) e.currentTarget.currentTime = start.current.at }}

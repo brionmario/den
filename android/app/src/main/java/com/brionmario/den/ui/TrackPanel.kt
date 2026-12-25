@@ -55,6 +55,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.FilterChip
 import com.brionmario.den.core.Subtitle
+import com.brionmario.den.core.SubtitleTiming
 import com.brionmario.den.core.languageName
 import com.brionmario.den.sound.NIGHT_MODE_HELP
 
@@ -99,6 +100,9 @@ fun TracksPanel(
     nightNote: String?,
     onNight: () -> Unit,
     onSearch: () -> Unit,
+    /** How far the subtitles are moved, or null while they are off. */
+    timingLabel: String?,
+    onTiming: () -> Unit,
     onStyle: () -> Unit,
 ) {
     Box(Modifier.fillMaxSize().background(Color(0xDB08090C))) {
@@ -136,6 +140,7 @@ fun TracksPanel(
                         }
                         item { PanelLine() }
                         item { PanelRow(R.drawable.ic_search, "Find more online", "OpenSubtitles", Modifier, onSearch) }
+                        if (timingLabel != null) item { PanelRow(R.drawable.ic_history, "Timing", timingLabel, Modifier, onTiming) }
                         item { PanelRow(R.drawable.ic_captions, "Style", styleLabel, Modifier, onStyle) }
                     }
                 }
@@ -199,7 +204,10 @@ fun SpeedPanel(speed: Float, note: String?, firstFocus: FocusRequester, onStep: 
                 if (note == null) Text("Sound keeps its pitch", style = MaterialTheme.typography.bodySmall, color = Palette.muted)
             }
             if (note != null) Text(note, style = MaterialTheme.typography.bodyMedium, color = Palette.muted)
-            SpeedStepper(speed, Modifier.focusRequester(firstFocus), onStep, onDone)
+            Stepper(
+                speedLabel(speed), "Slower", "Faster", speed > Speed.MIN, speed < Speed.MAX,
+                Modifier.focusRequester(firstFocus), { onStep(Speed.step(speed, it)) }, onDone,
+            )
             SpeedScale(speed)
             Text("◀ ▶ slower or faster by 0.05  ·  ▼ quick choices", style = MaterialTheme.typography.bodySmall, color = Palette.muted)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -216,9 +224,40 @@ fun SpeedPanel(speed: Float, note: String?, firstFocus: FocusRequester, onStep: 
     }
 }
 
-/** The speed between − and +. Focused, Left and Right step it by 0.05 and OK closes the panel. */
+/**
+ * How far the subtitles are moved, small in the top corner so the picture and the subtitles stay in view.
+ * Left and Right move them by a quarter of a second, OK closes, and Down reaches Reset.
+ */
 @Composable
-private fun SpeedStepper(speed: Float, modifier: Modifier, onStep: (Float) -> Unit, onDone: () -> Unit) {
+fun TimingPanel(ms: Int, firstFocus: FocusRequester, onStep: (Int) -> Unit, onDone: () -> Unit) {
+    Box(Modifier.fillMaxSize().padding(top = 40.dp, end = 48.dp), contentAlignment = Alignment.TopEnd) {
+        Column(
+            Modifier.width(356.dp).background(Palette.panel.copy(alpha = 0.94f), RoundedCornerShape(14.dp)).padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text("Subtitle timing", style = MaterialTheme.typography.titleLarge, color = Palette.text)
+            Stepper(
+                SubtitleTiming.label(ms), "Earlier", "Later", ms > -SubtitleTiming.MOST_MS, ms < SubtitleTiming.MOST_MS,
+                Modifier.focusRequester(firstFocus), { onStep(SubtitleTiming.move(ms, it)) }, onDone,
+            )
+            Text("◀ earlier  ·  ▶ later  ·  OK when they match", style = MaterialTheme.typography.bodySmall, color = Palette.muted)
+            OutlinedButton(onClick = { onStep(0) }) { Text("Reset") }
+        }
+    }
+}
+
+/** A value between − and +. Focused, Left and Right step it and OK closes the panel. */
+@Composable
+private fun Stepper(
+    label: String,
+    less: String,
+    more: String,
+    canLess: Boolean,
+    canMore: Boolean,
+    modifier: Modifier,
+    onStep: (Int) -> Unit,
+    onDone: () -> Unit,
+) {
     var focused by remember { mutableStateOf(false) }
     val content = if (focused) Palette.onFocus else Palette.text
     Row(
@@ -230,8 +269,8 @@ private fun SpeedStepper(speed: Float, modifier: Modifier, onStep: (Float) -> Un
             .onKeyEvent { event ->
                 if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
                 when (event.key) {
-                    Key.DirectionLeft -> { onStep(Speed.step(speed, -1)); true }
-                    Key.DirectionRight -> { onStep(Speed.step(speed, 1)); true }
+                    Key.DirectionLeft -> { onStep(-1); true }
+                    Key.DirectionRight -> { onStep(1); true }
                     Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> { onDone(); true }
                     else -> false
                 }
@@ -240,9 +279,9 @@ private fun SpeedStepper(speed: Float, modifier: Modifier, onStep: (Float) -> Un
             .padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        StepMark(R.drawable.ic_remove, "Slower", content, enabled = speed > Speed.MIN)
-        Text(speedLabel(speed), style = MaterialTheme.typography.titleLarge, color = content, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
-        StepMark(R.drawable.ic_add, "Faster", content, enabled = speed < Speed.MAX)
+        StepMark(R.drawable.ic_remove, less, content, enabled = canLess)
+        Text(label, style = MaterialTheme.typography.titleLarge, color = content, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
+        StepMark(R.drawable.ic_add, more, content, enabled = canMore)
     }
 }
 

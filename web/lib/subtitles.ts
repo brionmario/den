@@ -48,3 +48,19 @@ export function pick(tracks: Track[], languages: readonly string[], last: string
   }
   return null
 }
+
+/** How far subtitles are moved, in milliseconds: later when above 0, earlier when below. In steps of a quarter of a
+    second, up to 30 s. The rules and words are those of SubtitleTiming.swift and SubtitleTiming.kt: change the three together. */
+export const MOST = 30_000
+export const move = (ms: number, steps: number) => Math.min(Math.max(ms + steps * 250, -MOST), MOST)
+export const timing = (ms: number) => (ms === 0 ? 'On time' : `${Math.abs(ms) / 1000} s ${ms > 0 ? 'later' : 'earlier'}`)
+
+/** Moves lines `ms` away from their own times, which `own` keeps, so moving them again never adds up. */
+export function shift(cues: Iterable<{ startTime: number; endTime: number }>, own: WeakMap<object, [number, number]>, ms: number) {
+  for (const cue of cues) {
+    const [start, end] = own.get(cue) ?? [cue.startTime, cue.endTime]
+    own.set(cue, [start, end])
+    cue.startTime = Math.max(0, start + ms / 1000)
+    cue.endTime = Math.max(0, end + ms / 1000)
+  }
+}

@@ -116,6 +116,7 @@ struct PlayerScreen: View {
                     }
                 }
                 .exclusively(before: TapGesture().onEnded {
+                    if model.showTiming { return model.showTiming = false }
                     switch model.overlay {
                     case .none, .skip, .skipped: model.showControls()
                     case .controls: model.overlay = .none
@@ -183,6 +184,10 @@ struct PlayerScreen: View {
                 EmptyView()
             }
 
+            if model.showTiming {
+                SubtitleTimingCard(ms: model.timing, move: model.setTiming) { model.showTiming = false }
+            }
+
             sourceNote(model)
                 .padding(.top, 24).padding(.trailing, 24)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
@@ -213,7 +218,7 @@ private struct PlayerSubtitles: View {
         WithPerceptionTracking {
             SubtitleOverlay(
                 cues: model.cues,
-                time: model.sourceTime,
+                time: model.sourceTime - Double(model.timing) / 1000,
                 style: model.prefs.subtitleStyle,
                 size: model.prefs.subtitleSize,
                 lift: lift

@@ -89,6 +89,9 @@ struct PlayerScreen: View {
                             ClassicControls(model: model)
                                 .transition(.opacity)
                         }
+                        if model.showTiming {
+                            SubtitleTimingCard(ms: model.timing, move: model.setTiming) { model.showTiming = false }
+                        }
                         if model.upNext, let label = model.nextLabel, let next = model.next {
                             ClassicUpNext(label: label, seconds: model.upNextLeft) { model.goNext(next) } dismiss: { model.dismissUpNext() }
                                 .padding(32)
@@ -150,6 +153,7 @@ struct PlayerScreen: View {
                 }
             }
             .onTapGesture {
+                if model.showTiming { return model.showTiming = false }
                 withAnimation(.easeOut(duration: 0.2)) { model.controls.toggle() }
                 model.touch()
             }
@@ -233,6 +237,10 @@ private struct ClassicControls: View {
                         if model.subtitle == s { Label(name, systemImage: "checkmark") } else { Text(name) }
                     }
                 }
+            }
+            if model.subtitle != nil {
+                Divider()
+                Button { model.openTiming() } label: { Label("Timing", systemImage: "clock.arrow.circlepath") }
             }
         } label: { menuLabel(model.subtitle == nil ? "captions.bubble" : "captions.bubble.fill") }
         .accessibilityLabel("Subtitles")

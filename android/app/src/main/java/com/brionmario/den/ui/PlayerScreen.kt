@@ -136,6 +136,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import com.brionmario.den.core.Role
 import com.brionmario.den.core.Subtitle
+import com.brionmario.den.core.SubtitleTiming
 import com.brionmario.den.core.Target
 import com.brionmario.den.core.carryTracks
 import com.brionmario.den.core.languageName
@@ -147,7 +148,7 @@ import com.brionmario.den.core.qualifiesWatched
 
 /** What is drawn over the video. */
 /** Skip: a skip button over the video. Skipped: the note after a part was skipped automatically. */
-private enum class Overlay { None, Controls, Info, Tracks, Speed, Search, UpNext, Skip, Skipped }
+private enum class Overlay { None, Controls, Info, Tracks, Speed, Timing, Search, UpNext, Skip, Skipped }
 
 private const val SEEK_STEP_MS = 10_000L
 private const val CONTROLS_TIMEOUT_MS = 5_000L
@@ -270,6 +271,7 @@ fun PlayerScreen(
     val actionFocus = remember { FocusRequester() }
     val tracksFocus = remember { FocusRequester() }
     val speedFocus = remember { FocusRequester() }
+    val timingFocus = remember { FocusRequester() }
     val searchFocus = remember { FocusRequester() }
     val upNextFocus = remember { FocusRequester() }
     val skipFocus = remember { FocusRequester() }
@@ -316,6 +318,13 @@ fun PlayerScreen(
                 playWhenReady = true
                 prepare()
             }
+    }
+
+    // How far the subtitles are moved, for this video and these subtitles only.
+    var timing by remember { mutableIntStateOf(0) }
+    fun setTiming(ms: Int) {
+        timing = ms
+        renderers.subtitleDelay.ms = ms
     }
 
     val soundAsItIs by renderers.audioSink.asItIs.collectAsState()
@@ -403,6 +412,8 @@ fun PlayerScreen(
 
     fun selectSubtitle(key: Long?) {
         val t = tracks.firstOrNull { it.track.id == key && it.track.role == Role.SUBTITLE }
+        // Other subtitles have a timing of their own.
+        if (t != null && !t.track.selected) setTiming(0)
         val b = player.trackSelectionParameters.buildUpon().clearOverridesOfType(C.TRACK_TYPE_TEXT)
         if (t == null) {
             b.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
@@ -874,6 +885,7 @@ fun PlayerScreen(
                 overlay == Overlay.Info -> infoFocus.requestFocus()
                 overlay == Overlay.Tracks -> tracksFocus.requestWhenComposed()
                 overlay == Overlay.Speed -> speedFocus.requestWhenComposed()
+                overlay == Overlay.Timing -> timingFocus.requestWhenComposed()
                 overlay == Overlay.UpNext -> upNextFocus.requestWhenComposed()
                 overlay == Overlay.Skip || overlay == Overlay.Skipped -> skipFocus.requestWhenComposed()
                 overlay == Overlay.Search -> Unit
@@ -937,7 +949,7 @@ fun PlayerScreen(
             finished -> onExit()
             // One Back opens the title panel, controls showing or not; its Resume returns.
             overlay == Overlay.Controls -> openInfo()
-            overlay == Overlay.Tracks || overlay == Overlay.Speed -> overlay = Overlay.None
+            overlay == Overlay.Tracks || overlay == Overlay.Speed || overlay == Overlay.Timing -> overlay = Overlay.None
             overlay == Overlay.Search -> overlay = Overlay.Tracks
             overlay == Overlay.UpNext -> {
                 upNextDismissed = true
@@ -976,7 +988,7 @@ fun PlayerScreen(
                         interaction++
                         false
                     }
-                    Overlay.Info, Overlay.Tracks, Overlay.Speed, Overlay.Search, Overlay.UpNext -> false
+                    Overlay.Info, Overlay.Tracks, Overlay.Speed, Overlay.Timing, Overlay.Search, Overlay.UpNext -> false
                     // One button (OK presses it): Left/Right still seek and Up/Down show the
                     // controls. The credits' two buttons take Left/Right to move between them.
                     Overlay.Skip, Overlay.Skipped -> {
@@ -1107,6 +1119,8 @@ fun PlayerScreen(
                         overlay = Overlay.Search
                         if (search !is SubtitleSearch.Found) runSearch()
                     },
+                    timingLabel = if (subs.any { it.selected }) SubtitleTiming.label(timing) else null,
+                    onTiming = { overlay = Overlay.Timing },
                     onStyle = {
                         app.settings.update { p ->
                             p.copy(subtitleStyle = if (p.subtitleStyle == SubtitleStyle.Shadow) SubtitleStyle.Box else SubtitleStyle.Shadow)
@@ -1122,6 +1136,7 @@ fun PlayerScreen(
                 onPick = { setSpeed(it, close = true) },
                 onDone = { overlay = Overlay.None },
             )
+            Overlay.Timing -> TimingPanel(timing, timingFocus, onStep = ::setTiming, onDone = { overlay = Overlay.None })
             Overlay.Search -> SubtitleSearchPanel(
                 what = episodeLine(target, detail)?.let { "${target.title.name}  ·  ${it.substringBefore("  ·  ")}" } ?: target.title.name,
                 languages = prefs.subtitleLanguages.joinToString(", ") { languageName(it) ?: it },

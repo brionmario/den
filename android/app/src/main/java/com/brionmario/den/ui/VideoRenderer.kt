@@ -2,6 +2,7 @@ package com.brionmario.den.ui
 
 import android.content.Context
 import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import androidx.media3.common.util.UnstableApi
@@ -12,8 +13,11 @@ import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.mediacodec.MediaCodecAdapter
 import androidx.media3.exoplayer.mediacodec.MediaCodecInfo
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
+import androidx.media3.exoplayer.text.TextOutput
 import androidx.media3.exoplayer.video.MediaCodecVideoRenderer
 import androidx.media3.exoplayer.video.VideoRendererEventListener
+import com.brionmario.den.player.SubtitleDelay
+import com.brionmario.den.player.moveSubtitles
 import com.brionmario.den.sound.NightAudioProcessor
 
 /** How long the video decoder waits for the player's surface before it starts without one. */
@@ -29,6 +33,9 @@ internal class DenRenderersFactory(context: Context) : DefaultRenderersFactory(c
     /** Night mode, in the way of all sound decoded here. */
     val night = NightAudioProcessor()
 
+    /** How far the subtitles are moved. */
+    val subtitleDelay = SubtitleDelay()
+
     /** Set when the player is built: decodes Dolby and DTS sound while the speed isn't Normal or night mode is on. */
     lateinit var audioSink: SpeedAudioSink
         private set
@@ -41,6 +48,11 @@ internal class DenRenderersFactory(context: Context) : DefaultRenderersFactory(c
                 .setAudioProcessors(arrayOf(night))
                 .build(),
         ).also { audioSink = it }
+
+    override fun buildTextRenderers(context: Context, output: TextOutput, outputLooper: Looper, extensionRendererMode: Int, out: ArrayList<Renderer>) {
+        super.buildTextRenderers(context, output, outputLooper, extensionRendererMode, out)
+        out.moveSubtitles(subtitleDelay)
+    }
 
     override fun buildVideoRenderers(
         context: Context,
