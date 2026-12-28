@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { Accents } from '@/components/home/accents';
 import { Pairing } from '@/components/home/pairing';
 import { Setup } from '@/components/home/setup';
+import css from '@/components/home/setup.module.css';
 import { Sources } from '@/components/home/sources';
 import { Stage } from '@/components/home/stage';
 import { DenLogo } from '@/components/logo';
@@ -43,25 +44,25 @@ export default function Home() {
         </div>
       </section>
 
-      <Setup />
-
-      <footer className="border-t border-fd-border text-sm text-fd-muted-foreground">
-        <div className={`${wrap} flex flex-wrap items-center justify-between gap-x-8 gap-y-5 py-10`}>
-          <DenLogo height={30} className="text-fd-foreground" />
-          <nav aria-label="Footer" className="flex flex-wrap gap-x-6 gap-y-3">
-            <Link href="/docs" className="hover:text-fd-foreground">Documentation</Link>
-            <Link href="/docs/roadmap" className="hover:text-fd-foreground">Roadmap</Link>
-            <a href={repo} className="hover:text-fd-foreground">GitHub</a>
-            <a href={`${repo}/blob/main/LICENSE`} className="hover:text-fd-foreground">Apache 2.0 License</a>
-          </nav>
-          <span className="inline-flex items-center gap-1.5">
-            Made with
-            <Heart className="size-4 fill-fd-primary text-fd-primary" aria-label="love" />
-            by
-            <a href="https://github.com/brionmario" className="text-fd-foreground hover:text-fd-primary">Brion Mario</a>
-          </span>
-        </div>
-      </footer>
+      <Setup>
+        <footer className={`dark ${css.footer} text-sm text-fd-muted-foreground`}>
+          <div className={`${wrap} flex flex-wrap items-center justify-between gap-x-8 gap-y-5 py-10`}>
+            <DenLogo height={30} className="text-fd-foreground" />
+            <nav aria-label="Footer" className="flex flex-wrap gap-x-6 gap-y-3">
+              <Link href="/docs" className="hover:text-fd-foreground">Documentation</Link>
+              <Link href="/docs/roadmap" className="hover:text-fd-foreground">Roadmap</Link>
+              <a href={repo} className="hover:text-fd-foreground">GitHub</a>
+              <a href={`${repo}/blob/main/LICENSE`} className="hover:text-fd-foreground">Apache 2.0 License</a>
+            </nav>
+            <span className="inline-flex items-center gap-1.5">
+              Made with
+              <Heart className="size-4 fill-fd-primary text-fd-primary" aria-label="love" />
+              by
+              <a href="https://github.com/brionmario" className="text-fd-foreground hover:text-fd-primary">Brion Mario</a>
+            </span>
+          </div>
+        </footer>
+      </Setup>
     </div>
   );
 }

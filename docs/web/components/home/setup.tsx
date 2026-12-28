@@ -2,7 +2,7 @@
 
 import { ArrowRight, House, Laptop, Smartphone, Tablet, Tv, type LucideIcon } from 'lucide-react';
 import Link from 'next/link';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Cover } from './cover';
 import css from './setup.module.css';
 import type { TitleKey } from './titles';
@@ -23,10 +23,11 @@ const WALL: TitleKey[][] = [
   ['severance', 'general', 'xfiles', 'friday', 'breaking', 'topgun', 'sherlock', 'interstellar', 'tlou', 'charade'],
   ['avatar', 'kid', 'jurassic', 'haunted', 'office', 'gladiator', 'goldrush', 'stranger', 'friday', 'pitt'],
   ['matrix', 'sherlock', 'barbie', 'charade', 'odyssey', 'titanic', 'general', 'lost', 'oppenheimer', 'thrones'],
+  ['stranger', 'jaws', 'severance', 'goldrush', 'interstellar', 'friends', 'kid', 'dune', 'sherlock', 'barbie'],
 ];
 
-/** The commands to set Den up, in front of a wall of covers. */
-export function Setup() {
+/** The commands to set Den up, in front of a wall of covers. The wall goes on behind the page's footer, given as `children`. */
+export function Setup({ children }: { children: ReactNode }) {
   const [picked, setPicked] = useState(0);
   const [copied, setCopied] = useState('');
   const way = WAYS[picked];
@@ -42,28 +43,31 @@ export function Setup() {
   };
 
   return (
-    <section id="get-started" className={css.setup}>
+    <div className={css.end}>
       <div className={css.wall} aria-hidden>
         {WALL.map((names, i) => <div key={i}>{names.map((name) => <Cover key={name} name={name} className={css.cover} lazy />)}</div>)}
       </div>
-      <h2>Ready before the popcorn.</h2>
-      <p>There is nothing to download yet: one command builds Den from its source, and asks before it installs anything.</p>
-      <div role="group" aria-label="Where to put Den" className={css.ways}>
-        {WAYS.map(({ label, icon: Icon }, i) => (
-          <button key={label} type="button" aria-pressed={i === picked} onClick={() => setPicked(i)}><Icon size={18} aria-hidden />{label}</button>
-        ))}
-      </div>
-      <div className={css.window}>
-        <div className={css.dots} aria-hidden><i /><i /><i /></div>
-        {way.commands.map((command) => (
-          <div key={command} className={css.command}>
-            <code>{command}</code>
-            <button type="button" onClick={() => copy(command)} aria-label={copied === command ? 'Copied' : `Copy ${command}`}>{copied === command ? 'Copied' : 'Copy'}</button>
-          </div>
-        ))}
-      </div>
-      <p className={css.hint}>{way.hint}</p>
-      <Link href="/docs/getting-started">Read the full steps <ArrowRight size={17} aria-hidden /></Link>
-    </section>
+      <section id="get-started" className={css.setup}>
+        <h2>Ready before the popcorn.</h2>
+        <p>There is nothing to download yet: one command builds Den from its source, and asks before it installs anything.</p>
+        <div role="group" aria-label="Where to put Den" className={css.ways}>
+          {WAYS.map(({ label, icon: Icon }, i) => (
+            <button key={label} type="button" aria-pressed={i === picked} onClick={() => setPicked(i)}><Icon size={18} aria-hidden />{label}</button>
+          ))}
+        </div>
+        <div className={css.window}>
+          <div className={css.dots} aria-hidden><i /><i /><i /></div>
+          {way.commands.map((command) => (
+            <div key={command} className={css.command}>
+              <code>{command}</code>
+              <button type="button" onClick={() => copy(command)} aria-label={copied === command ? 'Copied' : `Copy ${command}`}>{copied === command ? 'Copied' : 'Copy'}</button>
+            </div>
+          ))}
+        </div>
+        <p className={css.hint}>{way.hint}</p>
+        <Link href="/docs/getting-started">Read the full steps <ArrowRight size={17} aria-hidden /></Link>
+      </section>
+      {children}
+    </div>
   );
 }

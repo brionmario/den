@@ -1,6 +1,7 @@
 /* A cinema with the lights down, by day and by night. */
-.setup { position: relative; isolation: isolate; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 100svh; padding: 104px clamp(16px, 3vw, 32px) 72px; overflow: hidden; background: #0a090d; color: #f7f5fa; text-align: center; }
-.setup::before { content: ''; position: absolute; z-index: -1; inset: 0; background: radial-gradient(ellipse 62% 58% at 50% 50%, #0a090df7 45%, #0a090d8c 100%); }
+.end { position: relative; isolation: isolate; overflow: hidden; background: #0a090d; color: #f7f5fa; }
+.end::before { content: ''; position: absolute; z-index: -1; inset: 0; background: radial-gradient(ellipse 62% 58% at 50% 50%, #0a090df7 45%, #0a090d8c 100%); }
+.setup { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 100svh; padding: 104px clamp(16px, 3vw, 32px) 72px; text-align: center; }
 .setup h2 { max-width: 1180px; font-size: clamp(2.6rem, 6.6vw, 5.75rem); font-weight: 600; line-height: 1.02; letter-spacing: -0.035em; }
 .setup p { max-width: 34em; margin-top: 20px; font-size: clamp(1rem, 1.5vw, 1.25rem); color: #cfc9d8; text-wrap: balance; }
 .setup .hint { min-height: 3em; margin-top: 18px; font-size: 1rem; }
@@ -13,6 +14,10 @@
 .wall > div:nth-child(even) { animation-direction: alternate-reverse; }
 .cover { flex: none; width: clamp(150px, 16vw, 260px); }
 @keyframes drift { from { transform: translateX(-60px); } to { transform: translateX(60px); } }
+
+/* The covers go on behind the footer, out of focus. The blur starts above it and grows, so there is no edge. */
+.footer { position: relative; }
+.footer::before { content: ''; position: absolute; z-index: -1; inset: -120px 0 0; background: #0a090d80; backdrop-filter: blur(24px); mask-image: linear-gradient(transparent, #000 120px); pointer-events: none; }
 
 .ways { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 36px; }
 .ways button { display: inline-flex; align-items: center; gap: 9px; min-height: 48px; padding: 0 20px 0 16px; border: 1px solid #ffffff3d; border-radius: 99px; background: #17141dcc; font-size: 15px; font-weight: 500; cursor: pointer; transition: background 0.2s, color 0.2s; }
