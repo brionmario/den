@@ -26,8 +26,11 @@ export interface Request { id: string
   note?: string
   /** The last percentage the script printed, while it runs. */
   progress?: number
-  /** What the movie store says of its download, while it runs: bytes, bytes a second, and the program that downloads it. */
-  going?: { percent?: number; size?: number; speed?: number; upload?: number; peers?: number; using?: string }
+  /** What the movie store says of its download, while it runs: bytes, bytes a second, how many it is connected to and how many have
+   *  all of it, what holds it up, and the program that downloads it. */
+  going?: { percent?: number; size?: number; speed?: number; upload?: number; peers?: number; seeders?: number; doing?: string; using?: string
+    /** Its speed limits, and which buttons it can have. */
+    down?: number; up?: number; can?: ('pause' | 'check' | 'peers' | 'limits')[] }
   /** When a failed one is tried again. */
   next?: number
   /** What the movie store has, when it can't decide. */

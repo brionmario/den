@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { left, ownPage, size, stage } from './downloads.ts'
+import { left, limit, ownPage, size, stage } from './downloads.ts'
 
 test('sizes', () => {
   assert.deepEqual([0, 1500, 999_600, 3.14e6, 42e6, 999.6e6, 8.24e9, 1.52e12].map(size), ['0 KB', '2 KB', '1.0 MB', '3.1 MB', '42 MB', '1.0 GB', '8.2 GB', '1.5 TB'])
@@ -13,6 +13,20 @@ test('what a download is doing', () => {
   assert.deepEqual(words({ state: 'working', progress: 100 }), ['Adding it to your folder', null])
   assert.deepEqual(words({ state: 'waiting' }), ['Waiting', null])
   assert.deepEqual(words({ state: 'waiting', next: 5 }), ['Tries again soon', null])
+})
+test('what holds a download up', () => {
+  const at = (doing: string, progress?: number) => { const s = stage({ state: 'working', progress, going: { doing } }); return [s.words, s.tone, s.percent] }
+  assert.deepEqual(at('finding'), ['Finding peers', '', null])
+  assert.deepEqual(at('queued', 0), ['Waiting for its turn', '', 0])
+  assert.deepEqual(at('checking', 20), ['Checking what it has', '', 20])
+  assert.deepEqual(at('stalled', 42), ['Nothing is coming in', ' warn', 42])
+  assert.deepEqual(at('stalled', 100), ['Adding it to your folder', ' ok', null])
+  assert.deepEqual(at('paused', 42), ['Paused', '', 42])
+  assert.deepEqual(at('other', 42), ['Getting it', ' ok', 42])
+})
+test('a speed limit', () => {
+  assert.deepEqual(['', ' ', '500', '1'].map(limit), [null, null, 500_000, 1000])
+  assert.deepEqual(['0', '-5', '1.5', 'fast', '1e12'].map(limit), [undefined, undefined, undefined, undefined, undefined])
 })
 test('the page of what downloads it', () => {
   assert.equal(ownPage('Transmission', 'localhost'), 'http://localhost:9091/transmission/web/')

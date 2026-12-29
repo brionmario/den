@@ -1162,7 +1162,7 @@ class WorkerTest(unittest.TestCase):
         self.provider(f"""import os, time
 from den_provider import progress
 def run(ask, save):
-    progress(42.5, size=5000, speed=300, peers=7, using="Transmission")
+    progress(42.5, size=5000, speed=300, peers=7, seeders=3, doing="stalled", using="Transmission")
     while not os.path.exists({str(go)!r}):
         time.sleep(0.02)
 """)
@@ -1171,10 +1171,62 @@ def run(ask, save):
         phone = {"id": "Phone", "name": "Phone"}
         self.config.requests.add({"id": "tt1", "kind": "movie", "name": "Film"}, phone)
         self.wait(lambda: self.config.requests.shown()[0].get("going") and self.config.requests.shown()[0].get("progress") == 42)
-        self.assertEqual(self.config.requests.shown()[0]["going"], {"percent": 42, "size": 5000, "speed": 300, "peers": 7, "using": "Transmission"})
+        self.assertEqual(self.config.requests.shown()[0]["going"], {"percent": 42, "size": 5000, "speed": 300, "peers": 7, "seeders": 3, "doing": "stalled", "using": "Transmission"})
         self.assertEqual(self.config.requests.queue(phone), [{"id": "tt1", "state": "working", "progress": 42, "mine": True}])
         go.touch()
         self.assertNotIn("going", self.until("missing")[0])
+
+    def test_a_download_is_paused_and_limited_from_the_admin_page(self):
+        self.provider("""import time
+from den_provider import orders, progress
+def run(ask, save):
+    doing, limits = None, {}
+    while True:
+        for order in orders():
+            if order["do"] == "limits":
+                limits = {"down": order["down"], "up": order["up"]}
+            elif order["do"] == "peers":
+                return
+            else:
+                doing = "paused" if order["do"] == "pause" else None
+        progress(5, doing=doing, can=("pause", "limits") if ask["query"] == "Film" else ("peers",), **limits)
+        time.sleep(0.02)
+""")
+        self.begin("echo Nowhere.; exit 75", titles=())
+        self.config.provider = "mine"
+        requests, phone = self.config.requests, {"id": "Phone", "name": "Phone"}
+        requests.add({"id": "tt1", "kind": "movie", "name": "Film"}, phone)
+        going = lambda: requests.shown()[0].get("going", {})
+        self.wait(lambda: going().get("can") == ["pause", "limits"])
+        requests.control({"id": "tt1", "do": "pause"})
+        self.wait(lambda: going().get("doing") == "paused")
+        requests.control({"id": "tt1", "do": "limits", "down": 2000000, "up": None})
+        self.wait(lambda: going().get("down") == 2000000)
+        requests.control({"id": "tt1", "do": "resume"})
+        self.wait(lambda: "doing" not in going())
+        for bad in ({"id": "tt1", "do": "check"}, {"id": "tt2", "do": "pause"}, {"id": "tt1", "do": "delete"}, {"id": "tt1", "do": "limits", "down": 5}):
+            with self.assertRaises(den_admin.ServiceError):
+                requests.control(bad)
+        self.assertIn("The admin page paused it.", [r["text"] for r in self.config.log.list()])
+        requests.remove(["tt1"])
+
+    def test_time_paused_does_not_count(self):
+        go = self.base / "go"
+        self.provider(f"""import os, time
+from den_provider import progress
+def run(ask, save):
+    progress(5, doing="paused")
+    while not os.path.exists({str(go)!r}):
+        time.sleep(0.02)
+""")
+        self.begin("echo Nowhere.; exit 75", titles=())
+        self.config.provider, self.worker.limit = "mine", 2
+        self.config.requests.add({"id": "tt1", "kind": "movie", "name": "Film"}, {"id": "Phone", "name": "Phone"})
+        self.wait(lambda: self.config.requests.shown()[0].get("going"))
+        time.sleep(2.5)
+        self.assertEqual(self.config.requests.shown()[0]["state"], "working")
+        go.touch()
+        self.assertNotIn("too long", self.until("missing")[0]["note"])
 
     def test_one_waiting_to_be_tried_again_does_not_hold_up_the_rest(self):
         self.begin('[ "$DEN_ID" = tt1 ]', ["Bad", "Good"], pauses=(60,))

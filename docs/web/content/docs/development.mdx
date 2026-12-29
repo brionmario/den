@@ -150,9 +150,12 @@ has no focus handling to keep.
   settle whether it is a movie or a show (`really()`). The request then has `became`, the path of its first file, so the apps can say
   that one is ready. Its folder can have no IMDb ID, so `Accounts.passes` records who has it before anything is saved: otherwise a private account's would be on everyone's list. `atOnce` in
   the settings (1 to 10, 2 at first) is how many requests run at a time, each in its own thread, process and work folder.
-  A provider says how a download is doing with `progress()` from `den_provider.py`: a percentage, size, speed, peers and
-  `using`, the name of what downloads it. The page shows only what is given. It prints the
+  A provider says how a download is doing with `progress()` from `den_provider.py`: a percentage, size, speed, peers, seeders,
+  `doing`, one of the words in `DOING` for what holds it up, and `using`, the name of what downloads it. The page shows only what is given. It prints the
   line for Logs and the apps, and leaves the numbers in the file in `DEN_GOING`, which `den_worker.py` reads into the request's `going`.
+  With `can` it says which buttons the page may show. What is pressed goes the other way: `POST /admin/api/request-control` with `{id, do}`, and
+  `down` and `up` for limits, is checked by `order()`, and `Worker.order` adds it as a line to the file in `DEN_ORDERS`, which the provider reads with
+  `orders()`. `CAN` has the orders. Den never talks to the program itself. Time spent `paused` doesn't count towards a run's limit.
   Only the admin's Downloads page shows those (`Downloads.tsx`, `lib/downloads.ts`), from `GET /admin/api/downloads` every 2 seconds; `GET /api/requests` never has them.
   What it prints goes to Logs through `den_log.Output`,
   and the comment in `default/provider.py` has the rules for that: change them together. The admin page picks one by name and can't add one,

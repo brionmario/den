@@ -79,9 +79,10 @@ key can be in it.
 #   progress(42, size=5e9, speed=3e6)          the same, and shows the size and speed on the admin page under Downloads
 #
 #   - Prefer progress() for a download, after `from den_provider import progress`. All of it is optional: the percentage, then
-#     size= in bytes, speed= and upload= in bytes a second, peers=, and using= for the program that downloads it: once is
-#     enough. Leave the percentage out until the download has begun. Call it as often as you like: Den lets one through each
-#     second, and prints the line for Logs itself.
+#     size= in bytes, speed= and upload= in bytes a second, peers= for how many it is connected to, seeders= for how
+#     many have all of it, doing= (see DOWNLOADS PAGE), and using= for the program that downloads it: once is enough.
+#     Leave the percentage out until the download has begun. Call it as often as you like: Den lets one through each second,
+#     and prints the line for Logs itself.
 #
 #   - Say why before returning None. The last line printed is also shown beside the title under Requests.
 #   - Print a percentage only for how far the download is, and at most once a second. Any "%" in a line moves the bar.
@@ -94,12 +95,20 @@ key can be in it.
 #
 # DOWNLOADS PAGE
 #
-# The admin page has a Downloads page, like that of a torrent client: a bar, the size, speed, upload, peers and time left for
+# The admin page has a Downloads page, like that of a torrent client: a bar, the size, speed, upload, seeders, peers and time left for
 # each title. It shows only what the provider gives to progress(), and Den works out the time left. So:
 #
-#   - An ordinary download gives percent, size and speed. A torrent gives upload and peers too.
+#   - An ordinary download gives percent, size and speed. A torrent gives upload, peers and seeders too.
+#   - doing= says what holds it up: "queued", "checking" (what it has already), "finding" (others to get it from), "stalled"
+#     (nothing is coming) or "paused". Leave it out while it downloads. Anything else is ignored.
 #   - using= is the name of the program: 30 letters, numbers and spaces at most, and never an address. With "Transmission",
 #     the page links to its own page on the computer Den runs on.
+#   - can= says which buttons the page shows for it: "pause", "check" (its files again), "peers" (find more) and "limits". Once
+#     is enough. Leave out what the program can't do.
+#   - orders(), after `from den_provider import orders`, gives what was pressed since the last time, oldest first. Look about
+#     once a second. Each is a dict: {"do": "pause"}, "resume", "check", "peers", or {"do": "limits", "down": 2000000, "up": None}
+#     in bytes a second, None for no limit. Give the limits back as down= and up= in progress(), so the page shows them.
+#   - Say doing="paused" while it is: Den leaves that time out of the 6 hours a run may take. Leave it out of your own limits too.
 #   - Stop on that page ends the provider with SystemExit, and gives it 5 seconds. Clean up in a `finally`, as below, so
 #     nothing is left running.
 #   - When there can be one program or another, look for each in turn, and say in the error what to install or start.
@@ -111,7 +120,7 @@ key can be in it.
 #   import os
 #   import time
 #
-#   from den_provider import progress
+#   from den_provider import orders, progress
 #   from transmission_rpc import Client
 #
 #   QUIET = 30 * 60  # Seconds without anything new before it gives up.
@@ -123,19 +132,36 @@ key can be in it.
 #       if torrent.id in before:  # The owner's own: never touch it.
 #           print("Transmission has this one already. Remove it there first.")
 #           raise RuntimeError
-#       done, left, since = False, None, time.monotonic()
+#       done, left, since, limits = False, None, time.monotonic(), {}
 #       try:
 #           while not done:
+#               for order in orders():
+#                   if order["do"] == "pause":
+#                       client.stop_torrent(torrent.id)
+#                   elif order["do"] == "resume":
+#                       client.start_torrent(torrent.id)
+#                   elif order["do"] == "check":
+#                       client.verify_torrent(torrent.id)
+#                   elif order["do"] == "peers":
+#                       client.reannounce_torrent(torrent.id)
+#                   elif order["do"] == "limits":
+#                       limits = {"down": order["down"], "up": order["up"]}  # Transmission counts in KB.
+#                       client.change_torrent(torrent.id, download_limited=bool(limits["down"]), download_limit=(limits["down"] or 0) // 1000,
+#                                             upload_limited=bool(limits["up"]), upload_limit=(limits["up"] or 0) // 1000)
 #               t = client.get_torrent(torrent.id)
 #               if t.error == 3:  # 1 and 2 are only a tracker's, and it can go on without.
 #                   print("Transmission had a problem saving it.")
 #                   raise RuntimeError
 #               ready = t.metadata_percent_complete == 1  # Before that, a magnet link has no size yet.
 #               path = os.path.join(ask["work"], t.name)
-#               done = ready and t.left_until_done == 0 and os.path.exists(path)
+#               done = ready and "check" not in t.status and t.left_until_done == 0 and os.path.exists(path)
+#               doing = ("checking" if "check" in t.status else "paused" if t.status == "stopped" else "queued" if t.status == "download pending" else "finding" if not ready
+#                        else "stalled" if not t.rate_download and not done else None)
+#               seeders = max((s.seeder_count for s in t.tracker_stats), default=-1)  # -1 when no tracker says: Den leaves it out.
 #               progress(t.progress if ready else None, size=t.size_when_done if ready else None, speed=t.rate_download,
-#                        upload=t.rate_upload, peers=t.peers_connected, using="Transmission")
-#               if (ready, t.left_until_done) != left:
+#                        upload=t.rate_upload, peers=t.peers_connected, seeders=seeders, doing=doing, using="Transmission",
+#                        can=("pause", "check", "peers", "limits"), **limits)
+#               if (ready, t.left_until_done) != left or doing in ("paused", "checking"):
 #                   left, since = (ready, t.left_until_done), time.monotonic()
 #               elif time.monotonic() - since > QUIET:
 #                   print("Nothing came for 30 minutes, so it was stopped.")

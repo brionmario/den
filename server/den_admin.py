@@ -485,6 +485,7 @@ class Requests:
         self.log = log
         self.changed = threading.Event()  # Wakes the worker.
         self.dropped = lambda row: None  # The worker ends the run of one that is removed.
+        self.ordered = lambda row, order: False  # The worker passes it on to what downloads it.
         self.busy = set()  # The titles that run now, so one removed and asked for anew meanwhile waits for the first run to
         # end, and so does another part of the same show: it may be here by then.
         for r in self.rows:
@@ -572,6 +573,21 @@ class Requests:
         with self.lock:
             if row["state"] == "working":
                 row["going"] = figures
+
+    ORDERS = {"pause": "paused it", "resume": "resumed it", "check": "asked to check its files", "peers": "asked for more peers", "limits": "changed its speed limits"}
+
+    def control(self, data):
+        """Pauses a download and the like, from the admin page: only what the provider says it can do."""
+        order = den_provider.order(data)
+        if not order:
+            raise ServiceError("Use a speed of at least 1 KB a second, or leave it empty." if data.get("do") == "limits" else "Den can't do that.")
+        with self.lock:
+            row = next((r for r in self.rows if r["id"] == data.get("id") and r["state"] == "working"), None)
+            able = bool(row) and den_provider.CAN[order["do"]] in row.get("going", {}).get("can", ())
+        if not able or not self.ordered(row, order):
+            raise ServiceError("That can't be done with this download now.")
+        if self.log:
+            self.log.add(f"The admin page {self.ORDERS[order['do']]}.", "", row["id"], named(row))
 
     @staticmethod
     def _same(who, asker):
@@ -1241,6 +1257,10 @@ class Admin:
 
     def do_request_retry(self, h, data):
         self.config.requests.retry(data.get("id"))
+        return {}, None
+
+    def do_request_control(self, h, data):
+        self.config.requests.control(data)
         return {}, None
 
     def do_request_choose(self, h, data):

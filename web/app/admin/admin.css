@@ -62,6 +62,7 @@ ul > li.line:first-child { border-top: 0; }
 @keyframes going { from { transform: translateX(0); } to { transform: translateX(234%); } }
 @media (prefers-reduced-motion: reduce) { .going.moving i { width: 100%; opacity: .4; } }
 .download dl { display: flex; flex-wrap: wrap; gap: 8px 28px; margin: 12px 0 0; }
+.download .controls { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
 .download dt { color: var(--muted); font-size: 13px; }
 .download dd { margin: 0; font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .fields { display: flex; flex-wrap: wrap; gap: 14px; }

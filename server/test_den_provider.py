@@ -86,25 +86,43 @@ import os
         with redirect_stdout(said):
             tell(peers=2, using="Transmission")  # No percentage yet, so nothing that moves the bar.
             now[0] = 1
-            tell(42.9, size=5e9, speed=3.14e6, upload=1000, peers=1)
+            tell(42.9, size=5e9, speed=3.14e6, upload=1000, peers=1, seeders=0, doing="stalled")
             now[0] = 1.5
             tell(43)  # Too soon.
-            self.assertEqual(json.loads(path.read_text()), {"percent": 42, "size": 5 * 10 ** 9, "speed": 3140000, "upload": 1000, "peers": 1, "using": "Transmission"})  # Said once.
+            self.assertEqual(json.loads(path.read_text()), {"percent": 42, "size": 5 * 10 ** 9, "speed": 3140000, "upload": 1000, "peers": 1, "seeders": 0, "doing": "stalled", "using": "Transmission"})  # Said once.
             tell(100)  # Always.
         self.assertEqual(said.getvalue().splitlines(), ["42%, 3.1 MB/s, 1 peer", "100%"])
         self.assertEqual(json.loads(path.read_text()), {"percent": 100, "using": "Transmission"})
         for bad in ("http://me:key@host", "", " x", "a" * 31, "a\nb", 5):
             self.assertEqual(den_provider.figures({"using": bad}), {})
         self.assertEqual(den_provider.figures({"percent": 200, "size": "9", "speed": float("nan"), "upload": -1, "peers": True, "url": "x"}), {"percent": 100})
+        for bad in ("http://me:key@host", "", 5, ["stalled"]):
+            self.assertEqual(den_provider.figures({"doing": bad, "seeders": -1}), {})
         self.assertEqual(den_provider.figures(["no"]), {})
+
+    def test_what_was_pressed_reaches_the_provider(self):
+        path = self.base / "orders.json"
+        orders = den_provider.listener(str(path))
+        self.assertEqual(orders(), [])  # Nothing yet.
+        path.write_text('{"do": "pause"}\n{"do": "limits", "down": 2000000, "up": null}\n{"do": "res')
+        self.assertEqual(orders(), [{"do": "pause"}, {"do": "limits", "down": 2000000, "up": None}])
+        with path.open("a") as f:
+            f.write('ume"}\n')
+        self.assertEqual((orders(), orders()), ([{"do": "resume"}], []))
+        self.assertEqual(den_provider.listener()(), [])  # Tried by hand.
+        for bad in (None, {}, {"do": "delete"}, {"do": ["pause"]}, {"do": "limits", "down": 5}, {"do": "limits", "up": True}, {"do": "limits", "down": "9000"}):
+            self.assertIsNone(den_provider.order(bad))
+        self.assertEqual(den_provider.figures({"can": ["limits", "pause", "delete", 5], "down": 1000}), {"down": 1000, "can": ["pause", "limits"]})
+        self.assertEqual(den_provider.figures({"can": "pause"}), {})
 
     def test_the_example_with_transmission(self):
         sample = (den_provider.home("default") / "provider.py").read_text("utf-8")
         lines = sample.split("#   --- example\n")[1].split("#   --- end")[0].splitlines()
         example = "\n".join(line[4:] for line in lines)
 
-        def run(own=(), steps=(), stops=False):
-            calls, steps, sizes = [], list(steps), {"metadata_percent_complete": 1, "size_when_done": 100, "rate_download": 9, "rate_upload": 1, "peers_connected": 2, "name": "Film.mkv", "error": 0}
+        def run(own=(), steps=(), stops=False, pressed=()):
+            calls, steps, sizes = [], list(steps), {"metadata_percent_complete": 1, "size_when_done": 100, "rate_download": 9, "rate_upload": 1, "peers_connected": 2, "name": "Film.mkv", "error": 0,
+                                                   "status": "downloading", "tracker_stats": [SimpleNamespace(seeder_count=-1), SimpleNamespace(seeder_count=4)]}
 
             class Client:
                 def __init__(self, **_):
@@ -124,17 +142,25 @@ import os
                         self.to.write_text("film")
                     return SimpleNamespace(**now, progress=100 - now["left_until_done"])
 
+                def __getattr__(self, name):
+                    return lambda which, **more: calls.append((name, which, *([more] if more else [])))
+
                 def remove_torrent(self, which, delete_data):
                     calls.append(("removed", which, delete_data))
 
             space, work = {}, tempfile.mkdtemp(dir=self.base)
-            with mock.patch.dict("sys.modules", transmission_rpc=SimpleNamespace(Client=Client)), mock.patch("time.sleep", side_effect=SystemExit if stops else None), redirect_stdout(io.StringIO()):
+            with mock.patch.dict("sys.modules", transmission_rpc=SimpleNamespace(Client=Client)), mock.patch("time.sleep", side_effect=SystemExit if stops else None), redirect_stdout(io.StringIO()), \
+                    mock.patch.object(den_provider, "orders", mock.Mock(side_effect=[list(pressed), *[[]] * 9])):
                 exec(example, space)
                 try:
                     return Path(space["download"]({"work": work}, {"link": "magnet:x"})).read_text(), calls
                 except (RuntimeError, SystemExit) as e:
                     return type(e), calls
 
+        pressed = [{"do": d} for d in ("pause", "resume", "check", "peers")] + [{"do": "limits", "down": 2000000, "up": None}]
+        self.assertEqual(run(steps=[{"left_until_done": 0, "status": "checking"}, {"left_until_done": 9, "status": "stopped"}, {"left_until_done": 0}], pressed=pressed), ("film", [
+            "magnet:x", ("stop_torrent", 1), ("start_torrent", 1), ("verify_torrent", 1), ("reannounce_torrent", 1),
+            ("change_torrent", 1, {"download_limited": True, "download_limit": 2000, "upload_limited": False, "upload_limit": 0}), ("removed", 1, False)]))
         waiting = {"left_until_done": 50, "metadata_percent_complete": 0}
         self.assertEqual(run(steps=[waiting, {"left_until_done": 40, "error": 2}, {"left_until_done": 0}]), ("film", ["magnet:x", ("removed", 1, False)]))
         self.assertEqual(run(steps=[{"left_until_done": 40, "error": 3}]), (RuntimeError, ["magnet:x", ("removed", 1, True)]))

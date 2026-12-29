@@ -50,6 +50,8 @@ class Worker:
         self.lock = threading.Lock()  # Held while a run starts, so stop() can't miss it.
         self.processes, self.runs, self.thread = {}, set(), None  # Each process with the request it is for.
         config.requests.dropped = self.drop
+        self.ordered = {}  # Where the provider of each run looks for orders, by its request.
+        config.requests.ordered = self.order
 
     def start(self):
         if self.config.on_request:
@@ -64,6 +66,15 @@ class Worker:
             processes = [p for p, theirs in self.processes.items() if theirs is row]
         for process in processes:  # Not waited for: whoever removed it needn't either.
             threading.Thread(target=self._end, args=(process,), daemon=True).start()
+
+    def order(self, row, order):
+        """Passes on what was pressed on the Downloads page. False when nothing runs for it any more."""
+        with self.lock:
+            path = self.ordered.get(id(row))
+            if path:
+                with open(path, "a", encoding="utf-8") as f:
+                    f.write(json.dumps(order) + "\n")
+        return bool(path)
 
     def stop(self):
         """Ends the runs in progress too. Their requests wait, and run again next time."""
@@ -149,15 +160,22 @@ class Worker:
             return problem
         self._log(row, f"It isn't on this computer. Asking the movie store {self.config.provider}.")
         with tempfile.TemporaryDirectory() as folder:
-            choices, result, going = (Path(folder, f"{n}.json") for n in ("choices", "result", "going"))
+            choices, result, going, orders = (Path(folder, f"{n}.json") for n in ("choices", "result", "going", "orders"))
 
             def meanwhile():
                 self._announced(row, result)
-                self._going(row, going)
+                return self._going(row, going)
 
-            said = self._run(row, [sys.executable, str(HERE / "den_provider.py"), self.config.provider],
-                             {**in_env(self.config.want), "DEN_CHOICE": row.get("choice") or "", "DEN_CHOICES": str(choices),
-                              "DEN_OWN": json.dumps(row["own"]) if row.get("own") else "", "DEN_RESULT": str(result), "DEN_GOING": str(going)}, meanwhile)
+            with self.lock:
+                self.ordered[id(row)] = orders
+            try:
+                said = self._run(row, [sys.executable, str(HERE / "den_provider.py"), self.config.provider],
+                                 {**in_env(self.config.want), "DEN_CHOICE": row.get("choice") or "", "DEN_CHOICES": str(choices),
+                                  "DEN_OWN": json.dumps(row["own"]) if row.get("own") else "", "DEN_RESULT": str(result), "DEN_GOING": str(going),
+                                  "DEN_ORDERS": str(orders)}, meanwhile)
+            finally:
+                with self.lock:
+                    self.ordered.pop(id(row), None)
             ended = json.loads(result.read_text("utf-8")) if result.is_file() else {}
             if isinstance(said, NotYet) and choices.is_file():
                 said = Choose(said)
@@ -186,11 +204,13 @@ class Worker:
             seen.touch()
 
     def _going(self, row, going):
-        """How the download is doing, when the provider says so with progress()."""
+        """How the download is doing, when the provider says so with progress(). True while it is paused."""
         try:
-            self.config.requests.going(row, figures(json.loads(going.read_text("utf-8"))))
+            now = figures(json.loads(going.read_text("utf-8")))
         except (OSError, ValueError):
-            pass  # Nothing said yet.
+            return False  # Nothing said yet.
+        self.config.requests.going(row, now)
+        return now.get("doing") == "paused"
 
     def _run(self, row, command, more={}, meanwhile=None):
         """None when the script ended well, or a line saying what went wrong."""
@@ -232,14 +252,18 @@ class Worker:
     def _wait(self, process, meanwhile):
         if not meanwhile:
             return process.wait(self.limit)
-        until = time.monotonic() + self.limit
+        last = time.monotonic()
+        until = last + self.limit
         while True:
             try:
                 return process.wait(0.2)
             except subprocess.TimeoutExpired:
-                if time.monotonic() > until:
+                now = time.monotonic()
+                if now > until:
                     raise
-                meanwhile()
+                if meanwhile():
+                    until += now - last  # Paused, which can take as long as the owner likes.
+                last = now
 
     def _read(self, out, tail, row):
         """Keeps the end of what the script prints, and how far it says it is."""

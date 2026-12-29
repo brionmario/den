@@ -49,29 +49,63 @@ IN_NAME = [[(re.compile(rf"(?<![a-z0-9])(?:{found})(?![a-z0-9])", re.I), words) 
 WORK = ".den-work-"  # Each run has its own, in the shared folder so saving is only a rename. The library leaves out names with a dot first.
 
 
-FIGURES = ("percent", "size", "speed", "upload", "peers")  # What a provider can say of a download, for the admin's Downloads page.
+FIGURES = ("percent", "size", "speed", "upload", "peers", "seeders", "down", "up")  # What a provider can say of a download, for the admin's Downloads page.
 
 
+DOING = ("queued", "checking", "finding", "stalled", "paused")  # What it is doing when it isn't simply downloading. lib/downloads.ts has the words.
+CAN = {"pause": "pause", "resume": "pause", "check": "check", "peers": "peers", "limits": "limits"}  # Each order, and what a provider says it can do for it.
 USING = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._+-]{0,29}")  # A program's name, such as "Transmission". Never an address.
 
 
 def figures(given):
-    """Only the numbers that make sense, and the name of what downloads it, so nothing else a provider says gets to the page."""
+    """Only the numbers that make sense, what it is doing and the name of what downloads it, so nothing else a provider says gets to the page."""
     given = given if isinstance(given, dict) else {}
     good = {k: given[k] for k in FIGURES if type(given.get(k)) in (int, float) and math.isfinite(given[k]) and 0 <= given[k] < 1e15}
-    using = given.get("using")
+    using, doing, can = given.get("using"), given.get("doing"), given.get("can")
+    can = [c for c in dict.fromkeys(CAN.values()) if c in can] if isinstance(can, (list, tuple)) else []
     return {**{k: min(int(v), 100) if k == "percent" else int(v) for k, v in good.items()},
+            **({"doing": doing} if doing in DOING else {}), **({"can": can} if can else {}),
             **({"using": using} if isinstance(using, str) and USING.fullmatch(using) else {})}
+
+
+def order(given):
+    """What the owner wants done with a download, or None when it makes no sense. Limits are in bytes a second, None for no limit."""
+    do = given.get("do") if isinstance(given, dict) else None
+    if not isinstance(do, str) or do not in CAN:
+        return None
+    if do != "limits":
+        return {"do": do}
+    limits = {k: given.get(k) for k in ("down", "up")}
+    good = all(v is None or type(v) is int and 1000 <= v < 1e12 for v in limits.values())
+    return {"do": do, **limits} if good else None
+
+
+def listener(path=None):
+    """Makes orders(): what was pressed on the Downloads page since the last time, oldest first. den_worker.py adds a line to `path` for each."""
+    at = [0]
+
+    def orders():
+        try:
+            with open(path or os.devnull, "rb") as f:
+                f.seek(at[0])
+                new = f.read()
+        except OSError:
+            return []
+        new = new[:new.rfind(b"\n") + 1]  # The last one may not be whole yet.
+        at[0] += len(new)
+        return [o for o in (order(json.loads(line)) for line in new.splitlines()) if o]
+
+    return orders
 
 
 def reporter(path=None, clock=time.monotonic):
     """Makes progress(): it prints how far a download is, for Logs and the apps, and leaves the numbers in `path` for den_worker.py.
     A provider can call it as often as it likes: once a second gets through, and 100 always does."""
-    last, name = [None], [None]
+    last, name, able = [None], [None], [()]
 
-    def progress(percent=None, size=None, speed=None, upload=None, peers=None, using=None):
-        name[0] = using or name[0]  # Saying it once is enough.
-        now = figures({"percent": percent, "size": size, "speed": speed, "upload": upload, "peers": peers, "using": name[0]})
+    def progress(percent=None, size=None, speed=None, upload=None, peers=None, using=None, seeders=None, doing=None, down=None, up=None, can=None):
+        name[0], able[0] = using or name[0], can or able[0]  # Saying these once is enough.
+        now = figures({"percent": percent, "size": size, "speed": speed, "upload": upload, "peers": peers, "seeders": seeders, "doing": doing, "down": down, "up": up, "can": able[0], "using": name[0]})
         if last[0] is not None and clock() - last[0] < 1 and now.get("percent") != 100:
             return
         last[0] = clock()
@@ -91,6 +125,7 @@ def reporter(path=None, clock=time.monotonic):
 
 
 progress = reporter(os.environ.get("DEN_GOING"))  # For a provider: `from den_provider import progress`.
+orders = listener(os.environ.get("DEN_ORDERS"))  # The same way.
 
 
 def home(name, folder=None):

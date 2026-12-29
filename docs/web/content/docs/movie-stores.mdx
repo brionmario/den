@@ -91,6 +91,45 @@ never saves a file over it.
 What a provider prints is shown under **Logs** as it happens. Print each step, and why when nothing is found. A percentage, such as
 `42%`, moves the progress bar. Logs keeps the newest 300 lines of each run and clears older ones.
 
+For a download, call `progress()` instead. It moves the bar too, and **Downloads** on the admin page shows whatever you give it:
+
+```python
+from den_provider import progress
+
+progress(42, size=5e9, speed=3e6, upload=2e5, peers=12, seeders=30, using="Transmission")
+progress(42, size=5e9, speed=0, peers=0, seeders=0, doing="stalled")
+```
+
+`peers` is how many it is connected to, and `seeders` how many have all of it. `doing` says what holds it up: `queued`, `checking`,
+`finding`, `stalled` or `paused`. Leave out what you don't know.
+
+### Buttons for a download
+
+Say what your program can do with `can`, and **Downloads** shows buttons for it. Ask `orders()` about once a second for what was
+pressed:
+
+```python
+from den_provider import orders, progress
+
+for order in orders():
+    if order["do"] == "pause":
+        client.stop_torrent(torrent.id)
+    elif order["do"] == "resume":
+        client.start_torrent(torrent.id)
+progress(42, using="Transmission", can=("pause",))
+```
+
+| In `can` | Button | What `orders()` gives |
+| --- | --- | --- |
+| `pause` | **Pause**, then **Resume** | `{"do": "pause"}`, `{"do": "resume"}` |
+| `check` | **Check files** | `{"do": "check"}` |
+| `peers` | **Find more peers** | `{"do": "peers"}` |
+| `limits` | **Limit speed** | `{"do": "limits", "down": 2000000, "up": None}`, in bytes a second, `None` for no limit |
+
+Give limits back as `down` and `up` in `progress()`, so the page shows them. Say `doing="paused"` while it is: that time doesn't count towards
+the 6 hours a run may take, but it still counts as one of those that run at once. The comment in the default `provider.py` has a whole example with
+Transmission's daemon, `transmission-daemon`. `transmission-cli` can't be told anything once it runs.
+
 <Callout type="warn">
 A provider runs as you, and any paired device can set it off, so use only ones you trust. They can be added only on the
 computer: the admin page just chooses one. Never print a key: Den takes out the ones
