@@ -2,7 +2,7 @@
 # Build Den, sign it with your own Apple ID and install it on your iPad or iPhone,
 # keeping the app's data.
 #
-#   scripts/ipad-install.sh [--team TEAM_ID] [--device NAME_OR_UDID] [--bundle-id ID] [--no-launch]
+#   scripts/ipad-install.sh [--team TEAM_ID] [--device NAME_OR_UDID] [--bundle-id ID] [--no-launch] [--if-near]
 #   scripts/ipad-install.sh --classic
 #
 # Before the first run: add your Apple ID in Xcode › Settings › Accounts, connect
@@ -14,6 +14,8 @@
 #   --bundle-id  the app ID to sign as. Without it, Den's own, com.brionmario.den, or one made
 #                from your team ID when that belongs to another Apple ID.
 #   --no-launch  install without opening the app
+#   --if-near    stop at once, with exit code 3, when the device can't be reached. Den for the Mac
+#                renews with this, so it doesn't build for a device that isn't there
 #   --classic    for an iPad on iPadOS 15 or 16 (iPad Air 2, iPad mini 4 and others that stop
 #                there): builds the version with Apple's player as ios/build/Den-iPadOS15.ipa.
 #                This Xcode can't install on iPadOS 15 or 16, so install the file with a
@@ -21,7 +23,8 @@
 # The same values can come from DEN_TEAM, DEN_IPAD and DEN_BUNDLE_ID.
 #
 # With a free Apple ID the signature lasts 7 days; run the script again before then
-# to renew it. Your library, settings and keys are kept.
+# to renew it, or let Den for the Mac do it (Devices in its menu). Your library, settings and keys
+# are kept. Each install is noted in ~/Library/Application Support/Den/devices for that menu.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -29,6 +32,7 @@ team="${DEN_TEAM:-}"
 device="${DEN_IPAD:-}"
 bundle_id="${DEN_BUNDLE_ID:-}"
 launch=true
+if_near=false
 classic=false
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -36,8 +40,9 @@ while [[ $# -gt 0 ]]; do
     --device) device="${2:?--device needs a value}"; shift 2 ;;
     --bundle-id) bundle_id="${2:?--bundle-id needs a value}"; shift 2 ;;
     --no-launch) launch=false; shift ;;
+    --if-near) if_near=true; shift ;;
     --classic) classic=true; shift ;;
-    -h|--help) sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,27p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "ipad-install.sh: unknown option $1 (see --help)" >&2; exit 2 ;;
   esac
 done
@@ -88,7 +93,16 @@ fi
 
 # The iPad, before the slow build, so a missing one fails fast.
 json="$(mktemp -t den-devices).json"
-trap 'rm -f "$json"' EXIT
+aside="$(mktemp -d -t den-profiles)"
+profiles="$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"
+signed=false
+# A build that didn't work leaves the profiles as they were.
+tidy() {
+  local f
+  if ! $signed; then for f in "$aside"/*.mobileprovision; do [[ ! -e "$f" ]] || mv -n "$f" "$profiles/"; done; fi
+  rm -rf "$json" "$aside"
+}
+trap tidy EXIT
 xcrun devicectl list devices --json-output "$json" >/dev/null 2>&1 || fail "couldn't list devices (xcrun devicectl)"
 read -r udid name < <(python3 -I - "$json" "$device" <<'PY'
 import json, sys
@@ -112,6 +126,12 @@ PY
 [[ "$udid" != "-" ]] || fail "$name. Unlock the device and keep it on the same Wi-Fi as this Mac (or connect it by cable), or pass --device."
 echo "Device: $name ($udid), team $team${bundle_id:+, app ID $bundle_id}"
 
+# Listed only means it was paired once. This asks the device itself.
+if $if_near && ! xcrun devicectl device info lockState --device "$udid" --timeout 20 >/dev/null 2>&1; then
+  echo "ipad-install.sh: $name can't be reached. Unlock it on the same Wi-Fi as this Mac, or connect it by cable." >&2
+  exit 3
+fi
+
 cd "$root/ios"
 xcodegen generate >/dev/null
 log="$root/ios/build/ipad-install.log"
@@ -121,6 +141,16 @@ args=(-project Den.xcodeproj -scheme Den -configuration Release
   -allowProvisioningUpdates DEVELOPMENT_TEAM="$team"
   'OTHER_SWIFT_FLAGS=$(inherited) -Xfrontend -solver-scope-threshold=10000000 -Xfrontend -solver-memory-threshold=2000000000')
 build() { xcodebuild "${args[@]}" ${bundle_id:+PRODUCT_BUNDLE_IDENTIFIER="$bundle_id"} build >"$log" 2>&1; }
+# A free Apple ID's profile lasts 7 days, and Xcode uses it until the last one. Without it, Xcode asks
+# for a new one, so every install gets the full 7 days. A paid one lasts a year and stays.
+for f in "$profiles"/*.mobileprovision; do
+  [[ -e "$f" ]] || continue
+  plist="$(security cms -D -i "$f" 2>/dev/null)" || continue
+  [[ "$(plutil -extract LocalProvision raw - <<<"$plist" 2>/dev/null)" == true ]] || continue
+  case "$(plutil -extract Entitlements.application-identifier raw - <<<"$plist" 2>/dev/null)" in
+    "$team.${bundle_id:-com.brionmario.den}"|"$team.com.den.t$(tr '[:upper:]' '[:lower:]' <<<"$team")") mv "$f" "$aside/" ;;
+  esac
+done
 taken="cannot be registered\|failed to register\|Failed Registering"
 echo "Building and signing (the first build takes a few minutes)…"
 built=true
@@ -142,6 +172,7 @@ if ! $built; then
   fi
   fail "build failed; the full log is in $log"
 fi
+signed=true
 app="$root/ios/build/dd-device/Build/Products/Release-iphoneos/Den.app"
 
 echo "Installing…"
@@ -153,6 +184,18 @@ app_id="$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$app/Info.plist
 expires="$(security cms -D -i "$app/embedded.mobileprovision" 2>/dev/null | plutil -extract ExpirationDate raw - 2>/dev/null || true)"
 echo "Installed Den $version on $name."
 [[ -n "$expires" ]] && echo "Signed until $(date -j -f '%Y-%m-%dT%H:%M:%SZ' "$expires" '+%e %B %Y' 2>/dev/null | sed 's/^ //' || echo "$expires"); run this script again before then."
+
+# For the menu of Den for the Mac.
+[[ -z "$expires" ]] || python3 -I - "$udid" "$name" "$expires" <<'PY' || echo "Couldn't note it for Den for the Mac." >&2
+import json, os, sys
+udid, name, expires = sys.argv[1:]
+folder = os.path.expanduser("~/Library/Application Support/Den/devices")
+os.makedirs(folder, exist_ok=True)
+path = os.path.join(folder, udid + ".json")
+with open(path + ".new", "w") as f:
+    json.dump({"id": udid, "name": name, "expires": expires}, f)
+os.replace(path + ".new", path)
+PY
 
 if $launch; then
   if ! out="$(xcrun devicectl device process launch --device "$udid" "$app_id" 2>&1)"; then

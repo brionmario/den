@@ -74,8 +74,10 @@ AltStore.
 
 The Mac app is called Den; only its menu says "Den Server", for what it controls. It takes the place of the Terminal window, so like that window it shows the
 pairing code and the way to the admin page. It isn't one of the apps for watching, which never do. It
-manages nothing itself beyond the first folder and a port that is taken: the rest is on the admin
-page. It runs the server in the folder it was built from (`DenFolder` in its Info.plist), so the owner's
+manages nothing of the server beyond the first folder and a port that is taken: the rest is on the admin
+page. Its **Devices** menu is about installing, not pairing: `Renewer` in `Devices.swift` runs `scripts/ipad-install.sh` again for an iPhone or
+iPad before its signature runs out. The script notes each install in `~/Library/Application Support/Den/devices`, and sets a free Apple ID's
+profile aside before it builds, since Xcode would otherwise use the old one and its end date again. It runs the server in the folder it was built from (`DenFolder` in its Info.plist), so the owner's
 stores work and there is one copy of the server. With `--report` the server writes a line of JSON to
 stdout whenever something changes (`report`), or one that says why it couldn't start (`CantStart`), and
 stops when its stdin closes, so it never outlives the app. The code goes over that pipe only, never the network.
