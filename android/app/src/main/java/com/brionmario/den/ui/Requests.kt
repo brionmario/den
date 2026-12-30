@@ -52,6 +52,8 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.ButtonDefaults
 import androidx.tv.material3.Icon
@@ -273,25 +275,46 @@ private fun HowMuch(app: DenApp, want: Wanted) {
 @Composable
 private fun Choices(app: DenApp, id: String, choices: List<RequestChoice>) {
     val scope = rememberCoroutineScope()
+    // Several start closed: a long one would push the rest out of sight.
+    val sections = remember(choices) { RequestChoice.sections(choices) }
+    var pressed by remember(id, choices) { mutableStateOf(emptySet<String>()) }
     var busy by remember(id, choices) { mutableStateOf(false) }
     var problem by remember(id, choices) { mutableStateOf<String?>(null) }
     Column(Modifier.fillMaxWidth().heightIn(max = 220.dp).verticalScroll(rememberScrollState()).padding(4.dp), verticalArrangement = Arrangement.spacedBy(Spacing.buttons)) {
-        choices.forEach { choice ->
-            Button(
-                // Not disabled while it is sent: focus would jump away.
-                onClick = { if (!busy) { busy = true; scope.launch { problem = app.asks.choose(id, choice.key); busy = false } } },
-                modifier = Modifier.fillMaxWidth(),
-                scale = ButtonDefaults.scale(focusedScale = 1f),
-                shape = ButtonDefaults.shape(RoundedCornerShape(12.dp)),
-                colors = ButtonDefaults.colors(containerColor = Palette.raised, contentColor = Palette.text, focusedContainerColor = Palette.focus, focusedContentColor = Palette.onFocus),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(choice.name, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    // The button's own colour, dimmed, so it reads on the white of focus too.
-                    choice.line?.let { Text(it, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 2.dp).alpha(0.7f)) }
+        sections.forEach { section ->
+            // `pressed` turns each around from how it starts, so the only one can be closed too.
+            val open = section.name.isEmpty() || (sections.size == 1) != (section.name in pressed)
+            if (section.name.isNotEmpty()) {
+                Button(
+                    onClick = { pressed = if (section.name in pressed) pressed - section.name else pressed + section.name },
+                    modifier = Modifier.fillMaxWidth().semantics { stateDescription = if (open) "Open" else "Closed" },
+                    scale = ButtonDefaults.scale(focusedScale = 1f),
+                    shape = ButtonDefaults.shape(RoundedCornerShape(12.dp)),
+                    colors = ButtonDefaults.colors(containerColor = Color.Transparent, contentColor = Palette.text, focusedContainerColor = Palette.focus, focusedContentColor = Palette.onFocus),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                ) {
+                    Text(section.name, style = MaterialTheme.typography.titleSmall)
+                    Text("${section.choices.size}", style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f).padding(start = 8.dp).alpha(0.7f))
+                    Icon(painterResource(if (open) R.drawable.ic_chevron_up else R.drawable.ic_chevron_down), contentDescription = null, modifier = Modifier.size(16.dp))
                 }
-                formatSize(choice.size)?.let { Text(it, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(start = 12.dp)) }
+            }
+            if (open) section.choices.forEach { choice ->
+                Button(
+                    // Not disabled while it is sent: focus would jump away.
+                    onClick = { if (!busy) { busy = true; scope.launch { problem = app.asks.choose(id, choice.key); busy = false } } },
+                    modifier = Modifier.fillMaxWidth(),
+                    scale = ButtonDefaults.scale(focusedScale = 1f),
+                    shape = ButtonDefaults.shape(RoundedCornerShape(12.dp)),
+                    colors = ButtonDefaults.colors(containerColor = Palette.raised, contentColor = Palette.text, focusedContainerColor = Palette.focus, focusedContentColor = Palette.onFocus),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(choice.name, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        // The button's own colour, dimmed, so it reads on the white of focus too.
+                        choice.line?.let { Text(it, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 2.dp).alpha(0.7f)) }
+                    }
+                    formatSize(choice.size)?.let { Text(it, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(start = 12.dp)) }
+                }
             }
         }
         problem?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Palette.muted) }

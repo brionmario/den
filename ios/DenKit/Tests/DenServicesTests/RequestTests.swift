@@ -133,6 +133,16 @@ import Testing
         #expect(other.otherWords == "Another show" && same.otherWords == nil)
     }
 
+    @Test func choicesAreInSectionsByWhereTheyComeFrom() throws {
+        func one(_ key: String, _ source: String? = nil) -> RequestChoice { RequestChoice(key: key, name: key, size: nil, source: source) }
+        func seen(_ choices: RequestChoice...) -> [String] { RequestChoice.sections(choices).map { "\($0.name):\($0.choices.map(\.key).joined())" } }
+        #expect(seen(one("a", "Commons"), one("b", "Archive"), one("c", "Commons")) == ["Commons:ac", "Archive:b"])
+        #expect(seen(one("a"), one("b")) == [":ab"])
+        #expect(seen(one("a"), one("b", "Archive"), one("c")) == ["Archive:b", "Other:ac"])
+        let sent = try JSONDecoder().decode(RequestChoice.self, from: Data(#"{"key":"1","name":"A","size":null,"source":"Archive"}"#.utf8))
+        #expect(sent.source == "Archive")
+    }
+
     @Test func countsFailuresOnceAndChoicesUntilOneIsMade() {
         let list = RequestList(dir: nil)
         list.add(dune, by: "")

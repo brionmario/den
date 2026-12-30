@@ -4,7 +4,17 @@ description: Write a provider that gets a title from a place of your own.
 ---
 
 A movie store is a small Python program, called a provider, that Den runs when a requested title isn't on your computer. Den comes
-with a `default` one that finds nothing: it is a start for your own.
+with a `default` one, which is used until you choose another. It is also a start for your own.
+
+## The store that comes with Den
+
+`default` gets films that are free to download, from two places:
+
+- **Internet Archive**: only its curated feature films that say they are in the public domain or have a Creative Commons license.
+- **Wikimedia Commons**: any video there, as all of them are free to use.
+
+It takes a film only when the title matches and the year is at most one off. When there are several, it asks which one to get. It has
+no shows, and most newer films aren't in either place.
 
 ```
 server/store/providers/
@@ -20,7 +30,7 @@ server/store/providers/
 
 1. Copy the `default` folder into `custom` under a new name, such as `my_store`. Git ignores everything in there, so your address
    and key can be in it.
-2. Fill in `process(ask)` and `download(ask, found)` in its `provider.py`. The comment at the top has the steps, and how to try it.
+2. Replace `process(ask)` and `download(ask, found)` in its `provider.py`. The comment at the top has the steps, and how to try it.
    You can point a coding agent at it.
 3. If it needs Python packages, list them in `requirements.txt` and install them. Den never installs any by itself:
 
@@ -72,6 +82,9 @@ When a provider returns a list, Den leaves out those over the maximum size and a
 what helps to pick: quality, source and format from the name, and `seeders`, `leechers`, `episodes` and `added` (a date) when the
 dict has them. **Requests** on the admin page says *Waiting for a choice* and has **Choose** too. The provider then runs again with the
 answer in `ask["choice"]`, which is kept if the download fails.
+
+The choices of the `default` store are in sections, one for each place they come from. Press a
+section to open or close it. When there is only one, it is open already. A choice says where it is from with `source`: `archive` or `commons`. Den ignores any other.
 
 The list can also have what comes closest. What is picked is then saved under its own name, not that of the title asked for; a
 show keeps every numbered episode. Whoever asked is told that one is ready, and the request clears. If what was picked can't be

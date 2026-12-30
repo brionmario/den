@@ -32,6 +32,8 @@ export interface Choice { key: string; name: string; size: number | null
   other?: 'movie' | 'series' | 'title' | null
   /** What sets it apart, written by the computer: "54 seeders · 1080p · HEVC". */
   about?: string | null
+  /** Where it comes from, in the computer's words: "Internet Archive". */
+  source?: string
 }
 /** Above the choices: whether the title itself is among them. */
 export const choiceWords = (name: string, choices: Choice[]) =>

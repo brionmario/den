@@ -183,6 +183,12 @@ input::placeholder { color: #8e8e94; }
 .choices button { display: flex; flex: none; justify-content: space-between; gap: 16px; min-height: 52px; padding: 10px 16px; border-radius: 16px; text-align: left; white-space: normal; overflow-wrap: anywhere; }
 .choices small { flex: none; color: var(--muted); font-size: 15px; font-weight: 400; font-variant-numeric: tabular-nums; }
 .choices span small { display: block; margin-top: 2px; font-size: 14px; }
+.choices details { flex: none; }
+.choices summary { position: sticky; top: -4px; z-index: 1; outline-offset: -3px; background: var(--panel); display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 8px; font-weight: 600; cursor: pointer; list-style: none; }
+.choices summary::-webkit-details-marker { display: none; }
+.choices summary::after { content: ""; width: 8px; height: 8px; margin: -4px 4px 0 auto; border: solid var(--muted); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.choices details[open] > summary::after { margin-top: 4px; transform: rotate(225deg); }
+.choices details > div { display: flex; flex-direction: column; gap: 8px; padding: 4px 0 8px; }
 .choices .error:empty { display: none; }
 .track { height: 6px; border-radius: 3px; background: rgba(255, 255, 255, .2); overflow: hidden; }
 .track i { display: block; height: 100%; border-radius: 3px; background: var(--accent); transition: width .6s; }

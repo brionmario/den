@@ -144,7 +144,7 @@ has no focus handling to keep.
   ID and, for a show, the season, episode and what is there already, never who asked, and saves what it gets in the shared folder. It also gets the format and
   sizes from Downloads on the Library page (`want` in the settings, in GB; `ask` has bytes), and only the maximum is
   enforced, in `save()`. A list from `run()` means it can't decide: `den_worker.py` marks the request `choose`,
-  `GET /api/requests` gives `choices` (a key, name, size and `about`, a line with the seeders and quality that `details()` in `den_provider.py` writes, never the provider's own ID) to those who asked, and
+  `GET /api/requests` gives `choices` (a key, name, size and `about`, a line with the seeders and quality that `details()` in `den_provider.py` writes, never the provider's own ID, and `source` when `SOURCES` there has a name for where it is from, which `web/lib/sources.ts`, `RequestList.swift` and `RequestList.kt` make sections of: change the three together) to those who asked, and
   `POST /api/requests/choose` with `{id, key}` runs it again with `ask["choice"]`. The admin's Requests page can answer for
   anyone (`request-choose`). The answer is kept until the title is here, the store is changed or the request is removed.
   Removing a request ends its run: `Requests.remove` calls `Worker.drop`, which stops the process, and nothing more is started or announced for it.

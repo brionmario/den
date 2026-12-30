@@ -13,14 +13,17 @@ public struct RequestChoice: Codable, Sendable, Equatable, Identifiable {
     public let other: String?
     /** What sets it apart, written by the computer: "54 seeders · 1080p · HEVC". */
     public let about: String?
+    /** Where it comes from, in the computer's words: "Internet Archive". */
+    public let source: String?
     public var id: String { key }
 
-    public init(key: String, name: String, size: Int?, other: String? = nil, about: String? = nil) {
+    public init(key: String, name: String, size: Int?, other: String? = nil, about: String? = nil, source: String? = nil) {
         self.key = key
         self.name = name
         self.size = size
         self.other = other
         self.about = about
+        self.source = source
     }
 
     /** What kind of other title it is, in words. */
@@ -44,6 +47,23 @@ public struct RequestChoice: Codable, Sendable, Equatable, Identifiable {
         choices.allSatisfy { $0.other != nil }
             ? "Den couldn't find \(name). These come closest, and are added under their own name."
             : "There is more than one \(name)."
+    }
+
+    /** Choices from one place. The name is empty when none says where it is from. */
+    public struct Section: Sendable, Equatable, Identifiable {
+        public let name: String
+        public let choices: [RequestChoice]
+        public var id: String { name }
+    }
+
+    /** By where they come from, in the order each place first shows up; the rest go last, under "Other". */
+    public static func sections(_ choices: [RequestChoice]) -> [Section] {
+        func from(_ c: RequestChoice) -> String { c.source ?? "" }
+        var names: [String] = []
+        for c in choices where !from(c).isEmpty && !names.contains(from(c)) { names.append(from(c)) }
+        if names.isEmpty { return [Section(name: "", choices: choices)] }
+        let rest = choices.filter { from($0).isEmpty }
+        return names.map { name in Section(name: name, choices: choices.filter { from($0) == name }) } + (rest.isEmpty ? [] : [Section(name: "Other", choices: rest)])
     }
 }
 

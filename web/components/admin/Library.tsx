@@ -152,7 +152,7 @@ function MovieStore() {
       <div className="stores">{stores.map((s) => (
         <Store key={s.name} name={s.name} image={s.image} used={s.name === provider} missing={!list.includes(s)} />
       ))}</div>
-      <small>Your own stores go in {folder} on this computer. Default finds nothing: copy its folder there to write one, and add an image.png for its picture.</small>
+      <small>Your own stores go in {folder} on this computer. Default gets films that are free to download, from the Internet Archive and Wikimedia Commons. Copy its folder there to write your own, and add an image.png for its picture.</small>
     </section>
   )
 }

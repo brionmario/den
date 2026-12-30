@@ -34,11 +34,63 @@ class ProviderTest(unittest.TestCase):
     def files(self):
         return sorted(f.relative_to(self.folder).as_posix() for f in self.folder.rglob("*") if f.is_file())
 
-    def test_the_one_that_comes_with_den_finds_nothing(self):
+    def default(self, items=(), pages=(), files=(), down=(), **more):
+        """Runs the store that comes with Den without the internet. Gives how it ended, what it asked to choose from and what it printed."""
+        def answer(request, timeout):
+            address = request.full_url
+            if any(d in address for d in down):
+                raise OSError
+            if "advancedsearch" in address:
+                said = {"response": {"docs": list(items)}}
+            elif "/metadata/" in address:
+                said = {"result": list(files)}
+            elif "api.php" in address:
+                said = {"query": {"pages": {str(n): p for n, p in enumerate(pages)}}}
+            else:
+                return io.BytesIO(b"x" * 9)
+            return io.BytesIO(json.dumps(said).encode())
+
+        asked, said = self.base / "asked.json", io.StringIO()
+        asked.unlink(missing_ok=True)
+        with redirect_stdout(said), mock.patch("urllib.request.urlopen", answer):
+            code = den_provider.main("default", {"DEN_TITLE": "Metropolis", "DEN_YEAR": "1927", "DEN_KIND": "movie", "DEN_ID": "tt1", "DEN_FOLDER": str(self.folder), "DEN_CHOICES": str(asked), **more})
+        return code, json.loads(asked.read_text()) if asked.exists() else [], said.getvalue()
+
+    FREE = "https://creativecommons.org/publicdomain/mark/1.0/"
+    ITEM = {"identifier": "metro", "title": "Metropolis", "year": 1927, "licenseurl": FREE}
+    FILES = [{"name": "metro.mp4", "size": "9", "height": "480"}, {"name": "metro.mkv", "size": "20", "height": "1080"}, {"name": "metro.txt", "size": "5"}]
+    PAGE = {"title": "File:Metropolis (1927).webm", "imageinfo": [{"size": 9, "height": 720, "url": "https://upload.wikimedia.org/m.webm"}]}
+
+    def test_the_one_that_comes_with_den_asks_about_films_by_source(self):
         self.assertEqual(den_provider.names()[0], "default")
-        with redirect_stdout(io.StringIO()):
-            self.assertEqual(den_provider.main("default", {"DEN_TITLE": "Dune", "DEN_KIND": "movie", "DEN_ID": "tt1", "DEN_FOLDER": str(self.folder)}), NOT_YET)
+        code, asked, _ = self.default([self.ITEM], [self.PAGE], self.FILES)
+        self.assertEqual((code, self.files()), (NOT_YET, []))
+        self.assertEqual([(c["id"], c["name"], c["source"], c["own"]) for c in asked], [
+            ("archive:metro/metro.mkv", "Metropolis (1927), 1080p, MKV", "Internet Archive", None),
+            ("commons:File:Metropolis (1927).webm", "Metropolis (1927), 720p, WEBM", "Wikimedia Commons", None)])
+        self.assertEqual(self.default([self.ITEM], [self.PAGE], self.FILES, DEN_CHOICE=asked[1]["id"])[0], 0)
+        self.assertEqual(len(self.files()), 1)
+
+    def test_the_one_that_comes_with_den_saves_the_only_match(self):
+        self.assertEqual(self.default([self.ITEM], [], self.FILES, DEN_SIZE_MOST="10")[0], 0)  # The smaller file fits.
+        self.assertTrue(self.files()[0].endswith(".mp4"))
+
+    def test_the_one_that_comes_with_den_never_guesses(self):
+        wrong = [{**self.ITEM, **more} for more in ({"licenseurl": "https://example.com/mine"}, {"year": 2001}, {"year": None}, {"title": "Metropolis (1927) trailer"}, {"title": "Metropolis Now"})]
+        clip = {**self.PAGE, "title": "File:Metropolis (1927) clip.webm"}
+        self.assertEqual(self.default(wrong, [clip], self.FILES)[:2], (NOT_YET, []))
+        self.assertIn("only movies", self.default([self.ITEM], [], self.FILES, DEN_KIND="series")[2])
         self.assertEqual(self.files(), [])
+
+    def test_one_source_that_is_down_leaves_the_other(self):
+        self.assertEqual(self.default([], [self.PAGE], down=("archive.org",))[0], 0)
+        with self.assertRaises(Problem):
+            self.default(down=("archive.org", "wikimedia"))
+
+    def test_only_den_names_the_sections_of_a_list(self):
+        asked = self.base / "choices.json"
+        self.run_one(['return [{"id": str(n), "name": "Dune", "source": s, "source_label": "Mine"} for n, s in enumerate(("archive", "mine", None, []))]'], DEN_CHOICES=str(asked))
+        self.assertEqual([c["source"] for c in json.loads(asked.read_text())], ["Internet Archive", None, None, None])
 
     def test_says_what_sets_each_choice_apart(self):
         for given, line in (
@@ -46,6 +98,8 @@ class ProviderTest(unittest.TestCase):
             ({"name": "Film (2005) BRRip x264", "seeders": 0}, "0 seeders · Blu-ray · H.264"),
             ({"name": "Film.2160p.WEB-DL.DV.HDR10+.H.265", "added": "2024-05-01T10:00:00Z"}, "4K · WEB-DL · HEVC · HDR · Added 1 May 2024"),
             ({"name": "Show S01 1080p", "episodes": 8, "seeders": 1200}, "1,200 seeders · 8 episodes · 1080p"),
+            ({"name": "Film (2005), 1080p, MKV"}, ""),  # It would only say that again.
+            ({"name": "Film (2005), 480p, MP4"}, "SD"),
             ({"name": "The Remuxed Camera", "seeders": "9", "leechers": True, "added": "soon", "url": "https://store.example"}, ""),
             ({"name": "Film", "seeders": -1, "added": None}, "")):
             self.assertEqual(den_provider.details(given), line)

@@ -23,6 +23,8 @@ data class RequestChoice(
     val other: String? = null,
     /** What sets it apart, written by the computer: "54 seeders · 1080p · HEVC". */
     val about: String? = null,
+    /** Where it comes from, in the computer's words: "Internet Archive". */
+    val source: String? = null,
 ) {
     /** What kind of other title it is, in words. */
     val otherWords: String? get() = when (other) {
@@ -35,7 +37,17 @@ data class RequestChoice(
     /** The line under its name, or null when there is nothing to say. */
     val line: String? get() = listOfNotNull(otherWords, about?.ifEmpty { null }).joinToString(" · ").ifEmpty { null }
 
+    /** Choices from one place. The name is empty when none says where it is from. */
+    data class Section(val name: String, val choices: List<RequestChoice>)
+
     companion object {
+        /** By where they come from, in the order each place first shows up; the rest go last, under "Other". */
+        fun sections(choices: List<RequestChoice>): List<Section> {
+            val (named, rest) = choices.partition { !it.source.isNullOrEmpty() }
+            if (named.isEmpty()) return listOf(Section("", choices))
+            return named.groupBy { it.source!! }.map { (name, own) -> Section(name, own) } + if (rest.isEmpty()) emptyList() else listOf(Section("Other", rest))
+        }
+
         /** Above the choices: whether the title itself is among them. */
         fun words(name: String, choices: List<RequestChoice>): String =
             if (choices.all { it.other != null }) "Den couldn't find $name. These come closest, and are added under their own name."

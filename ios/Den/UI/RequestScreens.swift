@@ -347,19 +347,56 @@ private struct Choices: View {
     let id: String
     let choices: [RequestChoice]
     @Environment(AppModel.self) private var app
+    @State private var open: Set<String> = []
     @State private var busy = false
     @State private var problem: String?
 
     var body: some View {
         WithPerceptionTracking {
             VStack(alignment: .leading, spacing: 8) {
-                if choices.count > 4 { ScrollView { rows }.frame(maxHeight: 300) } else { rows }
+                let sections = RequestChoice.sections(choices)
+                // Only what is open counts, so closed sections leave no empty space.
+                let shown = sections.reduce(0) { $0 + ($1.name.isEmpty ? 0 : 1) + (isOpen($1, of: sections) ? $1.choices.count : 0) }
+                if shown > 4 { ScrollView { list(sections) }.frame(maxHeight: 300) } else { list(sections) }
                 if let problem { Text(problem).font(.footnote).foregroundStyle(Palette.error) }
             }
         }
     }
 
-    private var rows: some View {
+    /// Several start closed: a long one would push the rest out of sight.
+    private func isOpen(_ section: RequestChoice.Section, of sections: [RequestChoice.Section]) -> Bool {
+        // `open` holds those that were pressed, so the only one can be closed too.
+        section.name.isEmpty || (sections.count == 1) != open.contains(section.name)
+    }
+
+    private func list(_ sections: [RequestChoice.Section]) -> some View {
+        VStack(spacing: 8) {
+            ForEach(sections) { section in
+                let isOpen = isOpen(section, of: sections)
+                if !section.name.isEmpty { heading(section, isOpen) }
+                if isOpen { rows(section.choices) }
+            }
+        }
+    }
+
+    private func heading(_ section: RequestChoice.Section, _ isOpen: Bool) -> some View {
+        Button { open.formSymmetricDifference([section.name]) } label: {
+            HStack(spacing: 8) {
+                Text(section.name).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.text)
+                Text("\(section.choices.count)").font(.footnote).monospacedDigit().foregroundStyle(Palette.muted)
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.down").font(.footnote.weight(.semibold)).foregroundStyle(Palette.muted)
+                    .rotationEffect(.degrees(isOpen ? 180 : 0)).accessibilityHidden(true)
+            }
+            .padding(.horizontal, 6)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressStyle())
+        .accessibilityValue(isOpen ? "Open" : "Closed")
+    }
+
+    private func rows(_ choices: [RequestChoice]) -> some View {
         VStack(spacing: 8) {
             ForEach(choices) { choice in
                 Button { pick(choice.key) } label: {

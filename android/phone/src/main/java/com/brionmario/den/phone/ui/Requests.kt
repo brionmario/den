@@ -49,6 +49,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.material3.Icon
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.brionmario.den.data.FolderNotice
@@ -249,22 +254,43 @@ private fun HowMuch(app: PhoneApp, want: Wanted) {
 @Composable
 private fun Choices(app: PhoneApp, id: String, choices: List<RequestChoice>) {
     val scope = rememberCoroutineScope()
+    // Several start closed: a long one would push the rest out of sight.
+    val sections = remember(choices) { RequestChoice.sections(choices) }
+    var pressed by remember(id, choices) { mutableStateOf(emptySet<String>()) }
     var busy by remember(id, choices) { mutableStateOf(false) }
     var problem by remember(id, choices) { mutableStateOf<String?>(null) }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        choices.forEach { choice ->
-            Row(
-                Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).background(Palette.tonal)
-                    .clickable(enabled = !busy) { busy = true; scope.launch { problem = app.asks.choose(id, choice.key); busy = false } }
-                    .heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(choice.name, style = MaterialTheme.typography.bodyMedium, color = Palette.text, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                    choice.line?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Palette.muted) }
+        sections.forEach { section ->
+            // `pressed` turns each around from how it starts, so the only one can be closed too.
+            val open = section.name.isEmpty() || (sections.size == 1) != (section.name in pressed)
+            if (section.name.isNotEmpty()) {
+                Row(
+                    Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium)
+                        .clickable(role = Role.Button) { pressed = if (section.name in pressed) pressed - section.name else pressed + section.name }
+                        .semantics { stateDescription = if (open) "Open" else "Closed" }
+                        .heightIn(min = 48.dp).padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(section.name, style = MaterialTheme.typography.titleSmall, color = Palette.text)
+                    Text("${section.choices.size}", style = MaterialTheme.typography.bodySmall, color = Palette.muted, modifier = Modifier.weight(1f))
+                    Icon(painterResource(R.drawable.ic_chevron_down), contentDescription = null, tint = Palette.muted, modifier = Modifier.size(20.dp).rotate(if (open) 180f else 0f))
                 }
-                formatSize(choice.size)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Palette.muted) }
+            }
+            if (open) section.choices.forEach { choice ->
+                Row(
+                    Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).background(Palette.tonal)
+                        .clickable(enabled = !busy) { busy = true; scope.launch { problem = app.asks.choose(id, choice.key); busy = false } }
+                        .heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(choice.name, style = MaterialTheme.typography.bodyMedium, color = Palette.text, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                        choice.line?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Palette.muted) }
+                    }
+                    formatSize(choice.size)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Palette.muted) }
+                }
             }
         }
         problem?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Palette.error) }

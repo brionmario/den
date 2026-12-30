@@ -1,6 +1,9 @@
-"""The default provider: gets a title that isn't on this computer. It is only a start, and finds nothing yet.
+"""The default provider: gets films that are free to download, from the Internet Archive and Wikimedia Commons.
 
-Copy this folder into custom/, beside it, under a new name, fill in process() and download(), and choose it on the admin page under Library, Movie store.
+From the Archive it takes only the curated feature films that say they are in the public domain or have a Creative Commons
+license. Commons holds nothing else. It has no shows.
+
+For a store of your own, copy this folder into custom/, beside it, under a new name, replace process() and download(), and choose it on the admin page under Library, Movie store.
 An image.png (or .jpg, .webp) in the folder is shown on its card. Your copy stays out of git, so your endpoint and its
 key can be in it.
 """
@@ -15,7 +18,7 @@ key can be in it.
 # Work in a copy of this folder, server/store/providers/custom/<my_store>/, and change nothing outside it.
 # server/den_provider.py is what runs it.
 #
-#   1. Keep run() as it is. Fill in process(), which finds the title, and download(), which gets it. process() gives back:
+#   1. Keep run() as it is. Replace process(), which finds the title, and download(), which gets it. process() gives back:
 #        a dict          the one that clearly matches. download() gets it, and Den saves it.
 #        a list of them  several match, and it isn't clear which to take: see CHOICES below. Nothing is downloaded.
 #        None            the store doesn't have it. Den looks again later.
@@ -62,6 +65,8 @@ key can be in it.
 #     afresh. It stays set when a download fails, so the same one is tried again. "id" isn't shown, so it can be whatever
 #     finds the file again.
 #   - Ask only when it matters: a clear best match shouldn't need an answer.
+#   - "source" puts the list in sections, one for each place it came from. Den knows "archive" and "commons", which this one
+#     uses, and has the words for them in SOURCES in den_provider.py. Any other is left out, and the list stays in one piece.
 #
 # SIGNING IN
 #
@@ -192,6 +197,16 @@ key can be in it.
 # 0: saved, so check that the file in /tmp/den-test plays. 75: the store doesn't have it. 1: it failed, and says why.
 # Try a title the store doesn't have too: that has to end with 75. What it prints is what Logs will show, so read that too.
 
+import json
+import os
+import re
+import time
+import urllib.parse
+import urllib.request
+
+from den_find import VIDEO, key, titled
+from den_provider import progress
+
 
 def run(ask, save):
     found = process(ask)
@@ -225,11 +240,117 @@ def process(ask):
 
     print() what it does: the admin page shows it under Logs. print("42%") moves the progress bar.
     """
-    # Placeholder: ask your endpoint here. With ask["choice"], ask it for that one.
-    print("The default store is only a start, and has no titles.")
-    return None
+    if ask["category"] != "movie":
+        print("The default store has only movies.")
+        return None
+    found, failed = [], 0
+    for name, search in (("the Internet Archive", archive), ("Wikimedia Commons", commons)):
+        try:
+            films = search(ask)
+        except (OSError, ValueError, KeyError) as e:  # The other one may still have it.
+            failed += 1
+            print(f"Couldn't search {name} ({type(e).__name__}).")
+            continue
+        fits = [f for f in films if not (ask["size_max"] and f["size"] > ask["size_max"])]
+        larger = f", {len(films) - len(fits)} over the maximum size" if len(fits) < len(films) else ""
+        print(f"Asked {name}: {len(films)} match{'' if len(films) == 1 else 'es'}{larger}.")
+        found += sorted(fits, key=lambda f: closeness(ask, f))[:EACH]
+    if failed == 2:
+        raise OSError
+    if ask["choice"]:
+        picked = next((f for f in found if f["id"] == ask["choice"]), None)
+        if picked:
+            return picked
+    if not found:
+        print("No film that is free to download matches.")
+        return None
+    return found[0] if len(found) == 1 else found
 
 
 def download(ask, found):
     """Gets the one process() found, or the one that was picked. Gives back the path of the file or folder in ask["work"]."""
-    raise NotImplementedError  # Placeholder: get it from your endpoint here, in chunks.
+    print(f"Downloading, {found['size'] / 1e9:.1f} GB.")
+    path = os.path.join(ask["work"], "film" + found["end"])
+    done, began = 0, time.monotonic()
+    with fetch(found["link"]) as answer, open(path, "wb") as f:
+        while True:
+            some = answer.read(1 << 20)
+            if not some:
+                break
+            f.write(some)
+            done += len(some)
+            progress(done * 100 / found["size"], size=found["size"], speed=done / max(time.monotonic() - began, 0.1))
+    if done < found["size"]:
+        print("The download stopped early.")
+        raise OSError
+    return path
+
+
+EACH = 10  # From each place, so both fit in the 20 Den shows.
+NOT_THE_FILM = re.compile(r"\b(?:trailers?|teasers?|clips?|credits|scenes?|excerpts?|samples?|previews?)\b", re.I)
+
+
+def fetch(address, **more):
+    if more:
+        address += "?" + urllib.parse.urlencode(more, doseq=True)
+    return urllib.request.urlopen(urllib.request.Request(address, headers={"User-Agent": "Den movie store"}), timeout=30)
+
+
+def matches(ask, name, year=None):
+    """The same title, and a year at most one off. Without a year it could be another film, so then it isn't taken."""
+    called, made = titled(name)
+    year = made or year
+    return (key(called) == key(ask["query"]) and not NOT_THE_FILM.search(name[len(called):])
+            and (not ask["year"] or bool(year) and abs(year - ask["year"]) <= 1))
+
+
+def closeness(ask, film):
+    """For sorting: a size the owner prefers first, then their format, then the largest."""
+    off = max((ask["size_from"] or 0) - film["size"], film["size"] - (ask["size_to"] or film["size"]), 0)
+    return off, bool(ask["format"]) and film["end"] != "." + ask["format"], -film["size"]
+
+
+def film(source, id, name, year, height, size, link, end):
+    name = " ".join(name.replace("_", " ").split())
+    called = name if not year or str(year) in name else f"{name} ({year})"
+    return {"id": f"{source}:{id}", "source": source, "exact": True, "size": size, "link": link, "end": end,
+            "name": ", ".join([called] + [f"{height}p"] * bool(height) + [end[1:].upper()])}
+
+
+def archive(ask):
+    """One file from each item: the one closest to what the owner prefers. Anyone can upload to the Archive and pick a license, so only its curated films count."""
+    with fetch("https://archive.org/advancedsearch.php", q=f"title:({key(ask['query'])}) AND mediatype:movies AND collection:feature_films AND licenseurl:*",
+               rows=50, output="json", **{"fl[]": ["identifier", "title", "year", "licenseurl"]}) as answer:
+        items = json.load(answer)["response"]["docs"]
+    films = []
+    for item in items:
+        name, year = str(item.get("title") or ""), int(item["year"]) if str(item.get("year") or "").isdigit() else None
+        if "creativecommons.org/" not in str(item.get("licenseurl")) or not matches(ask, name, year):
+            continue
+        with fetch(f"https://archive.org/metadata/{urllib.parse.quote(item['identifier'])}/files") as answer:
+            files = json.load(answer).get("result") or []
+        own = []
+        for f in files:
+            end, size = os.path.splitext(f["name"])[1].lower(), str(f.get("size") or "")
+            if end in VIDEO and size.isdigit() and int(size) and f.get("private") != "true" and not NOT_THE_FILM.search(f["name"]):
+                height = str(f.get("height") or "")
+                own.append(film("archive", f"{item['identifier']}/{f['name']}", name, year, int(height) if height.isdigit() else None, int(size),
+                                f"https://archive.org/download/{urllib.parse.quote(item['identifier'])}/{urllib.parse.quote(f['name'])}", end))
+        fits = [f for f in own if not (ask["size_max"] and f["size"] > ask["size_max"])]
+        films += sorted(fits or own, key=lambda f: closeness(ask, f))[:1]
+        if len(films) == EACH:
+            break
+    return films
+
+
+def commons(ask):
+    with fetch("https://commons.wikimedia.org/w/api.php", action="query", format="json", generator="search", gsrnamespace=6, gsrlimit=50,
+               gsrsearch=f'filetype:video intitle:"{key(ask["query"])}"', prop="imageinfo", iiprop="url|size") as answer:
+        pages = json.load(answer).get("query", {}).get("pages", {})
+    films = []
+    for page in sorted(pages.values(), key=lambda p: p.get("index", 0)):
+        name, end = os.path.splitext(page["title"].partition(":")[2])
+        info = (page.get("imageinfo") or [{}])[0]
+        if end.lower() in VIDEO and info.get("size") and info.get("url") and matches(ask, name):
+            films.append(film("commons", page["title"], name, None, info.get("height"), info["size"], info["url"], end.lower()))
+    return films

@@ -98,6 +98,15 @@ class RequestListTest {
         assertEquals(Wanted(show), list.arrive(listOf(FolderTitle(show, listOf(FolderTitle.Item(FolderFile("f", path, 1, 1), 1, 1))))).single().second)
     }
 
+    @Test
+    fun `choices are in sections by where they come from`() {
+        fun one(key: String, source: String? = null) = RequestChoice(key, key, source = source)
+        fun seen(vararg choices: RequestChoice) = RequestChoice.sections(choices.toList()).map { s -> s.name + ":" + s.choices.joinToString("") { it.key } }
+        assertEquals(listOf("Commons:ac", "Archive:b"), seen(one("a", "Commons"), one("b", "Archive"), one("c", "Commons")))
+        assertEquals(listOf(":ab"), seen(one("a"), one("b")))
+        assertEquals(listOf("Archive:b", "Other:ac"), seen(one("a"), one("b", "Archive"), one("c")))
+    }
+
     @Test fun saysWhetherTheTitleItselfIsAmongTheChoices() {
         val other = RequestChoice("1", "A", other = "series")
         val same = RequestChoice("2", "B")

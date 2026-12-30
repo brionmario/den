@@ -1200,9 +1200,12 @@ class WorkerTest(unittest.TestCase):
         self.config.requests.add({"id": "tt1", "kind": "movie", "name": "Film"}, {"id": "Phone", "name": "Phone"})
         self.assertEqual(self.until("missing")[0]["note"], "Changing.")
 
-    def test_the_default_provider_finds_nothing(self):
-        self.begin("echo Nowhere.; exit 75")
-        said = "The default store is only a start, and has no titles."
+    def test_what_a_provider_says_before_it_finds_nothing_is_the_note(self):
+        said = "No film that is free to download matches."
+        self.provider(f"def run(ask, save):\n    print({said!r})\n")
+        self.begin("echo Nowhere.; exit 75", titles=())
+        self.config.provider = "mine"
+        self.config.requests.add({"id": "tt0", "kind": "movie", "name": "Film"}, {"id": "Phone", "name": "Phone"})
         self.assertEqual(self.until("missing")[0]["note"], f"Nowhere. {said}")
         self.assertIn(("output", said), [(r["kind"], r["text"]) for r in self.config.log.list()])
 

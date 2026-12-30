@@ -37,6 +37,7 @@ IMAGES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".we
 FORMATS = ("mkv", "mp4", "webm", "mov", "avi")  # To choose from on the admin page.
 GB = 10 ** 9
 KINDS = ("movie", "series")
+SOURCES = {"archive": "Internet Archive", "commons": "Wikimedia Commons"}  # The sections of a list to choose from. In Den's own words, like details().
 # What makes a choice's name that of a show: "S01", "S01E02", "1x02", "Season 1", "Complete series".
 OF_A_SHOW = re.compile(r"(?:^|[ ._\-\[(,])(?:S\d{1,2}(?:[ ._\-]?E\d{1,3})?|\d{1,2}x\d{2,3}|seasons?[ ._\-]*\d{1,2}|(?:the[ ._\-])?complete[ ._\-]series)(?![a-z0-9])", re.I)
 # What a choice's name says of the file, in the order it is shown. The first that fits in each group counts.
@@ -234,7 +235,9 @@ def details(choice):
         return [f"{n:,} {one}{'' if n == 1 else 's'}"] if type(n) is int and 0 <= n < 10 ** 9 else []
 
     said = count("seeders", "seeder") + count("leechers", "leecher") + (count("episodes", "episode") if choice.get("episodes") else [])
-    said += [words for group in IN_NAME for words in [next((w for found, w in group if found.search(choice["name"])), None)] if words]
+    named = [words for group in IN_NAME for words in [next((w for found, w in group if found.search(choice["name"])), None)] if words]
+    if said or choice.get("added") or any(w.lower() not in choice["name"].lower() for w in named):  # Else the line would only repeat the name.
+        said += named
     try:
         day = date.fromisoformat(choice["added"][:10])
         said.append(f"Added {day.day} {day:%b} {day.year}")
@@ -247,7 +250,7 @@ def offered(given, most, env, title, kind, year, wanted):
     """The provider can't decide between these. They go to den_worker.py in the file DEN_CHOICES names, for whoever asked."""
     rows = [{"id": c["id"], "name": c["name"], "size": c.get("size") if type(c.get("size")) is int and c["size"] > 0 else None,
              "own": another(c, title, kind, year, wanted), "episodes": c.get("episodes") if type(c.get("episodes")) is int and c["episodes"] > 0 else None,
-             "about": details(c)}
+             "about": details(c), "source": SOURCES.get(c["source"]) if isinstance(c.get("source"), str) else None}
             for c in given if isinstance(c, dict) and all(isinstance(c.get(k), str) and c[k].strip() for k in ("id", "name"))]
     if len(rows) != len(given):
         raise Problem("The provider gave a choice without an id and a name.")
