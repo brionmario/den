@@ -447,6 +447,10 @@ class Handler(BaseHTTPRequestHandler):
         viewer = accounts.viewer(device, data.get("account"))
         season, episode = config.requests.part(data)
         files = [i for i in self.server.items() if Accounts.title(i) == wanted]
+        if any(accounts.barred(i, viewer) for i in files):
+            # The owner chose who sees it. Asking doesn't change that, fetches nothing and sounds as for any other title.
+            accounts.asks(wanted, viewer, False)
+            return {"added": True}
         here = files
         if season is not None:
             here = [i for i in files if (n := parse(i["path"])).season == season and episode in (None, n.episode)]

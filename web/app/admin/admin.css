@@ -189,3 +189,27 @@ ul > li.line:first-child { border-top: 0; }
 /* A number is typed, or changed with the arrow keys: no small arrows in the box. */
 .field input[type=number] { -moz-appearance: textfield; appearance: textfield; }
 .field input[type=number]::-webkit-inner-spin-button, .field input[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+/* Library: every title, who asked for it and who sees it. */
+.find { width: min(360px, 100%); min-height: 46px; margin-top: 16px; padding: 0 18px; border-color: #77777f; border-radius: 16px; background: var(--ground); font-size: 16px; }
+.titles { width: 100%; margin-top: 14px; border-collapse: collapse; table-layout: fixed; }
+.titles th { padding: 8px 16px 8px 0; color: var(--muted); font-size: 13px; font-weight: 500; text-align: left; }
+.titles th:first-child { width: 42%; }
+.titles th:last-child { width: 112px; }
+.titles td { padding: 8px 16px 8px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.titles td:last-child { padding-right: 0; text-align: right; }
+.titles .pick { width: calc(100% + 10px); margin-left: -10px; }
+.titles .pick > span:last-child { min-width: 0; }
+.sheet fieldset { min-width: 0; margin: 12px 0 0; padding: 0; border: 0; }
+.sheet .people { max-height: min(320px, 38vh); padding-top: 6px; border-top: 1px solid var(--line); overflow-y: auto; overscroll-behavior: contain; }
+.choice { display: flex; align-items: center; gap: 14px; min-height: 52px; padding: 6px 4px; font-weight: 500; text-align: left; cursor: pointer; }
+.choice small { display: block; font-weight: 400; }
+.sheet .choice input { flex: none; width: 22px; height: 22px; min-height: 0; margin: 0; padding: 0; -webkit-appearance: auto; appearance: auto; accent-color: #3f9e68; }
+.face { flex: none; width: 36px; }
+@media (max-width: 700px) {
+  .titles, .titles tbody, .titles tr, .titles td { display: block; }
+  .titles thead { display: none; }
+  .titles tr { padding: 12px 0; border-top: 1px solid var(--line); }
+  .titles td { padding: 4px 0; border: 0; }
+  .titles td[data-label]::before { content: attr(data-label) ": "; color: var(--muted); }
+  .titles td:last-child { margin-top: 6px; text-align: left; }
+}

@@ -87,7 +87,7 @@ function Password({ account: a }: { account: AccountRow }) {
     <div className="actions">
       {!a.gone && <button type="button" className="quiet" onClick={() => setTyping(true)}>{a.private ? 'Change password' : 'Make private'}</button>}
       {a.private && <Act name="private" data={{ key: a.key, password: null }} done="It isn't private any more."
-        sure={{ title: a.gone ? 'Show these to everyone?' : `Stop keeping ${a.name} private?`, text: a.gone || a.share ? 'Everyone can then see the titles only this account has.' : 'Its last watched and searches then show without a password.', label: a.gone ? 'Show' : 'Stop' }}>{a.gone ? 'Show to everyone' : 'Stop being private'}</Act>}
+        sure={{ title: a.gone ? 'Show these to everyone?' : `Stop keeping ${a.name} private?`, text: a.gone ? 'Everyone can then see the titles only this account has.' : a.share ? 'Everyone can then see the titles only this account has, except those you chose people for in Library.' : 'Its last watched and searches then show without a password.', label: a.gone ? 'Show' : 'Stop' }}>{a.gone ? 'Show to everyone' : 'Stop being private'}</Act>}
       {!a.guest && !a.gone && <Act name="account-remove" data={{ key: a.key }} done={`${a.name} was removed.`}
         sure={{ title: `Remove ${a.name}?`, text: `Their watchlist, history and place in each title go too, on every device. This can't be undone.${a.private ? ' What only this account has stays hidden.' : ''}`, label: 'Remove' }}>Remove</Act>}
     </div>

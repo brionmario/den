@@ -1,8 +1,11 @@
 'use client'
 import { useEffect, useState } from 'react'
-import { call, plural, useReady, wrong } from '@/lib/admin'
+import { accessOf, type Access } from '@/lib/access'
+import { call, plural, useReady, wrong, type AccountRow } from '@/lib/admin'
 import { search, useLoaded } from '@/lib/catalog'
 import type { Mine } from '@/lib/folder'
+import { asProfile } from '@/lib/profiles'
+import { Avatar } from '../Avatar'
 import { Icon } from '../icons'
 import { Picture } from '../Posters'
 import { PlayFrom } from './Keys'
@@ -17,7 +20,6 @@ export function Library() {
   useEffect(() => { if (location.hash === '#folders') setOpen(true) }, [])  // A link from Overview.
   const [choosing, setChoosing] = useState<Mine | null>(null)
   const checked = state.checked === null ? 'not read yet' : state.checked < 60 ? 'read just now' : `read ${plural(Math.round(state.checked / 60), 'minute')} ago`
-  const matched = titles.filter((t) => !lost.includes(t))
   const yours = (
     <>
       <section className="card"><h2>Shared folders</h2>
@@ -43,17 +45,7 @@ export function Library() {
           ))}</ul>
         </section>
       )}
-      {matched.length > 0 && (
-        <section><h2>In your folders</h2><p className="muted">Wrong title? Choose it to pick another.</p>
-          <div className="grid">{matched.map((t) => (
-            <button key={t.id} className="poster" onClick={() => setChoosing(t)}>
-              <span className="art"><b>{t.name}</b><Picture src={t.poster} /></span>
-              <span className="name">{t.name}</span>
-              <small>{[t.year, t.files.some((f) => f.item.match) ? 'Chosen by you' : t.kind === 'series' ? plural(t.files.length, 'episode') : ''].filter(Boolean).join(' · ')}</small>
-            </button>
-          ))}</div>
-        </section>
-      )}
+      {titles.length > 0 && <Titles titles={titles} onMatch={setChoosing} />}
     </>
   )
   return (
@@ -72,6 +64,81 @@ export function Library() {
       {adding && <AddFolder onClose={() => setAdding(false)} />}
       {choosing && <ChooseTitle title={choosing} onClose={() => setChoosing(null)} />}
     </>
+  )
+}
+
+/** Every title in the folders: who asked for it, and who sees it. */
+function Titles({ titles, onMatch }: { titles: Mine[]; onMatch: (t: Mine) => void }) {
+  const { state } = useReady()
+  const [find, setFind] = useState('')
+  const [changing, setChanging] = useState<Mine | null>(null)
+  const words = find.trim().toLowerCase()
+  const shown = titles.filter((t) => t.name.toLowerCase().includes(words))
+  const names = (keys: string[]) => state.accounts.filter((a) => keys.includes(a.key)).map((a) => a.name).join(', ')
+  return (
+    <section className="card"><h2>In your folders</h2><p className="muted">Choose who can see each title. Wrong title? Press its name to pick another.</p>
+      {titles.length > 8 && <input type="search" className="find" autoComplete="off" aria-label="Find a title" placeholder="Find a title" value={find} onChange={(e) => setFind(e.target.value)} />}
+      {shown.length ? (
+        <table className="titles">
+          <thead><tr><th scope="col">Title</th><th scope="col">Requested by</th><th scope="col">Who can see it</th><th scope="col"><span className="unseen">Change</span></th></tr></thead>
+          <tbody>{shown.map((t) => {
+            const { asked, access, mixed } = accessOf(t.files.map((f) => f.item.id), state.titles)
+            return (
+              <tr key={t.id}>
+                <td><button type="button" className="pick" onClick={() => onMatch(t)}>
+                  <span className="thumb"><Picture src={t.poster} /></span>
+                  <span>{t.name}<small>{[t.year, t.kind === 'series' ? plural(t.files.length, 'episode') : '', t.files.some((f) => f.item.match) ? 'Chosen by you' : ''].filter(Boolean).join(' · ')}</small></span>
+                </button></td>
+                <td data-label="Requested by">{names(asked) || <span className="muted">Nobody</span>}</td>
+                <td data-label="Who can see it">{mixed ? 'Differs between files' : access ? names(access) || 'Nobody' : 'Everyone'}</td>
+                <td><button type="button" className="quiet" aria-label={`Change who can see ${t.name}`} onClick={() => setChanging(t)}>Change</button></td>
+              </tr>
+            )
+          })}</tbody>
+        </table>
+      ) : <p className="muted">No title has that name.</p>}
+      {changing && <WhoSees title={changing} now={accessOf(changing.files.map((f) => f.item.id), state.titles)} onClose={() => setChanging(null)} />}
+    </section>
+  )
+}
+
+/** Everyone, or the people the owner picks. Nothing changes until it is saved. */
+function WhoSees({ title: t, now, onClose }: { title: Mine; now: Access; onClose: () => void }) {
+  const { act, state } = useReady()
+  const people = state.accounts.filter((a) => !a.gone)
+  const [all, setAll] = useState(now.access === null)
+  const [picked, setPicked] = useState(() => people.filter((a) => (now.access ?? now.asked).includes(a.key)).map((a) => a.key))
+  const [problem, setProblem] = useState('')
+  const [busy, setBusy] = useState(false)
+  const who = people.filter((a) => picked.includes(a.key))
+  const toggle = (a: AccountRow) => setPicked((old) => (old.includes(a.key) ? old.filter((k) => k !== a.key) : [...old, a.key]))
+  async function save() {
+    setBusy(true)
+    const bad = await act('access', { ids: t.files.map((f) => f.item.id), who: all ? null : who.map((a) => a.key) }, all ? `Everyone can see ${t.name} now.` : `Only ${who.map((a) => a.name).join(', ')} can see ${t.name} now.`)
+    setBusy(false)
+    if (bad) setProblem(bad); else onClose()
+  }
+  const choice = (everyone: boolean, name: string, about: string) => (
+    <label className="choice"><input type="radio" name="who" checked={all === everyone} onChange={() => setAll(everyone)} /><span>{name}<small>{about}</small></span></label>
+  )
+  return (
+    <Sheet title={`Who can see ${t.name}?`} onClose={onClose}>
+      <fieldset><legend className="unseen">Who can see it</legend>
+        {choice(true, 'Everyone', 'Every profile, new ones too.')}
+        {choice(false, 'Only people you choose', 'Nobody else sees it, even if they asked for it.')}
+      </fieldset>
+      {!all && (
+        <fieldset className="people"><legend className="unseen">People</legend>{people.map((a) => (
+          <label className="choice" key={a.key}>
+            <input type="checkbox" checked={picked.includes(a.key)} onChange={() => toggle(a)} />
+            <span className="face"><Avatar animal={asProfile(a).avatar} /></span>
+            <span>{a.name}{(a.private || now.asked.includes(a.key)) && <small>{[now.asked.includes(a.key) ? 'Requested it' : '', a.private ? 'Private: sees it after the password' : ''].filter(Boolean).join(' · ')}</small>}</span>
+          </label>
+        ))}</fieldset>
+      )}
+      <p className="error" role="alert">{problem}</p>
+      <div className="actions"><button className="quiet" onClick={onClose}>Cancel</button><button disabled={busy || (!all && !who.length)} onClick={() => void save()}>Save</button></div>
+    </Sheet>
   )
 }
 

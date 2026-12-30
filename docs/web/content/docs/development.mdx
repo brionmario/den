@@ -191,7 +191,9 @@ has no focus handling to keep.
   is open. Without an IMDb ID it can't be asked for, since `Accounts` hides what is fetched by that ID.
   `Accounts` in `den_admin.py` keeps them, and who asked for each title. `/api/library?profile=` leaves out titles
   that only private accounts, or ones that don't share, asked for; without a profile, as an older app calls it, all of those.
-  `Accounts.shared` holds the ones of a private account that the owner lets everyone see. Someone whose profile was
+  `Accounts.shared` holds the ones the owner lets everyone see whoever asked, and `Accounts.only` the people chosen for a title on the Library page
+  (`POST /admin/api/access` with the files' `ids` and `who`, null for everyone). `only` counts before anything else, and `asked` stays a record of who asked.
+  Someone left out who asks again hears what they would for any other title, and nothing is fetched. A file with no catalog ID is known there by `in:` and its show's folder or its own path. Someone whose profile was
   removed no longer counts as having asked, unless nobody else did.
   A device says which profile it is, so only a private account's password protects anything: it has its own hash and
   limit on wrong tries. `/api/private/open` gives a token for 12 hours, sent in the `X-Den-Open` header, and without it the

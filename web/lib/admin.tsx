@@ -57,8 +57,9 @@ export interface State {
   want: { format: string | null; from: number | null; to: number | null; most: number | null }
   keys: Partial<Record<Service, { saved: number; refused: boolean; login: boolean }>>
   accounts: AccountRow[]
-  /** The titles in the folder. `by`: the private accounts that asked for it. `shared`: everyone sees it. */
-  titles: { id: string; name: string; by: string[]; shared: boolean }[]
+  /** The titles in the folder that Den knows by an ID, or the owner chose people for. `files`: its videos, by ID. `asked`: the accounts that
+   *  asked for it. `access`: those that see it, or null for everyone. `by`: the private accounts that have it. `shared`: everyone sees it. */
+  titles: { id: string; name: string; files: string[]; asked: string[]; access: string[] | null; by: string[]; shared: boolean }[]
   now: number
   /** When the pairing code changes, by this browser's clock. */
   until: number

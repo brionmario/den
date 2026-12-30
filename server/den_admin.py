@@ -146,6 +146,9 @@ class Accounts:
         self.asked = {k: list(v) for k, v in raw.get("asked", {}).items() if isinstance(v, list)}
         # Of those, the ones a private account has that the owner lets everyone see.
         self.shared = {k for k in raw.get("shared", []) if isinstance(k, str) and k in self.asked}
+        # The titles the owner chose people for on the Library page, each with those: it is for them, whoever asked or shares.
+        only = raw.get("only")
+        self.only = {k: [w for w in v if isinstance(w, str)] for k, v in only.items() if isinstance(v, list)} if isinstance(only, dict) else {}
         self.save, self.lock, self.forgotten = save, threading.Lock(), forgotten
         # The private accounts, each with its password and what that opened. One whose profile is removed
         # stays here, so that doesn't put its titles on everyone's list.
@@ -167,7 +170,7 @@ class Accounts:
     def data(self):
         with self.lock:
             return {"list": [dict(r) for r in self.rows], "private": {k: v.data() for k, v in self.private.items()}, "asked": {k: list(v) for k, v in self.asked.items()},
-                    "shared": sorted(self.shared), "became": dict(self.became), "joined": sorted(self.joined)}
+                    "shared": sorted(self.shared), "only": {k: list(v) for k, v in self.only.items()}, "became": dict(self.became), "joined": sorted(self.joined)}
 
     def _find(self, key):
         return next((r for r in self.rows if r["id"] == key), None)
@@ -317,7 +320,11 @@ class Accounts:
                 raise ServiceError(f"Use a password of at least {MIN_PASSWORD} characters.")
             if password is None:
                 self.private.pop(key, None)
-                self.shared = {t for t in self.shared if any(k in self.private for k in self.asked.get(t, []))}
+                self.shared = {t for t in self.shared if any(self._keeps(k) for k in self.asked.get(t, []))}
+                if not self._find(key):  # Removed, and nobody is left to choose: what was only for it is everyone's.
+                    left = {t for t, who in self.only.items() if all(k == key for k in who)}
+                    self.only = {t: who for t, who in self.only.items() if t not in left}
+                    self.shared |= {t for t in left if t in self.asked}
             else:
                 self._settle(requests)
                 lock = self.private.setdefault(key, Account({}, lambda: None))
@@ -339,9 +346,10 @@ class Accounts:
     def give(self, title, key, share):
         """Whether everyone sees a title this private account has. One that was here already becomes its own when they don't."""
         with self.lock:
-            if not (isinstance(title, str) and (re.fullmatch(r"tt\d{7,10}", title) or title in self.asked)) or key not in self.private or type(share) is not bool:
+            if not (isinstance(title, str) and (re.fullmatch(r"tt\d{7,10}", title) or title in self.asked or title in self.only)) or key not in self.private or type(share) is not bool:
                 raise ServiceError("That can't be changed any more.")
             who = self.asked.pop(title, [])
+            self.only.pop(title, None)
             if share:
                 self.shared.add(title)
             else:
@@ -349,6 +357,51 @@ class Accounts:
                 who = [k for k in who if k in self.private]  # Nobody else's any more.
             self.asked[title] = who if key in who else [*who, key]
         self.save()
+
+    def allow(self, files, who, items):
+        """The owner says who sees these files of `items`: everyone (None), or only the profiles in `who`."""
+        chosen = [i for i in items if isinstance(files, list) and i["id"] in files]
+        if not chosen:
+            raise ServiceError("That title isn't in your folders any more.")
+        with self.lock:
+            if who is not None and not (isinstance(who, list) and who and all(isinstance(k, str) and self._find(k) for k in who)):
+                raise ServiceError("Choose at least one person who is still there.")
+            for key in {self._kept(i) or self._place_of(i, chosen, items) for i in chosen}:
+                if who is not None:
+                    self.only[key] = list(dict.fromkeys(who))
+                    self.shared.discard(key)
+                else:
+                    self.only.pop(key, None)
+                    if key in self.asked:
+                        self.shared.add(key)
+        self.save()
+
+    @staticmethod
+    def _place_of(item, chosen, items):
+        """The key for a file with no catalog ID: a show's own folder, so that new episodes are in it too, else the file."""
+        path = PurePosixPath(item["path"])
+        folder = path.parent.parent if re.fullmatch(r"(?i)(season|series|s)[ ._-]*\d+|specials", path.parent.name) else path.parent
+        inside = [i for i in items if folder in PurePosixPath(i["path"]).parents]
+        alone = len(inside) > 1 and folder.name and {i["id"] for i in inside} <= {i["id"] for i in chosen}
+        return f"in:{folder if alone else path}"
+
+    def follow(self, before, items):
+        """Files were matched to another title. The people chosen for them stay chosen. `before`: the key each had."""
+        with self.lock:
+            for i in items:
+                old = before.get(i["id"])
+                if old in self.only:
+                    self.only.setdefault(self._kept(i) or f"in:{i['path']}", list(self.only[old]))
+
+    def keys(self, items):
+        with self.lock:
+            return {i["id"]: self._kept(i) for i in items}
+
+    def barred(self, item, viewer):
+        """The owner chose who sees this one, and `viewer` isn't among them."""
+        with self.lock:
+            key = self._kept(item)
+            return key in self.only and viewer not in self.only[key]
 
     def _who(self, title):
         """Who asked for a title. One whose profile was removed counts only when nobody else is left, or it was private."""
@@ -384,6 +437,7 @@ class Accounts:
             others = [] if anew else self.asked.get(title, [""])  # Here or asked for with nothing kept: everyone's.
             if anew:
                 self.shared.discard(title)
+                self.only.pop(title, None)
             self.asked.pop(title, None)
             self.asked[title] = others if viewer in others else [*others, viewer]
             for old in list(self.asked)[:-self.MOST_TITLES]:
@@ -394,6 +448,8 @@ class Accounts:
     def secret(self, title, viewer):
         """Only private accounts asked for this one, and `viewer` isn't one of them."""
         with self.lock:
+            if title in self.only:
+                return viewer not in self.only[title]
             who = self._who(title)
             return bool(who) and viewer not in who and all(k in self.private for k in who)
 
@@ -403,8 +459,11 @@ class Accounts:
         return item.get("match") or (re.findall(r"\{imdb-(tt\d+)\}", item["path"]) or [None])[-1]
 
     def _kept(self, item):
-        """The key in `asked` for a file: its folder when that was chosen in place of another title, else its catalog ID."""
-        return next((k for p in PurePosixPath(item["path"]).parents if (k := f"in:{p}") in self.asked), None) or self.title(item)
+        """The key in `asked` for a file: its folder when that was chosen in place of another title, else its catalog ID.
+
+        One without an ID is known by its folder, or by itself, once the owner chose who sees it."""
+        path = PurePosixPath(item["path"])
+        return next((k for p in (path, *path.parents) if (k := f"in:{p}") in self.asked or k in self.only), None) or self.title(item)
 
     def passes(self, title, folder, here):
         """What was chosen for a title is another one, saved in `folder`, so whoever asked for the title has that. `here`: some of it was there."""
@@ -413,17 +472,24 @@ class Accounts:
             key = tagged or f"in:{folder}"
             others = self.asked.get(key, [""]) if here else []
             who = list(dict.fromkeys([*others, *self.asked.get(title, [""])]))
+            chosen = self.only.get(title)
             if not here:
                 self.shared.discard(key)
+                self.only.pop(key, None)
+                if chosen:
+                    self.only[key] = list(chosen)
             if not (here and key not in self.asked):  # It was everyone's already.
                 self.asked.pop(key, None)
                 self.asked[key] = who
         self.save()
 
     def hidden(self, item, viewer, token=""):
-        """Whether `viewer` doesn't see this one: those who asked for it are private or keep their downloads to themselves."""
+        """Whether `viewer` doesn't see this one: the owner chose others for it, or those who asked for it are private or keep
+        their downloads to themselves."""
         with self.lock:
             title = self._kept(item)
+            if title in self.only:
+                return not (viewer in self.only[title] and self.unlocked(viewer, token))
             who = self._who(title)
             if not who or title in self.shared or viewer in who and self.unlocked(viewer, token):
                 return False
@@ -434,22 +500,33 @@ class Accounts:
         return key in self.private or bool(row) and not row["share"]
 
     def titles(self, items):
-        """For the admin page: each title in the folder, the private accounts that asked for it, and whether everyone sees it."""
-        found = {}
-        for item in items:
-            wanted = self._kept(item)
-            if wanted and wanted not in found:
-                folder = next((p for p in reversed(item["path"].split("/")) if wanted in p), "") or wanted.rpartition("/")[2].replace("in:", "")
-                found[wanted] = item.get("matchName") or re.sub(r"\s*\{imdb-tt\d+\}.*", "", folder) or wanted
+        """For the admin page: each title in the folder with its files, who asked for it, who sees it (None is everyone), and which
+        private accounts have it."""
+        found, files = {}, {}
         with self.lock:
-            return [{"id": k, "name": name, "by": [w for w in self._who(k) if w in self.private],
-                     "shared": k in self.shared or not self._who(k) or not all(self._keeps(w) for w in self._who(k))} for k, name in found.items()]
+            for item in items:
+                wanted = self._kept(item)
+                if not wanted:
+                    continue
+                files.setdefault(wanted, []).append(item["id"])
+                if wanted not in found:
+                    folder = next((p for p in reversed(item["path"].split("/")) if wanted in p), "") or wanted.rpartition("/")[2].replace("in:", "")
+                    found[wanted] = item.get("matchName") or re.sub(r"\s*\{imdb-tt\d+\}.*", "", folder) or wanted
+            out = []
+            for k, name in found.items():
+                asked = self._who(k)
+                sees = self.only.get(k)
+                if sees is None and asked and k not in self.shared and all(self._keeps(w) for w in asked):
+                    sees = asked
+                out.append({"id": k, "name": name, "files": files[k], "asked": [w for w in asked if w], "access": sees and list(sees),
+                            "by": [w for w in self.only.get(k, asked) if w in self.private], "shared": sees is None})
+            return out
 
     def shown(self):
         """For the admin page. A private account that was removed is listed while it has titles."""
         with self.lock:
             rows = [{**{k: r[k] for k in ("name", "avatar", "theme", *self.NEW)}, "key": r["id"], "guest": r["id"] == self.GUEST, "private": r["id"] in self.private} for r in self.rows]
-            lost = [k for k in self.private if not self._find(k) and any(k in who for who in self.asked.values())]
+            lost = [k for k in self.private if not self._find(k) and any(k in who for who in (*self.asked.values(), *self.only.values()))]
             return rows + [{"name": "Removed account", "avatar": "", "theme": "", "history": False, "share": False, "searches": False, "adult": False,
                             "key": k, "guest": False, "private": True, "gone": True} for k in lost]
 
@@ -1207,11 +1284,14 @@ class Admin:
         name, year = data.get("name"), data.get("year")
         chosen = {"match": imdb, "matchName": name.strip()[:200] if isinstance(name, str) and name.strip() else None,
                   "matchYear": year if type(year) is int and 1800 < year < 2200 else None}
+        accounts = self.config.accounts
+        before = accounts.keys(i for i in self.server.items() if i["id"] in ids)
         for i in ids:
             if imdb:
                 self.config.matches[i] = chosen
             else:
                 self.config.matches.pop(i, None)
+        accounts.follow(before, [i for i in self.server.items() if i["id"] in before])
         self.config.save()
         return {}, None
 
@@ -1286,6 +1366,12 @@ class Admin:
 
     def do_private_title(self, h, data):
         self.config.accounts.give(data.get("id"), data.get("key"), data.get("share"))
+        return {}, None
+
+    def do_access(self, h, data):
+        if "who" not in data:
+            raise ServiceError("Choose who can see it.")
+        self.config.accounts.allow(data.get("ids"), data["who"], self.server.items())
         return {}, None
 
     def do_settings(self, h, data):

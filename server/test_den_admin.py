@@ -515,6 +515,64 @@ class AdminTest(unittest.TestCase):
         self.assertEqual((gone["key"], gone["gone"]), (sam, True))
         self.assertEqual(call("/api/profile", {"id": "s1", "name": "Not Sam"})[0], 400)
 
+    def test_the_owner_chooses_who_sees_a_title(self):
+        self.sign_in()
+        def call(path, body=None):
+            r, raw = self.ask("POST" if body else "GET", path, body and json.dumps(body), {"Authorization": "Bearer " + self.device})
+            return r.status, json.loads(raw)
+        call("/api/profiles", {"profiles": [{"id": "main", "name": "Me"}, {"id": "b", "name": "Brion"}, {"id": "s", "name": "Sam"}]})
+        ask = lambda who, **more: call("/api/requests", {"id": "tt0000001", "kind": "movie", "name": "New", "account": who, **more})[1]
+        ask("b")
+        for path in ("New {imdb-tt0000001}/New.mp4", "Plain/Season 1/Plain S01E01.mp4", "Plain/Season 1/Plain S01E02.mp4", "Loose.mp4"):
+            (self.base / "media" / path).parent.mkdir(parents=True, exist_ok=True)
+            (self.base / "media" / path).write_bytes(b"x")
+        self.server.share(self.config.folders)
+        ids = lambda word: [i["id"] for i in self.state()[1]["items"] if word in i["path"]]
+        sees = lambda who, word="New": sum(word in i["path"] for i in call("/api/library?profile=" + who)[1]["items"])
+        row = lambda: next(t for t in self.state()[1]["titles"] if t["id"] == "tt0000001")
+        self.assertEqual((sees("b"), sees("s"), row()["asked"], row()["access"]), (1, 1, ["b"], None))
+        # Taken from the one who asked and given to others, though he shares what he asks for.
+        self.assertEqual(self.admin("access", {"ids": ids("New"), "who": ["s", "main"]})[0], 200)
+        self.assertEqual((sees("b"), sees("s"), sees("main"), sees("")), (0, 1, 1, 0))
+        self.assertEqual((row()["asked"], row()["access"], row()["shared"]), (["b"], ["s", "main"], False))
+        # Asking again gives nothing back, and doesn't say that it is here.
+        self.assertEqual((ask("b"), sees("b")), ({"added": True}, 0))
+        self.assertEqual(fs.Config(self.config.path).accounts.data(), self.config.accounts.data())
+        # Another match keeps the choice.
+        self.admin("match", {"ids": ids("New"), "imdb": "tt0000009", "name": "Other"})
+        self.assertEqual((sees("b"), sees("s")), (0, 1))
+        self.admin("match", {"ids": ids("New"), "imdb": None})
+        # What only he could see is made everyone's, and stays so when another account stops being private.
+        self.admin("account", {"key": "b", "share": False})
+        self.admin("access", {"ids": ids("New"), "who": ["b"]})
+        self.assertEqual((sees("b"), sees("s")), (1, 0))
+        self.assertEqual(self.admin("access", {"ids": ids("New"), "who": None})[0], 200)
+        self.assertEqual((sees("b"), sees("s"), row()["access"]), (1, 1, None))
+        self.admin("private", {"key": "s", "password": "open sesame"})
+        self.admin("private", {"key": "s", "password": None})
+        self.assertEqual(sees("main"), 1)
+        # A private account that was chosen still needs its password.
+        self.admin("private", {"key": "s", "password": "open sesame"})
+        self.admin("access", {"ids": ids("New"), "who": ["s"]})
+        self.assertEqual((sees("s"), sees("b")), (0, 0))
+        # Removing the only one who had it shows it to nobody else.
+        self.admin("account-remove", {"key": "s"})
+        self.assertEqual((sees("main"), self.state()[1]["accounts"][-1]["gone"]), (0, True))
+        self.admin("private", {"key": "s", "password": None})
+        self.assertEqual(sees("main"), 1)
+        # Without a catalog ID: a show by its folder, so new episodes too, and a loose file by itself.
+        self.admin("access", {"ids": ids("Plain"), "who": ["b"]})
+        self.admin("access", {"ids": ids("Loose"), "who": ["b"]})
+        (self.base / "media" / "Plain" / "Season 2").mkdir()
+        (self.base / "media" / "Plain" / "Season 2" / "Plain S02E01.mp4").write_bytes(b"x")
+        self.server.share(self.config.folders)
+        self.assertEqual((sees("b", "Plain"), sees("main", "Plain"), sees("b", "Loose"), sees("main", "Loose")), (3, 0, 1, 0))
+        self.assertGreater(len(call("/api/library?profile=main")[1]["items"]), 0)
+        self.admin("access", {"ids": ids("Plain"), "who": None})
+        self.assertEqual(sees("main", "Plain"), 3)
+        for bad in ({"ids": ids("New")}, {"ids": ids("New"), "who": []}, {"ids": ids("New"), "who": ["nobody"]}, {"ids": ids("New"), "who": "b"}, {"ids": ["x"], "who": None}, {"who": None}):
+            self.assertEqual(self.admin("access", bad)[0], 400)
+
     def test_a_private_title_stays_private_when_the_other_who_asked_was_removed(self):
         accounts = den_admin.Accounts({"list": [{"id": i, "name": i} for i in ("old", "mac", "tab")],
                                        "asked": {"tt0000001": ["old", "mac"], "tt0000002": ["old"], "tt0000003": ["", "mac"]}}, lambda: None)
