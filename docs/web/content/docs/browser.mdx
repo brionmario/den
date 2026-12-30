@@ -14,8 +14,10 @@ It always plays from your folder.
 
 ## The player
 
-Move the mouse, or tap the picture, to see the controls: back and forward 10 seconds, volume, playback speed, subtitles and full
+Move the mouse, or tap the picture, to see the controls: back and forward 10 seconds, volume, playback speed, subtitles and audio, and full
 screen, and Picture in Picture and AirPlay where the browser has them. They go away while the video plays.
+
+For a show, the episodes button lists those in your folder, with what you watched and where you stopped. Press one to go to it.
 
 | Key | What it does |
 | --- | --- |
@@ -54,6 +56,14 @@ A file whose name doesn't say its language, such as `Film (2019).srt`, is in the
 
 Subtitles inside a video, and `.ass` and `.ssa` files, need ffmpeg too. In a large video they can take a moment to appear.
 Those stored as pictures, as on most Blu-rays, show only in the apps.
+
+## Audio
+
+When a video has more than one audio track, such as another language or a commentary, choose one from the same menu, under
+**Audio**, beside the subtitles. The video goes on from where it was. Den remembers the language for the next video, for your profile in that browser.
+
+Safari can switch by itself in videos it plays as they are. Everywhere else the computer converts the video with the track you chose, so it
+needs ffmpeg, and [the same limits](#videos-a-browser-cant-play) apply.
 
 ## Skip intros
 

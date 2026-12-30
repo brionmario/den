@@ -38,8 +38,9 @@ class Busy(Exception):
 class Run:
     """One ffmpeg, making pieces from `first` on."""
 
-    def __init__(self, command, first):
+    def __init__(self, command, first, tracks):
         self.first = self.at = first
+        self.tracks = tracks
         self.asked = time.monotonic()
         self.waits = False
         self.folder = Path(tempfile.mkdtemp(prefix=FOLDER))
@@ -90,7 +91,7 @@ class Converter:
         return bool(shutil.which("ffmpeg") and shutil.which("ffprobe"))
 
     def about(self, path):
-        """What is in the file: the formats of its video and sound, its subtitles, its length in seconds and its height. None when it can't be converted."""
+        """What is in the file: the formats of its video and sound, each sound and subtitles in it, its length in seconds and its height. None when it can't be converted."""
         if not self.able():
             return None
         try:
@@ -129,9 +130,18 @@ class Converter:
             return None
         return {"video": video.get("codec_name"), "audio": sound and sound.get("codec_name"), "length": length,
                 "height": video.get("height") or 0, "tracks": [s["index"] for s in (video, sound) if s],
+                "sounds": [{"track": s["index"], "lang": s.get("tags", {}).get("language", ""), "title": s.get("tags", {}).get("title", ""),
+                            "channels": s.get("channels") or 0, "default": s is sound} for s in sounds],
                 "subtitles": [{"track": s["index"], "lang": s.get("tags", {}).get("language", ""), "title": s.get("tags", {}).get("title", ""),
                                "forced": bool(s.get("disposition", {}).get("forced")), "sdh": bool(s.get("disposition", {}).get("hearing_impaired"))}
                               for s in streams if s.get("codec_type") == "subtitle" and s.get("codec_name") in TEXT]}
+
+    @staticmethod
+    def hearing(about, track):
+        """The same video with another of its sounds. None when it has no such sound."""
+        if not any(s["track"] == track for s in about["sounds"]):
+            return None
+        return {**about, "tracks": [about["tracks"][0], track]}
 
     def subtitles(self, path, track=None):
         """A track of subtitles in a video, or a subtitle file, as WebVTT. None when it can't be read."""
@@ -191,11 +201,11 @@ class Converter:
         key, until = (who, str(path)), time.monotonic() + WAIT
         with self.lock:
             run = self.runs.get(key)
-            if not run or not run.reaches(n):
+            if not run or run.tracks != about["tracks"] or not run.reaches(n):
                 if run:
                     self.end(key)
                 self.room()
-                run = self.runs[key] = Run(self.command(path, about), n)
+                run = self.runs[key] = Run(self.command(path, about), n, about["tracks"])
                 self.watching(who, 1)
                 if not self.tending:
                     self.tending = threading.Thread(target=self.tend, daemon=True)

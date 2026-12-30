@@ -57,6 +57,19 @@ export function after(t: Mine, v: Video): Video | null {
   if (v.episode === undefined) return null
   return t.files.slice(t.files.indexOf(v) + 1).find((n) => n.season !== v.season || n.episode !== v.episode) ?? null
 }
+/** Each episode in the folder once, by season with the specials last. Of two files, the one that is playing. */
+export function episodes(t: Mine, playing: Video): [number, Video[]][] {
+  const by = new Map<number, Video[]>()
+  for (const f of t.files) {
+    if (f.episode === undefined) continue
+    const season = by.get(f.season!) ?? []
+    const at = season.findIndex((o) => o.episode === f.episode)
+    if (at < 0) season.push(f)
+    else if (f.item.id === playing.item.id) season[at] = f
+    by.set(f.season!, season)
+  }
+  return [...by].sort(([a], [b]) => (a || 999) - (b || 999))
+}
 /** The video Play starts: the one left partway, else the one after the last finished, else the first. */
 export function current(t: Mine, places: Places): Video {
   const last = t.files.filter((f) => places[f.item.id]).sort((a, b) => places[b.item.id].when - places[a.item.id].when)[0]

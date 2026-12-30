@@ -1,5 +1,8 @@
-/** What the computer says of a file: the formats of its video and sound, the subtitles in it, and whether it can convert it. */
-export interface About { convert: boolean; video?: string; audio?: string | null; subtitles?: { track: number; lang: string; title: string; forced: boolean; sdh: boolean }[] }
+/** What the computer says of a file: the formats of its video and sound, each sound and subtitles in it, and whether it can convert it. */
+export interface About { convert: boolean; video?: string; audio?: string | null
+  sounds?: { track: number; lang: string; title: string; channels: number; default: boolean }[]
+  subtitles?: { track: number; lang: string; title: string; forced: boolean; sdh: boolean }[]
+}
 
 /** Files a browser opens as they are, nearly always. Tried first, and converted only when they fail. */
 export const USUAL = ['mp4', 'm4v', 'webm']

@@ -20,10 +20,14 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -38,7 +42,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -138,6 +144,7 @@ import com.brionmario.den.data.playerTracks
 import com.brionmario.den.data.streamHash
 import com.brionmario.den.data.subtitleConfigurations
 import com.brionmario.den.data.subtitleMime
+import com.brionmario.den.model.Kind
 import com.brionmario.den.model.PlayTarget
 import com.brionmario.den.model.Reconnect
 import com.brionmario.den.model.Segment
@@ -195,6 +202,8 @@ fun PlayerScreen(
     onNext: (PlayTarget, auto: Boolean) -> Unit,
     /** The list in place of the player: [stream] is the source left, [failed] when it couldn't play. */
     onSources: (stream: StreamCandidate, failed: Boolean, failedKeys: Set<String>) -> Unit,
+    /** Leaves the player for the title's page. */
+    onTitle: () -> Unit,
 ) {
     val context = LocalContext.current
     val target = request.target
@@ -835,6 +844,7 @@ fun PlayerScreen(
                 fill = fill,
                 onFill = if (Picture.leavesBars(screen.width, screen.height, shape.first.toFloat() / shape.second)) ({ fill = !fill; interaction++ }) else null,
                 onSources = if (hasSources) ({ toSources() }) else null,
+                onEpisodes = if (target.title.kind == Kind.Series) onTitle else null,
                 onNext = { next?.let { goNext(it) } },
             )
         }
@@ -1040,6 +1050,8 @@ private fun Controls(
     onFill: (() -> Unit)?,
     /** Null when there are none to change to: a file from the folder and no debrid account. */
     onSources: (() -> Unit)?,
+    /** Series only: leaves for the show's page and its episodes. */
+    onEpisodes: (() -> Unit)?,
     onNext: () -> Unit,
 ) {
     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f))) {
@@ -1074,10 +1086,14 @@ private fun Controls(
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 endsAt?.let { Text(it, color = Color.White.copy(alpha = 0.75f), style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f)) } ?: Spacer(Modifier.weight(1f))
-                ActionButton(R.drawable.ic_captions, "Subtitles", onTracks)
-                ActionButton(R.drawable.ic_speed, Speed.label(speed).let { if (it == "Normal") "Speed" else it }, onSpeed)
-                if (onSources != null) ActionButton(R.drawable.ic_sources, "Sources", onSources)
-                if (hasNext) ActionButton(R.drawable.ic_skip_next, "Next episode", onNext)
+                // A show with other sources has the fullest row: on a small phone it scrolls.
+                Row(Modifier.horizontalScroll(rememberScrollState())) {
+                    ActionButton(R.drawable.ic_captions, "Subtitles", onTracks)
+                    ActionButton(R.drawable.ic_speed, Speed.label(speed).let { if (it == "Normal") "Speed" else it }, onSpeed)
+                    if (onSources != null) ActionButton(R.drawable.ic_sources, "Sources", onSources)
+                    if (onEpisodes != null) ActionButton(R.drawable.ic_episodes, "Episodes", onEpisodes)
+                    if (hasNext) ActionButton(R.drawable.ic_skip_next, "Next episode", onNext)
+                }
             }
         }
     }
@@ -1152,28 +1168,49 @@ private fun TracksSheet(
     onNight: (Boolean) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Palette.surface) {
-        LazyColumn(Modifier.navigationBarsPadding(), contentPadding = PaddingValues(bottom = 16.dp)) {
-            item { SheetHeading("Subtitles") }
-            items(subtitles, key = { "s${it.key}" }) { r -> ChoiceRow(r.primary, r.selected, r.detail) { onSubtitle(r.key) } }
-            item {
-                Row(Modifier.padding(horizontal = 24.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(Spacing.buttons), verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedButton(onClick = onSearch) {
-                        AppIcon(R.drawable.ic_search, contentDescription = null, size = 18.dp)
-                        Spacer(Modifier.width(6.dp))
-                        Text("Find subtitles")
-                    }
-                    SubtitleStyle.entries.forEach { s -> FilterChip(selected = s == style, onClick = { onStyle(s) }, label = { Text(s.label) }) }
+    fun LazyListScope.audioRows() {
+        item { SheetHeading("Audio") }
+        items(audio, key = { "a${it.key}" }) { r -> ChoiceRow(r.primary, r.selected, r.detail) { r.key?.let(onAudio) } }
+        item { Box(Modifier.padding(horizontal = 24.dp)) { SwitchRow("Night mode", NIGHT_MODE_HELP, night, onNight) } }
+    }
+    @kotlin.OptIn(ExperimentalLayoutApi::class)
+    fun LazyListScope.subtitleRows() {
+        item { SheetHeading("Subtitles") }
+        items(subtitles, key = { "s${it.key}" }) { r -> ChoiceRow(r.primary, r.selected, r.detail) { onSubtitle(r.key) } }
+        item {
+            FlowRow(Modifier.padding(horizontal = 24.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(Spacing.buttons), itemVerticalAlignment = Alignment.CenterVertically) {
+                OutlinedButton(onClick = onSearch) {
+                    AppIcon(R.drawable.ic_search, contentDescription = null, size = 18.dp)
+                    Spacer(Modifier.width(6.dp))
+                    Text("Find subtitles")
                 }
+                SubtitleStyle.entries.forEach { s -> FilterChip(selected = s == style, onClick = { onStyle(s) }, label = { Text(s.label) }) }
             }
-            if (timing != null) item { ChoiceRow("Timing", selected = false, detail = timing, onClick = onTiming) }
-            if (audio.isNotEmpty()) {
-                item {
-                    HorizontalDivider(Modifier.padding(vertical = 8.dp), color = Palette.outline)
-                    SheetHeading("Audio")
+        }
+        if (timing != null) item { ChoiceRow("Timing", selected = false, detail = timing, onClick = onTiming) }
+    }
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        sheetMaxWidth = 840.dp,
+        containerColor = Palette.surface,
+    ) {
+        BoxWithConstraints(Modifier.navigationBarsPadding()) {
+            val bottom = PaddingValues(bottom = 16.dp)
+            if (audio.isNotEmpty() && maxWidth >= 560.dp) {
+                // Side by side, each with its own scrolling, as on a TV.
+                Row {
+                    LazyColumn(Modifier.weight(1f), contentPadding = bottom) { audioRows() }
+                    LazyColumn(Modifier.weight(1f), contentPadding = bottom) { subtitleRows() }
                 }
-                items(audio, key = { "a${it.key}" }) { r -> ChoiceRow(r.primary, r.selected, r.detail) { r.key?.let(onAudio) } }
-                item { Box(Modifier.padding(horizontal = 24.dp)) { SwitchRow("Night mode", NIGHT_MODE_HELP, night, onNight) } }
+            } else {
+                LazyColumn(contentPadding = bottom) {
+                    if (audio.isNotEmpty()) {
+                        audioRows()
+                        item { HorizontalDivider(Modifier.padding(vertical = 8.dp), color = Palette.outline) }
+                    }
+                    subtitleRows()
+                }
             }
         }
     }

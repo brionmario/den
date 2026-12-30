@@ -1,15 +1,16 @@
 'use client'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useDen, type Playing } from '@/lib/den'
-import { after, label, partway } from '@/lib/folder'
+import { detail, useLoaded } from '@/lib/catalog'
+import { after, episodes, label, partway, type Video } from '@/lib/folder'
 import { pressed, step, STEP } from '@/lib/controls'
 import { load, store } from '@/lib/found'
 import { converts, USUAL, type About } from '@/lib/plays'
 import { keyFor, useProfiles } from '@/lib/profiles'
 import { activeAt, asMode, PARTS, times, usable, type Segment } from '@/lib/skip'
-import { beside, inside, pick, shift, type Track } from '@/lib/subtitles'
+import { beside, heardIn, inside, pick, shift, sounds as soundsIn, type Sound, type Track } from '@/lib/subtitles'
 import { Icon } from './icons'
-import { full, leaveFull, PlayerBar, toggleFull, type Menu, type SafariVideo } from './PlayerBar'
+import { full, leaveFull, PlayerBar, toggleFull, type Menu, type SafariVideo, type Season } from './PlayerBar'
 
 const vtt = (text: string) => 'WEBVTT\n\n' + text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').replace(/(\d\d:\d\d:\d\d),(\d{3})/g, '$1.$2')
 
@@ -46,8 +47,17 @@ export function Player({ playing: { title, video, fromStart, speed: carried } }:
   const ext = video.item.path.split('.').pop()!.toLowerCase()
   const saved = useRef(0)
   const file = `/file/${video.item.id}`
+  const speaks = keyFor(current?.id ?? '', 'audio')
+  /** The language of the sound this profile last chose. */
+  const [spoken] = useState(() => load<string | null>(speaks, null))
   /** The file as it is, or converted by the computer while it plays. Null until that is known. */
-  const [how, setHow] = useState<'file' | 'converted' | null>(USUAL.includes(ext) ? 'file' : null)
+  const [how, setHow] = useState<'file' | 'converted' | null>(USUAL.includes(ext) && !spoken ? 'file' : null)
+  /** Whether the browser plays the file itself: then it is converted only for another sound. */
+  const asIs = useRef(true)
+  const [sounds, setSounds] = useState<Sound[]>([])
+  /** The sound it is converted with. Null is the one that plays by itself. */
+  const [heard, setHeard] = useState<number | null>(null)
+  const [unheard, setUnheard] = useState(false)
 
   /** The countdown to the next episode. Null until the end is near; false once it was sent away. */
   const [left, setLeft] = useState<number | null | false>(null)
@@ -86,6 +96,27 @@ export function Player({ playing: { title, video, fromStart, speed: carried } }:
     if (!next) leaveFull()
     setPlaying(next ? { title, video: next, fromStart: false, speed } : null)
   }, [next, setPlaying, title, speed])
+
+  /** The show's episodes in the folder, under the names the catalog has. */
+  const { data } = useLoaded(video.episode !== undefined && /^tt\d+$/.test(title.id) ? `detail|${title.id}` : null, () => detail('series', title.id))
+  const goTo = (to: Video) => {
+    setMenu(null)
+    if (to.item.id === video.item.id) return
+    save()
+    setPlaying({ title, video: to, fromStart: false, speed })
+  }
+  const all = video.episode === undefined ? [] : episodes(title, video)
+  const seasons: Season[] = all.flatMap(([, of]) => of).length < 2 ? [] : all.map(([season, of]) => ({
+    name: season ? `Season ${season}` : 'Specials',
+    episodes: of.map((e) => {
+      const place = places[e.item.id], left = partway(place)
+      return {
+        id: e.item.id, playing: e.item.id === video.item.id, open: () => goTo(e),
+        name: `${e.episode}. ${data?.episodes.find((x) => x.season === e.season && x.episode === e.episode)?.name ?? `Episode ${e.episode}`}`,
+        note: place?.done ? 'Watched' : left ? `${Math.max(1, Math.round((left.of - left.at) / 60))} min left` : '',
+      }
+    }),
+  }))
 
   useEffect(() => {
     const v = view.current!
@@ -200,6 +231,7 @@ export function Player({ playing: { title, video, fromStart, speed: carried } }:
     const links: string[] = []
     void (async () => {
       const about = await ask(file)
+      if (live) setSounds(soundsIn(about))
       const own = await Promise.all(video.item.subtitles.map(async (s) => {
         const kind = s.name.split('.').pop()!.toLowerCase()
         // Only the computer can turn these into what a browser shows.
@@ -266,24 +298,49 @@ export function Player({ playing: { title, video, fromStart, speed: carried } }:
     if (how) return
     let live = true
     const can = (type: string) => !!view.current?.canPlayType(type)
-    void ask(file).then((about) => { if (live) setHow(converts(ext, about, can) ? 'converted' : 'file') })
+    void ask(file).then((about) => {
+      if (!live) return
+      asIs.current = !converts(ext, about, can)
+      // Safari changes the sound of a file it plays by itself: PlayerBar does that.
+      const on = asIs.current && (view.current as SafariVideo).audioTracks ? null : heardIn(soundsIn(about), spoken)
+      const other = on && !on.usual ? on.track : null
+      setHeard(other)
+      setHow(asIs.current && other === null ? 'file' : 'converted')
+    })
     return () => { live = false }
-  }, [how, file, ext])
+  }, [how, file, ext, spoken])
+
+  /** Opens the video again where it is, with this sound. */
+  const reopen = (sound: number | null) => {
+    const v = view.current!
+    if (v.currentTime) start.current = { at: v.currentTime, of: 0, done: false, when: 0 }
+    if (v.readyState) v.autoplay = !v.paused  // While one is still opening, it is as it was.
+    setWaiting(true)
+    setHeard(sound)
+    setHow(asIs.current && sound === null ? 'file' : 'converted')
+  }
+  const hear = (sound: Sound) => {
+    store(speaks, sound.lang)
+    setUnheard(false)
+    const to = sound.usual ? null : sound.track
+    if (to !== heard) reopen(to)
+  }
 
   useEffect(() => {
     if (how !== 'converted') return
     const v = view.current!
-    const list = `${file}/play/index.m3u8`
+    const list = `${file}/play/${heard === null ? '' : `${heard}/`}index.m3u8`
     let live = true
     let stop = () => {}
     const broke = () => {
       // The length a file gives can be a little more than what is in it.
-      if (v.duration - v.currentTime < 15) { save(true); goOn() } else void failed(true)
+      if (v.duration - v.currentTime < 15) { save(true); goOn() }
+      else void failed(true)
     }
     void import('hls.js/light').then(({ default: Hls }) => {
       if (!live) return
       // An iPhone plays these by itself, and only so.
-      if (!Hls.isSupported()) { v.src = list; stop = () => { v.removeAttribute('src'); v.load() }; return }
+      if (!Hls.isSupported()) { v.src = list; stop = () => { if (v.getAttribute('src') === list) { v.removeAttribute('src'); v.load() } }; return }
       const wait = { maxTimeToFirstByteMs: 30000, maxLoadTimeMs: 60000, timeoutRetry: { maxNumRetry: 2, retryDelayMs: 0, maxRetryDelayMs: 0 }, errorRetry: { maxNumRetry: 3, retryDelayMs: 1000, maxRetryDelayMs: 8000 } }
       const hls = new Hls({ enableWorker: false, startPosition: start.current?.at ?? 0, fragLoadPolicy: { default: wait } })
       hls.on(Hls.Events.ERROR, (_, e) => { if (e.fatal) { hls.destroy(); broke() } })
@@ -294,12 +351,18 @@ export function Player({ playing: { title, video, fromStart, speed: carried } }:
     return () => { live = false; stop() }
     // Only when it starts: a new place or list of titles mustn't load it again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [how, file])
+  }, [how, file, heard])
 
   async function failed(converted = how === 'converted') {
+    if (converted && heard !== null) {  // The usual sound may still play.
+      store(speaks, null)
+      setUnheard(true)
+      return reopen(null)
+    }
     if (!converted && (await ask(file)).convert) {
       const at = view.current?.currentTime
       if (at) start.current = { at, of: 0, done: false, when: 0 }
+      asIs.current = false
       return setHow('converted')
     }
     try {
@@ -347,8 +410,8 @@ export function Player({ playing: { title, video, fromStart, speed: carried } }:
         <p>{[title.name, label(video)].filter(Boolean).join(' · ')}</p>
         {next && <button className="quiet" onClick={() => { save(); goOn() }}>Next episode</button>}
       </div>
-      {(problem || unread) && <p className="error" role="alert">{problem || "These subtitles couldn't be read."}</p>}
-      {!problem && <PlayerBar {...{ view, toggle, seek, seekBy, menu, setMenu, tracks, showing, choose, moved, setMoved, speed, setSpeed }} playing={running} />}
+      {(problem || unread || unheard) && <p className="error" role="alert">{problem || (unheard ? "That audio track couldn't be played." : "These subtitles couldn't be read.")}</p>}
+      {!problem && <PlayerBar {...{ view, toggle, seek, seekBy, menu, setMenu, tracks, showing, choose, sounds, heard, hear, spoken, speak: (lang: string) => store(speaks, lang), moved, setMoved, seasons, speed, setSpeed }} playing={running} />}
       {counting && next && !problem && (
         <section className="next" aria-label="Next episode">
           <p role="status">Next episode in <span aria-live="off">{left} s</span></p>

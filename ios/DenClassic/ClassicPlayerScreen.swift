@@ -206,6 +206,9 @@ private struct ClassicControls: View {
                         if !model.subtitleChoices.isEmpty { subtitles }
                         if model.audioChoices.count > 1 { audio }
                         speed
+                        if model.target.title.kind == .series {
+                            ClassicButton(symbol: "list.bullet", label: "Episodes") { model.toTitle() }
+                        }
                         ClassicButton(symbol: model.fill ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
                                       label: model.fill ? "Fit to screen" : "Fill screen") { model.fill.toggle(); model.touch() }
                     }

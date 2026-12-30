@@ -15,9 +15,11 @@ class ReadTest(unittest.TestCase):
         said = {"format": {"duration": "61.5"}, "streams": [
             {"index": 0, "codec_type": "video", "codec_name": "mjpeg", "disposition": {"attached_pic": 1}},
             {"index": 1, "codec_type": "video", "codec_name": "hevc", "height": 1080},
-            {"index": 2, "codec_type": "audio", "codec_name": "dts"},
+            {"index": 2, "codec_type": "audio", "codec_name": "dts", "channels": 6, "tags": {"language": "fre", "title": "Commentary"}},
             {"index": 3, "codec_type": "audio", "codec_name": "ac3", "disposition": {"default": 1}}]}
-        self.assertEqual(dc.Converter.read(said), {"video": "hevc", "audio": "ac3", "length": 61.5, "height": 1080, "tracks": [1, 3], "subtitles": []})
+        self.assertEqual(dc.Converter.read(said), {"video": "hevc", "audio": "ac3", "length": 61.5, "height": 1080, "tracks": [1, 3], "sounds": [
+            {"track": 2, "lang": "fre", "title": "Commentary", "channels": 6, "default": False}, {"track": 3, "lang": "", "title": "", "channels": 0, "default": True}],
+            "subtitles": []})
         for nothing in ({}, {"streams": said["streams"]}, {"streams": said["streams"][2:], "format": said["format"]}):
             self.assertIsNone(dc.Converter.read(nothing))
 
@@ -66,6 +68,22 @@ class ConvertTest(unittest.TestCase):
             self.assertAlmostEqual(found["h264"], n * dc.PIECE, delta=0.06)
         self.assertEqual(sum(c for _, c in self.heard), 1)
         self.assertIsNone(self.converter.piece("tv", self.path, self.about, 90))  # Past the end.
+
+    def test_starts_again_with_another_sound(self):
+        path = self.base / "two.mkv"
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=s=160x120:d=20", "-f", "lavfi", "-i", "sine=d=20", "-f", "lavfi", "-i", "anullsrc=d=20",
+                        "-map", "0", "-map", "1", "-map", "2", "-t", "20", "-c:v", "mpeg4", "-c:a", "ac3", str(path)], check=True, stdin=subprocess.DEVNULL)
+        about = self.converter.about(path)
+        self.assertEqual([s["track"] for s in about["sounds"]], [1, 2])
+        self.assertIsNone(self.converter.hearing(about, 0))
+
+        def loud(piece):
+            (self.base / "loud.ts").write_bytes(piece)
+            said = subprocess.run(["ffmpeg", "-i", str(self.base / "loud.ts"), "-af", "volumedetect", "-vn", "-f", "null", "-"], capture_output=True, text=True, stdin=subprocess.DEVNULL).stderr
+            return float(said.split("max_volume:")[1].split()[0]) > -60
+        for sound, heard in ((about, True), (self.converter.hearing(about, 2), False), (about, True)):
+            self.assertEqual(loud(self.converter.piece("tv", path, sound, 1)), heard)
+        self.assertEqual(len(self.converter.runs), 1)
 
     @unittest.skipUnless(dc.CAN_WAIT, "only where a program can be held")
     def test_waits_when_far_ahead_and_clears_what_was_watched(self):
@@ -134,13 +152,16 @@ class ServeTest(unittest.TestCase):
         self.assertEqual(self.t.ask("GET", f"{self.film}/play/index.m3u8")[0].status, 404)
 
     def test_gives_the_list_and_the_pieces(self):
-        about = {"video": "mpeg4", "audio": None, "length": 9, "height": 400, "tracks": [0], "subtitles": [{"track": 2, "lang": "eng", "title": "", "forced": False, "sdh": False}]}
-        with mock.patch.object(fs.Converter, "about", return_value=about), mock.patch.object(fs.Converter, "piece", side_effect=[b"piece", None, fs.Busy]):
-            self.assertEqual(json.loads(self.t.ask("GET", f"{self.film}/play/about")[1]), {"convert": True, "video": "mpeg4", "audio": None, "subtitles": about["subtitles"]})
+        about = {"video": "mpeg4", "audio": None, "length": 9, "height": 400, "tracks": [0], "sounds": [{"track": 1, "lang": "eng", "title": "", "channels": 2, "default": False}], "subtitles": [{"track": 2, "lang": "eng", "title": "", "forced": False, "sdh": False}]}
+        with mock.patch.object(fs.Converter, "about", return_value=about), mock.patch.object(fs.Converter, "piece", side_effect=[b"piece", None, fs.Busy, b"other"]) as piece:
+            self.assertEqual(json.loads(self.t.ask("GET", f"{self.film}/play/about")[1]), {"convert": True, "video": "mpeg4", "audio": None, "sounds": about["sounds"], "subtitles": about["subtitles"]})
             r, data = self.t.ask("GET", f"{self.film}/play/index.m3u8")
             self.assertEqual((r.getheader("Content-Type"), data.count(b".ts")), ("application/vnd.apple.mpegurl", 2))
             self.assertEqual([(r.status, d) for r, d in [self.t.ask("GET", f"{self.film}/play/0.ts")]], [(200, b"piece")])
             self.assertEqual([self.t.ask("GET", f"{self.film}/play/1.ts")[0].status for _ in range(2)], [404, 503])
+            self.assertEqual(self.t.ask("GET", f"{self.film}/play/1/0.ts")[1], b"other")
+            self.assertEqual(piece.call_args.args[2]["tracks"], [0, 1])
+            self.assertEqual([self.t.ask("GET", f"{self.film}/play/{what}")[0].status for what in ("1/index.m3u8", "2/index.m3u8", "2/0.ts", "1/about")], [200, 404, 404, 404])
             with mock.patch.object(fs.Converter, "subtitles", side_effect=[b"WEBVTT", None]) as read:
                 r, data = self.t.ask("GET", f"{self.film}/play/2.vtt")
                 self.assertEqual((r.getheader("Content-Type"), data), ("text/vtt; charset=utf-8", b"WEBVTT"))

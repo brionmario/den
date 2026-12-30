@@ -215,6 +215,12 @@ private fun Pages(app: PhoneApp) {
                         Handoff.switched = Switched(targetKey, streamKey(stream), failed, failedKeys)
                         nav.navigate(Routes.sources(targetKey, request.fromStart)) { popUpTo(Routes.PLAYER) { inclusive = true } }
                     },
+                    onTitle = {
+                        val page = Handoff.title(request.target.title)
+                        val under = nav.previousBackStackEntry
+                        if (under?.destination?.route == Routes.DETAIL && under.arguments?.getString("key") == page) nav.popBackStack()
+                        else nav.navigate(Routes.detail(page)) { popUpTo(Routes.PLAYER) { inclusive = true } }
+                    },
                 )
             }
             composable(Routes.CATEGORY) { entry ->

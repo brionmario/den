@@ -463,6 +463,17 @@ final class ClassicPlayerModel {
         leave { path in Self.dropPlayPages(&path) }
     }
 
+    /// The show's page, with its episodes.
+    func toTitle() {
+        let ref = target.title
+        save()
+        leave { path in
+            Self.dropPlayPages(&path)
+            if case .title(let shown) = path.last, shown.id == ref.id { return }
+            path.append(.title(ref))
+        }
+    }
+
     /// The sources and Resume pages under the player, so Back from the next page never comes round to them.
     private static func dropPlayPages(_ path: inout [Route]) {
         while let last = path.last {

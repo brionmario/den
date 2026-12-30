@@ -544,7 +544,7 @@ class Handler(BaseHTTPRequestHandler):
             # Only an account that is open hears of this, so a locked one looks like any other.
             adult = keys["tmdb"] and config.accounts.adult(self.headers.get(OPEN))
             return self.json({"keys": keys, "folderOnly": config.services.playing_from() == LOCAL, **({"adult": True} if adult else {})}, body=body)
-        m = re.fullmatch(r"/file/([0-9a-f]{24})/play/(about|index\.m3u8|\d{1,6}\.ts|subtitles\.vtt|\d{1,4}\.vtt)", path)
+        m = re.fullmatch(r"/file/([0-9a-f]{24})/play/(about|(?:\d{1,4}/)?(?:index\.m3u8|\d{1,6}\.ts)|subtitles\.vtt|\d{1,4}\.vtt)", path)
         if m:
             return self.converted(device, self.server.library.path(m[1]), m[2], body)
         m = re.fullmatch(r"/file/([0-9a-f]{24})(?:/[^/]*)?", unquote(path))
@@ -661,7 +661,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.words(converter, found, None, body) if found.suffix.lower() in SUBTITLE else self.error(404, "Those aren't subtitles.", body=body)
         about = converter.about(found)
         if what == "about":
-            return self.json({"convert": bool(about), **({k: about[k] for k in ("video", "audio", "subtitles")} if about else {})}, body=body)
+            return self.json({"convert": bool(about), **({k: about[k] for k in ("video", "audio", "sounds", "subtitles")} if about else {})}, body=body)
         if not about:
             return self.error(404, "This file can't be converted.", body=body)
         if what.endswith(".vtt"):
@@ -669,6 +669,11 @@ class Handler(BaseHTTPRequestHandler):
             if not any(s["track"] == track for s in about["subtitles"]):
                 return self.error(404, "There are no such subtitles.", body=body)
             return self.words(converter, found, track, body)
+        if "/" in what:  # With another of its sounds than the one that plays by itself.
+            sound, what = what.split("/")
+            about = converter.hearing(about, int(sound))
+            if not about:
+                return self.error(404, "There is no such sound.", body=body)
         if what == "index.m3u8":
             return self.send_piece(converter.playlist(about).encode(), "application/vnd.apple.mpegurl", body)
         try:
