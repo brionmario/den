@@ -5,7 +5,7 @@ title (Pirate Bay + others). Candidates from both merge into one pool so the pic
 shows the best from each source side by side — a small 1080p can rank above a 4K remux.
 Each choice carries `source`, `source_label`, `seeders`, `leechers`, `resolution` and
 `quality` for the picker line.
-Tries Seedr first (set SEEDR_EMAIL and SEEDR_PASSWORD); falls back to transmission-cli.
+Downloads with transmission-cli.
 Needs: transmission-cli (brew install transmission-cli) and torrent-api-py (see requirements.txt).
 """
 import base64
@@ -28,7 +28,6 @@ from den_provider import progress, orders
 
 IMDB_SUGGEST = "https://v2.sg.media-imdb.com/suggestion/t/{id}.json"
 TORRENTIO_BASE = "https://torrentio.strem.fun"
-SEEDR_API = "https://www.seedr.cc/rest"
 
 LARGEST = 6 * 1000 ** 3
 LONGEST = 3 * 3600
@@ -38,10 +37,6 @@ STRONG_MATCH = 82
 WEAK_MATCH = 55
 MIN_SEEDERS = 1
 MAX_CHOICES = 20
-
-SEEDR_LOCK = threading.Lock()
-SEEDR_POLL_INTERVAL = 5
-SEEDR_TIMEOUT = 600
 
 GENERIC_SUFFIXES = (
     "web series", "the series", "series", "collection", "the movie",
@@ -100,7 +95,7 @@ def run(ask, save):
 
 
 def process(ask):
-    print("Starting multi-source provider (Torrentio + torrent-api-py combined, Seedr first).")
+    print("Starting multi-source provider (Torrentio + torrent-api-py combined).")
     print(f"Ask: kind={ask.get('kind')!r} title={ask.get('title')!r} year={ask.get('year')!r} "
           f"id={ask.get('id')!r} choice={ask.get('choice')!r}")
     print(f"Preferences: format={ask.get('format')!r} size_max={ask.get('size_max')!r} "
@@ -136,7 +131,7 @@ def process(ask):
         print("Owner picked choice; fetching that one.")
         torrent = fetch_by_choice(ask["choice"])
         if torrent:
-            return _fetch(torrent, Path(ask["work"]), ask)
+            return download(torrent, ask)
         print("That choice could not be decoded; searching again.")
 
     result = combined_search(ask)
@@ -146,7 +141,7 @@ def process(ask):
     if isinstance(result, list):
         print(f"Returning {len(result)} choices for the user to pick from.")
         return result
-    return _fetch(result, Path(ask["work"]), ask)
+    return download(result, ask)
 
 
 def combined_search(ask):
@@ -169,14 +164,6 @@ def combined_search(ask):
         return permissive_choices(ask, plain(ask["title"]))
 
     return choose_from_pool(pool, ask)
-
-
-def _fetch(torrent, work, ask):
-    local = seedr_download(torrent, work)
-    if local:
-        return local
-    print("Seedr failed; falling back to transmission-cli.")
-    return download(torrent, ask)
 
 
 def _started(ask):
@@ -842,169 +829,7 @@ def resolve_id(imdb_id):
 
 
 # ---------------------------------------------------------------------------
-# Seedr
-# ---------------------------------------------------------------------------
-
-def _seedr_auth():
-    email = os.environ.get("SEEDR_EMAIL")
-    password = os.environ.get("SEEDR_PASSWORD")
-    if not email or not password:
-        return None
-    token = base64.b64encode(f"{email}:{password}".encode()).decode()
-    return {"Authorization": f"Basic {token}"}
-
-
-def _seedr_request(method, path, data=None, headers=None):
-    auth = _seedr_auth()
-    if not auth:
-        return None
-    h = dict(UA)
-    h.update(auth)
-    if headers:
-        h.update(headers)
-    req = urllib.request.Request(
-        SEEDR_API + path,
-        data=data.encode() if isinstance(data, str) else data,
-        headers=h,
-        method=method,
-    )
-    return urllib.request.urlopen(req, timeout=30)
-
-
-def _seedr_quota_ok(size_bytes):
-    try:
-        with _seedr_request("GET", "/user") as resp:
-            user = json.load(resp)
-    except Exception as e:
-        print(f"  [seedr] quota check failed: {type(e).__name__}: {e}")
-        return False
-    used = user.get("space_used", 0) or 0
-    total = user.get("space_max", 0) or 0
-    if total and used + size_bytes > total:
-        print(f"  [seedr] quota exceeded: need {used + size_bytes}, have {total}")
-        return False
-    print(f"  [seedr] quota ok: {used + size_bytes} / {total}")
-    return True
-
-
-def _seedr_add_magnet(magnet):
-    try:
-        data = urllib.parse.urlencode({"magnet": magnet})
-        with _seedr_request("POST", "/transfer/magnet", data=data) as resp:
-            result = json.load(resp)
-    except Exception as e:
-        print(f"  [seedr] add magnet failed: {type(e).__name__}: {e}")
-        return None
-    transfer_id = result.get("id")
-    print(f"  [seedr] transfer started: id={transfer_id}")
-    return transfer_id
-
-
-def _seedr_wait_for_file(transfer_id, timeout=SEEDR_TIMEOUT):
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        try:
-            with _seedr_request("GET", f"/transfer/{transfer_id}") as resp:
-                status = json.load(resp)
-        except Exception as e:
-            print(f"  [seedr] status poll failed: {type(e).__name__}: {e}")
-            time.sleep(SEEDR_POLL_INTERVAL)
-            continue
-
-        progress_val = status.get("progress", 0)
-        if progress_val:
-            progress(int(progress_val), using="Seedr",
-                     can=("pause", "check", "peers", "limits"))
-        if progress_val and int(progress_val) >= 100:
-            break
-        time.sleep(SEEDR_POLL_INTERVAL)
-
-    try:
-        with _seedr_request("GET", "/folder") as resp:
-            root = json.load(resp)
-    except Exception as e:
-        print(f"  [seedr] folder list failed: {type(e).__name__}: {e}")
-        return None
-
-    for folder in root.get("folders", []):
-        for f in folder.get("files", []):
-            if f.get("size", 0) > 0:
-                return f["id"], f.get("name", ""), f.get("size", 0)
-    for f in root.get("files", []):
-        if f.get("size", 0) > 0:
-            return f["id"], f.get("name", ""), f.get("size", 0)
-    return None
-
-
-def _seedr_download_file(file_id, dest_path):
-    try:
-        with _seedr_request("GET", f"/file/{file_id}") as resp:
-            total = int(resp.headers.get("Content-Length", 0) or 0)
-            written = 0
-            last_report = 0.0
-            start = time.monotonic()
-            with open(dest_path, "wb") as f:
-                while True:
-                    chunk = resp.read(1024 * 256)
-                    if not chunk:
-                        break
-                    f.write(chunk)
-                    written += len(chunk)
-                    now = time.monotonic()
-                    if now - last_report >= 1.0:
-                        last_report = now
-                        pct = int(written * 100 / total) if total else None
-                        speed = int(written / (now - start)) if now > start else 0
-                        progress(pct, size=total or written, speed=speed,
-                                 upload=0, peers=0, seeders=0,
-                                 doing="downloading", using="Seedr",
-                                 can=("pause", "check", "peers", "limits"))
-    except Exception as e:
-        print(f"  [seedr] download failed: {type(e).__name__}: {e}")
-        return False
-    return True
-
-
-def _seedr_delete_file(file_id):
-    try:
-        _seedr_request("POST", f"/file/{file_id}/delete")
-        print(f"  [seedr] deleted file {file_id}")
-    except Exception as e:
-        print(f"  [seedr] delete failed: {type(e).__name__}: {e}")
-
-
-def seedr_download(torrent, work):
-    if not _seedr_auth():
-        print("  [seedr] no credentials, skipping.")
-        return None
-    if not SEEDR_LOCK.acquire(blocking=False):
-        print("  [seedr] busy with another transfer, skipping.")
-        return None
-    try:
-        print(f"  [seedr] trying Seedr for {torrent['name']!r}")
-        if not _seedr_quota_ok(torrent.get("size_bytes", 0)):
-            return None
-        transfer_id = _seedr_add_magnet(torrent["magnet"])
-        if not transfer_id:
-            return None
-        found = _seedr_wait_for_file(transfer_id)
-        if not found:
-            print("  [seedr] transfer did not produce a file.")
-            return None
-        file_id, name, size = found
-        print(f"  [seedr] ready: {name!r} ({size} bytes)")
-        dest = work / name
-        if not _seedr_download_file(file_id, dest):
-            return None
-        _seedr_delete_file(file_id)
-        print(f"  [seedr] saved to {dest}")
-        return dest
-    finally:
-        SEEDR_LOCK.release()
-
-
-# ---------------------------------------------------------------------------
-# transmission-cli fallback
+# transmission-cli
 # ---------------------------------------------------------------------------
 
 def _free_port():
