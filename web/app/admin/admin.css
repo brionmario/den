@@ -193,9 +193,14 @@ ul > li.line:first-child { border-top: 0; }
 .find { width: min(360px, 100%); min-height: 46px; margin-top: 16px; padding: 0 18px; border-color: #77777f; border-radius: 16px; background: var(--ground); font-size: 16px; }
 .titles { width: 100%; margin-top: 14px; border-collapse: collapse; table-layout: fixed; }
 .titles th { padding: 8px 16px 8px 0; color: var(--muted); font-size: 13px; font-weight: 500; text-align: left; }
-.titles th:first-child { width: 42%; }
+.titles th:first-child { width: 36%; }
+.titles th button { gap: 6px; min-height: 32px; margin-left: -8px; padding: 0 8px; border-radius: 8px; background: none; color: inherit; font-weight: inherit; }
+.titles th[aria-sort] button { color: var(--text); font-weight: 600; }
+@media (hover: hover) { .titles th button:not(:disabled):hover { background-color: var(--high); } }
+.order { display: none; }
 .titles th:last-child { width: 112px; }
 .titles td { padding: 8px 16px 8px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.titles td > small { display: block; }
 .titles td:last-child { padding-right: 0; text-align: right; }
 .titles .pick { width: calc(100% + 10px); margin-left: -10px; }
 .titles .pick > span:last-child { min-width: 0; }
@@ -208,8 +213,10 @@ ul > li.line:first-child { border-top: 0; }
 @media (max-width: 700px) {
   .titles, .titles tbody, .titles tr, .titles td { display: block; }
   .titles thead { display: none; }
+  .order { display: block; margin-top: 16px; }
   .titles tr { padding: 12px 0; border-top: 1px solid var(--line); }
   .titles td { padding: 4px 0; border: 0; }
   .titles td[data-label]::before { content: attr(data-label) ": "; color: var(--muted); }
+  .titles td > small { display: inline; margin-left: 8px; }
   .titles td:last-child { margin-top: 6px; text-align: left; }
 }

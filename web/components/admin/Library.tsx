@@ -1,9 +1,10 @@
 'use client'
 import { useEffect, useState } from 'react'
 import { accessOf, type Access } from '@/lib/access'
-import { call, plural, useReady, wrong, type AccountRow } from '@/lib/admin'
+import { ago, call, clock, plural, useReady, wrong, type AccountRow } from '@/lib/admin'
 import { search, useLoaded } from '@/lib/catalog'
 import type { Mine } from '@/lib/folder'
+import { inOrder, NEWEST, ORDERS, press, type By } from '@/lib/order'
 import { asProfile } from '@/lib/profiles'
 import { Avatar } from '../Avatar'
 import { Icon } from '../icons'
@@ -11,6 +12,7 @@ import { Picture } from '../Posters'
 import { PlayFrom } from './Keys'
 import { Act, Field, Form, Head, Line, Sheet } from './parts'
 
+const COLUMNS: [By, string][] = [['name', 'Title'], ['added', 'Added'], ['asked', 'Requested by'], ['access', 'Who can see it']]
 const fileName = (path: string) => path.split(/[\\/]/).filter(Boolean).pop() ?? path
 
 export function Library() {
@@ -73,28 +75,40 @@ function Titles({ titles, onMatch }: { titles: Mine[]; onMatch: (t: Mine) => voi
   const [find, setFind] = useState('')
   const [changing, setChanging] = useState<Mine | null>(null)
   const words = find.trim().toLowerCase()
-  const shown = titles.filter((t) => t.name.toLowerCase().includes(words))
   const names = (keys: string[]) => state.accounts.filter((a) => keys.includes(a.key)).map((a) => a.name).join(', ')
+  const [order, setOrder] = useState(NEWEST)
+  const shown = inOrder(titles.filter((t) => t.name.toLowerCase().includes(words)).map((t) => {
+    const { asked, access, mixed } = accessOf(t.files.map((f) => f.item.id), state.titles)
+    return { t, name: t.name, added: t.added, asked: names(asked), access: mixed ? 'Differs between files' : access ? names(access) || 'Nobody' : 'Everyone' }
+  }), order)
   return (
     <section className="card"><h2>In your folders</h2><p className="muted">Choose who can see each title. Wrong title? Press its name to pick another.</p>
       {titles.length > 8 && <input type="search" className="find" autoComplete="off" aria-label="Find a title" placeholder="Find a title" value={find} onChange={(e) => setFind(e.target.value)} />}
+      <label className="field order">Sort by
+        <select value={ORDERS.findIndex(([, o]) => o.by === order.by && (o.down === order.down || o.by === 'asked' || o.by === 'access'))} onChange={(e) => setOrder(ORDERS[Number(e.target.value)][1])}>{ORDERS.map(([name], i) => <option key={name} value={i}>{name}</option>)}</select>
+      </label>
       {shown.length ? (
         <table className="titles">
-          <thead><tr><th scope="col">Title</th><th scope="col">Requested by</th><th scope="col">Who can see it</th><th scope="col"><span className="unseen">Change</span></th></tr></thead>
-          <tbody>{shown.map((t) => {
-            const { asked, access, mixed } = accessOf(t.files.map((f) => f.item.id), state.titles)
-            return (
-              <tr key={t.id}>
-                <td><button type="button" className="pick" onClick={() => onMatch(t)}>
-                  <span className="thumb"><Picture src={t.poster} /></span>
-                  <span>{t.name}<small>{[t.year, t.kind === 'series' ? plural(t.files.length, 'episode') : '', t.files.some((f) => f.item.match) ? 'Chosen by you' : ''].filter(Boolean).join(' · ')}</small></span>
-                </button></td>
-                <td data-label="Requested by">{names(asked) || <span className="muted">Nobody</span>}</td>
-                <td data-label="Who can see it">{mixed ? 'Differs between files' : access ? names(access) || 'Nobody' : 'Everyone'}</td>
-                <td><button type="button" className="quiet" aria-label={`Change who can see ${t.name}`} onClick={() => setChanging(t)}>Change</button></td>
-              </tr>
-            )
-          })}</tbody>
+          <thead><tr>
+            {COLUMNS.map(([by, name]) => (
+              <th key={by} scope="col" aria-sort={order.by !== by ? undefined : order.down ? 'descending' : 'ascending'}>
+                <button type="button" onClick={() => setOrder(press(order, by))}>{name}<span aria-hidden="true">{order.by !== by ? '' : order.down ? '↓' : '↑'}</span></button>
+              </th>
+            ))}
+            <th scope="col"><span className="unseen">Change</span></th>
+          </tr></thead>
+          <tbody>{shown.map(({ t, added, asked, access }) => (
+            <tr key={t.id}>
+              <td><button type="button" className="pick" onClick={() => onMatch(t)}>
+                <span className="thumb"><Picture src={t.poster} /></span>
+                <span>{t.name}<small>{[t.year, t.kind === 'series' ? plural(t.files.length, 'episode') : '', t.files.some((f) => f.item.match) ? 'Chosen by you' : ''].filter(Boolean).join(' · ')}</small></span>
+              </button></td>
+              <td data-label="Added">{ago(added, state.now).split(',')[0]}{added > 0 && <small>{clock(added)}</small>}</td>
+              <td data-label="Requested by">{asked || <span className="muted">Nobody</span>}</td>
+              <td data-label="Who can see it">{access}</td>
+              <td><button type="button" className="quiet" aria-label={`Change who can see ${t.name}`} onClick={() => setChanging(t)}>Change</button></td>
+            </tr>
+          ))}</tbody>
         </table>
       ) : <p className="muted">No title has that name.</p>}
       {changing && <WhoSees title={changing} now={accessOf(changing.files.map((f) => f.item.id), state.titles)} onClose={() => setChanging(null)} />}

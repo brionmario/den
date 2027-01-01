@@ -98,6 +98,8 @@ export const MIN_PASSWORD = 8
 export const isAccount = (s: Service) => ACCOUNTS.some(([id]) => id === s)
 export const plural = (n: number, one: string, many = one + 's') => `${n} ${n === 1 ? one : many}`
 
+export const clock = (seconds: number) => new Date(seconds * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+
 /** A time in words, by the server's clock. */
 export function ago(seconds: number, now: number): string {
   if (!seconds) return 'Not yet'
@@ -105,8 +107,8 @@ export function ago(seconds: number, now: number): string {
   const today = new Date(now * 1000)
   const start = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
   const days = Math.round((start(today) - start(day)) / 864e5)
-  if (days < 1) return 'Today, ' + day.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
-  return days === 1 ? 'Yesterday' : day.toLocaleDateString([], { day: 'numeric', month: 'long' })
+  if (days < 1) return 'Today, ' + clock(seconds)
+  return days === 1 ? 'Yesterday' : day.toLocaleDateString([], { day: 'numeric', month: 'long', ...(day.getFullYear() === today.getFullYear() ? {} : { year: 'numeric' }) })
 }
 
 class Problem extends Error { constructor(message: string, readonly status = 0) { super(message) } }
