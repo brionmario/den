@@ -37,8 +37,11 @@ key can be in it.
 #   6. Keep the video's real extension, such as .mkv or .mp4. Subtitles go beside the video, with the same name.
 #   7. Print each step, and call progress() with how far the download is. See LOGS and DOWNLOADS PAGE below.
 #   8. Give every request a timeout. Let errors raise: Den shows their type and line, and asks again later.
-#   9. Several of these can run at once, each for another title. Keep every temporary file in ask["work"], which is this
-#      run's own, and use no fixed port, session or settings file that two would share.
+#      To carry on after Den was restarted, save into ask["keep"] instead: a folder like ask["work"], but one that still has what
+#      an earlier run of this request put there. Look at what is in it first, and never take half a file for a whole one. Den
+#      deletes it when the title is saved, when it fails before any came, and when it is stopped or removed.
+#   9. Several of these can run at once, each for another title. Keep every temporary file in ask["work"] or ask["keep"], which
+#      are this one's own, and use no fixed port, session or settings file that two would share.
 #  10. Keep it working on Python 3.9, and use Python's standard library where it is enough. For anything else, see below.
 #
 # CHOICES
@@ -133,7 +136,7 @@ key can be in it.
 #   def download(ask, found):
 #       client = Client(host="localhost", port=9091)
 #       before = {t.id for t in client.get_torrents(arguments=["id"])}
-#       torrent = client.add_torrent(found["link"], download_dir=ask["work"])
+#       torrent = client.add_torrent(found["link"], download_dir=ask["keep"])  # It checks what is there, and gets the rest.
 #       if torrent.id in before:  # The owner's own: never touch it.
 #           print("Transmission has this one already. Remove it there first.")
 #           raise RuntimeError
@@ -158,7 +161,7 @@ key can be in it.
 #                   print("Transmission had a problem saving it.")
 #                   raise RuntimeError
 #               ready = t.metadata_percent_complete == 1  # Before that, a magnet link has no size yet.
-#               path = os.path.join(ask["work"], t.name)
+#               path = os.path.join(ask["keep"], t.name)
 #               done = ready and "check" not in t.status and t.left_until_done == 0 and os.path.exists(path)
 #               doing = ("checking" if "check" in t.status else "paused" if t.status == "stopped" else "queued" if t.status == "download pending" else "finding" if not ready
 #                        else "stalled" if not t.rate_download and not done else None)
@@ -174,7 +177,7 @@ key can be in it.
 #               time.sleep(1)
 #           return path
 #       finally:  # Also when Stop is pressed in Den.
-#           client.remove_torrent(torrent.id, delete_data=not done)
+#           client.remove_torrent(torrent.id, delete_data=False)  # Den deletes the files, unless it is only being restarted.
 #   --- end
 #
 # If it needs packages, list them in the requirements.txt beside this file, one a line, with a version. Then install them:
@@ -197,6 +200,7 @@ key can be in it.
 # 0: saved, so check that the file in /tmp/den-test plays. 75: the store doesn't have it. 1: it failed, and says why.
 # Try a title the store doesn't have too: that has to end with 75. What it prints is what Logs will show, so read that too.
 
+import hashlib
 import json
 import os
 import re
@@ -237,6 +241,7 @@ def process(ask):
     ask["size_max"]  the largest one may be, in bytes, or None. Den doesn't save a larger one
     ask["choice"]    the "id" of the one that was picked from your list, or None. Return that one's dict
     ask["work"]      an empty folder to put files in; it is deleted afterwards
+    ask["keep"]      the same, but it has what this request had so far when Den was restarted
 
     print() what it does: the admin page shows it under Logs. print("42%") moves the progress bar.
     """
@@ -268,18 +273,25 @@ def process(ask):
 
 
 def download(ask, found):
-    """Gets the one process() found, or the one that was picked. Gives back the path of the file or folder in ask["work"]."""
-    print(f"Downloading, {found['size'] / 1e9:.1f} GB.")
-    path = os.path.join(ask["work"], "film" + found["end"])
-    done, began = 0, time.monotonic()
-    with fetch(found["link"]) as answer, open(path, "wb") as f:
+    """Gets the one process() found, or the one that was picked. Gives back the path of the file or folder in ask["keep"]."""
+    # Named after where it is from and its size, so only the same file is carried on with.
+    path = os.path.join(ask["keep"], hashlib.sha256(f"{found['link']} {found['size']}".encode()).hexdigest()[:16] + found["end"])
+    had = os.path.getsize(path) if os.path.exists(path) else 0
+    if had == found["size"]:
+        return path
+    answer = fetch(found["link"], had if had < found["size"] else 0)
+    if had and not (answer.headers.get("Content-Range") or "").startswith(f"bytes {had}-"):  # It sends all of it.
+        had = 0
+    print(f"Carrying on from {had / 1e9:.1f} of {found['size'] / 1e9:.1f} GB." if had else f"Downloading, {found['size'] / 1e9:.1f} GB.")
+    done, began = had, time.monotonic()
+    with answer, open(path, "ab" if had else "wb") as f:
         while True:
             some = answer.read(1 << 20)
             if not some:
                 break
             f.write(some)
             done += len(some)
-            progress(done * 100 / found["size"], size=found["size"], speed=done / max(time.monotonic() - began, 0.1))
+            progress(done * 100 / found["size"], size=found["size"], speed=(done - had) / max(time.monotonic() - began, 0.1))
     if done < found["size"]:
         print("The download stopped early.")
         raise OSError
@@ -290,10 +302,10 @@ EACH = 10  # From each place, so both fit in the 20 Den shows.
 NOT_THE_FILM = re.compile(r"\b(?:trailers?|teasers?|clips?|credits|scenes?|excerpts?|samples?|previews?)\b", re.I)
 
 
-def fetch(address, **more):
+def fetch(address, start=0, **more):
     if more:
         address += "?" + urllib.parse.urlencode(more, doseq=True)
-    return urllib.request.urlopen(urllib.request.Request(address, headers={"User-Agent": "Den movie store"}), timeout=30)
+    return urllib.request.urlopen(urllib.request.Request(address, headers={"User-Agent": "Den movie store", **({"Range": f"bytes={start}-"} if start else {})}), timeout=30)
 
 
 def matches(ask, name, year=None):

@@ -35,6 +35,8 @@ export interface Request { id: string
   next?: number
   /** What the movie store has, when it can't decide. */
   choices?: Choice[]
+  /** What else it had when one was picked, to switch to. Empty when that isn't known any more. */
+  others?: Choice[]
 }
 export interface State {
   name: string; address: string; port: number; nextPort: number

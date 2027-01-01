@@ -15,6 +15,7 @@ test('what a download is doing', () => {
   assert.deepEqual(words({ state: 'waiting', next: 5 }), ['Tries again soon', null])
 })
 test('what holds a download up', () => {
+  assert.deepEqual(stage({ state: 'choose' }), { words: 'Waiting for a choice', tone: ' warn', percent: null })
   const at = (doing: string, progress?: number) => { const s = stage({ state: 'working', progress, going: { doing } }); return [s.words, s.tone, s.percent] }
   assert.deepEqual(at('finding'), ['Finding peers', '', null])
   assert.deepEqual(at('queued', 0), ['Waiting for its turn', '', 0])

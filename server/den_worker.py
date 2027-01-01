@@ -19,7 +19,7 @@ from pathlib import Path
 
 from den_admin import FIND, ServiceError, named, title_of
 from den_find import NOT_YET, UNFINISHED
-from den_provider import clear, figures, in_env
+from den_provider import clear, figures, forget, in_env, keep, tidy
 from den_log import Output, hidden
 
 HERE = Path(__file__).resolve().parent
@@ -33,6 +33,7 @@ class NotYet(str):
     """What the script said when the title isn't here yet: not a failure, so it is looked for again."""
 
     found = False  # True when it is here but not whole, so nobody else has to get it.
+    came = False  # True when some of it was downloaded this time. It carries on from there.
 
 
 class Choose(NotYet):
@@ -57,6 +58,9 @@ class Worker:
         if self.config.on_request:
             for folder in self.config.folders[:1]:
                 clear(folder)
+            waiting = [r["id"] for r in self.config.requests.list() if r["state"] == "waiting"]
+            for n, folder in enumerate(self.config.folders):  # Downloads are kept in the first. It may have been another one before.
+                tidy(folder, () if n else waiting)
             self.thread = threading.Thread(target=self._work, daemon=True)
             self.thread.start()
 
@@ -66,6 +70,12 @@ class Worker:
             processes = [p for p, theirs in self.processes.items() if theirs is row]
         for process in processes:  # Not waited for: whoever removed it needn't either.
             threading.Thread(target=self._end, args=(process,), daemon=True).start()
+        if row["state"] != "working":  # Otherwise _one does it, once the run has ended.
+            self._forget(row)
+
+    def _forget(self, row):
+        for folder in self.config.folders[:1]:
+            forget(folder, row["id"])
 
     def order(self, row, order):
         """Passes on what was pressed on the Downloads page. False when nothing runs for it any more."""
@@ -77,7 +87,7 @@ class Worker:
         return bool(path)
 
     def stop(self):
-        """Ends the runs in progress too. Their requests wait, and run again next time."""
+        """Ends the runs in progress too. Their requests wait, and carry on next time with what they have so far."""
         self.stopping.set()
         self.config.requests.changed.set()
         with self.lock:
@@ -112,6 +122,9 @@ class Worker:
             requests.mark(row, "failed", note=f"Den had a problem with it ({type(e).__name__}).")
             self._log(row, f"Den had a problem with it ({type(e).__name__}).", "error")
         finally:
+            again = self.stopping.is_set() or row.get("kept") and row["state"] in ("waiting", "missing")
+            if not again or not requests.wanted(row):  # Kept only while it is going to carry on.
+                self._forget(row)
             requests.over(row)
             with self.lock:
                 self.runs.discard(threading.current_thread())
@@ -125,12 +138,15 @@ class Worker:
         problem = self._run(row, [sys.executable, str(HERE / "den_find.py")] if script == FIND else [script])
         if isinstance(problem, NotYet) and not self.stopping.is_set() and requests.wanted(row):
             problem = self._provide(row, problem)
+        if problem is not None and row.get("switched"):
+            self._log(row, "Den stopped getting this one, as another was chosen.")
+            return self.say(f"Stopped, as another was chosen: {self._plain(named(row))}")
         if problem is not None and not requests.wanted(row):
             self._log(row, "It was removed, so Den stopped getting it.")
             return self.say(f"Stopped, as it was removed: {self._plain(named(row))}")
         if self.stopping.is_set():
             requests.mark(row, "waiting")
-            self._log(row, "Stopped. It starts again with the server.", "warn")
+            self._log(row, "Stopped. It carries on when the server is back.", "warn")
         elif problem is None:
             requests.mark(row, "done", **({"note": f"Something else was chosen, so it is saved as {row['became']}."} if row.get("became") else {}))
             self._log(row, "It is in your folder now." if script == FIND else "Your script finished.", "ok")
@@ -140,7 +156,7 @@ class Worker:
             self._log(row, f"The movie store has {len(problem.choices)} and can't decide. Den asks whoever wanted it to choose.", "warn")
             self.say(f"Waiting for a choice: {self._plain(named(row))}")
         elif isinstance(problem, NotYet):
-            looks = row.get("looks", 0) + 1
+            looks = 1 if problem.came else row.get("looks", 0) + 1  # One that gets somewhere needn't wait longer each time.
             wait = min(LOOK_AGAIN * 2 ** min(looks - 1, 10), LOOK_LEAST)
             requests.mark(row, "missing", looks=looks, note=problem or "It isn't here yet.", next=time.time() + wait)
             self._log(row, f"Not here yet. Den looks again in {self._time(wait)}.", "warn")
@@ -172,7 +188,7 @@ class Worker:
                 said = self._run(row, [sys.executable, str(HERE / "den_provider.py"), self.config.provider],
                                  {**in_env(self.config.want), "DEN_CHOICE": row.get("choice") or "", "DEN_CHOICES": str(choices),
                                   "DEN_OWN": json.dumps(row["own"]) if row.get("own") else "", "DEN_RESULT": str(result), "DEN_GOING": str(going),
-                                  "DEN_ORDERS": str(orders)}, meanwhile)
+                                  "DEN_ORDERS": str(orders), "DEN_KEEP": str(keep(self.config.folders[0], row["id"]))}, meanwhile)
             finally:
                 with self.lock:
                     self.ordered.pop(id(row), None)
@@ -184,6 +200,8 @@ class Worker:
                 return said
         if not requests.wanted(row):
             return said
+        came = bool(row.get("progress")) and not ended.get("useless")
+        requests.kept(row, came, ended.get("useless"))
         if said is not None and ended.get("useless") and row.get("choice") and not again:
             self._log(row, f"What was chosen can't be used: {said} Asking the movie store again.", "warn")
             requests.unpick(row)
@@ -192,7 +210,11 @@ class Worker:
             requests.became(row, ended["became"])
         if said is not None:
             self._log(row, "The movie store doesn't have it." if isinstance(said, NotYet) else f"The movie store failed: {said}", "warn" if isinstance(said, NotYet) else "error")
-        return None if said is None else NotYet(f"{problem} {said}".strip())
+        if said is None:
+            return None
+        said = NotYet(f"{problem} {said}".strip())
+        said.came = came
+        return said
 
     def _announced(self, row, result):
         """The provider is about to save another title than the one asked for. It belongs to whoever asked, before it is there."""

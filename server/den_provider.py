@@ -12,6 +12,7 @@ my_store` puts them in a packages folder beside that, for this provider only. De
 
 What the owner's providers sign in with can be in store/.env, a NAME=value on each line. They find it in os.environ.
 """
+import hashlib
 import json
 import math
 import os
@@ -48,6 +49,7 @@ IN_NAME = [[(re.compile(rf"(?<![a-z0-9])(?:{found})(?![a-z0-9])", re.I), words) 
     (("hevc|[xh][ .]?265", "HEVC"), ("avc|[xh][ .]?264", "H.264"), ("av1", "AV1"), ("xvid|divx", "XviD")),
     (("dolby[ .]?vision|dovi", "Dolby Vision"), ("hdr(?:10)?(?:\\+|plus)?", "HDR")))]
 WORK = ".den-work-"  # Each run has its own, in the shared folder so saving is only a rename. The library leaves out names with a dot first.
+KEEP = ".den-keep-"  # What a request has so far, beside those. It outlives a restart of the server, so its download carries on.
 
 
 FIGURES = ("percent", "size", "speed", "upload", "peers", "seeders", "down", "up")  # What a provider can say of a download, for the admin's Downloads page.
@@ -201,6 +203,33 @@ def clear(shared, run=None):
         shutil.rmtree(left, ignore_errors=True)
 
 
+def keep(shared, wanted):
+    """Where the download of a request is kept until it ends. Its ID comes from a device, so the name is only made from it."""
+    return Path(shared, KEEP + hashlib.sha256(wanted.encode("utf-8", "replace")).hexdigest()[:16])
+
+
+def forget(shared, wanted):
+    shutil.rmtree(keep(shared, wanted), ignore_errors=True)
+
+
+def tidy(shared, wanted=()):
+    """When the server starts: what was kept for a request that is gone or over goes, and what the `wanted` ones have so far stays."""
+    good = {keep(shared, w).name for w in wanted}
+    for left in Path(shared).glob(f"{KEEP}*"):
+        if left.name not in good:
+            shutil.rmtree(left, ignore_errors=True)
+
+
+def kept(folder, name, choice):
+    """Its part for this provider and what was picked. What another one left there is of no use to it, so that goes."""
+    own = Path(folder, hashlib.sha256(json.dumps([name, choice]).encode()).hexdigest()[:16])
+    own.mkdir(parents=True, exist_ok=True)
+    for left in Path(folder).iterdir():
+        if left != own:
+            shutil.rmtree(left, ignore_errors=True)
+    return own
+
+
 def another(choice, title, kind, year, wanted):
     """What a choice is when it isn't the title that was asked for, or None when it is. The provider can say so with
     `exact`, `title`, `category` and `year`; otherwise its name does. A kind of None is for the files to settle, and so
@@ -352,6 +381,7 @@ def main(name, env=os.environ, folder=None):
     have = held(env, title, year, wanted) if kind == "series" else set()
     choice, own = env.get("DEN_CHOICE") or None, json.loads(env.get("DEN_OWN") or "null")
     file, work, saved = str(home(name, folder) / CODE), Path(tempfile.mkdtemp(prefix=f"{WORK}{os.getpid()}-", dir=shared)), []
+    so_far = kept(env["DEN_KEEP"], name, choice) if env.get("DEN_KEEP") else work  # Run by hand, there is nothing to carry on.
 
     def tell(**more):
         """For den_worker.py, whole at once: it reads this while the provider runs."""
@@ -407,7 +437,8 @@ def main(name, env=os.environ, folder=None):
         first = min(fits, key=str)
         if it:
             announce(target(Path(shared), real, *to, first, fits[first][0].suffix.lower()))
-        place(fits, Path(shared), real, *to, work)
+        real_path = Path(os.path.realpath(found))
+        place(fits, Path(shared), real, *to, so_far if Path(os.path.realpath(so_far)) in (real_path, *real_path.parents) else work)
         if it:
             print(f"Saved as {to[0]}{f' ({to[1]})' if to[1] else ''}, a {'movie' if real == 'movie' else 'show'} of its own.")
         saved.append(found)
@@ -418,7 +449,7 @@ def main(name, env=os.environ, folder=None):
         exec(compile(Path(file).read_bytes(), file, "exec"), space)
         if not callable(space.get("run")):
             raise Problem(f"The provider {name} has no run function.")
-        given = space["run"]({"query": title, "category": kind, "page": 1, "year": year, "id": wanted, "work": str(work),
+        given = space["run"]({"query": title, "category": kind, "page": 1, "year": year, "id": wanted, "work": str(work), "keep": str(so_far),
                       "format": env.get("DEN_FORMAT") or None, "size_from": low, "size_to": high, "size_max": most, "choice": choice,
                       "season": season, "episode": episode, "have": sorted(have)}, save)
         if isinstance(given, (list, tuple)) and not saved:

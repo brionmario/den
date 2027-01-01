@@ -2,7 +2,7 @@
 import Link from 'next/link'
 import { useState } from 'react'
 import { ago, useAdmin, useReady, type Request } from '@/lib/admin'
-import { choiceWords } from '@/lib/den'
+import { choiceWords, type Choice } from '@/lib/den'
 import { partWords, wantName } from '@/lib/wanted'
 import { detail, useLoaded } from '@/lib/catalog'
 import { Choices } from '../Choices'
@@ -21,6 +21,7 @@ export function Requests() {
           <Line key={r.id} art={<Art request={r} />} title={r.name} detail={<>{r.year ? `${r.year} · ` : ''}{r.kind === 'series' ? partWords(r) || 'Full show' : 'Movie'}<br />{r.by.join(', ')} · {ago(r.at, state.now)}{state.worker && r.note && <><br />{r.note}</>}</>}>
             {state.worker && <span className={`state${STATES[r.state][1]}`}>{state.finds && r.state === 'done' ? 'Copied in' : STATES[r.state][0]}{r.progress !== undefined && ` ${r.progress}%`}</span>}
             {state.worker && r.choices && <Choose request={r} />}
+            {state.worker && (r.state === 'missing' || r.state === 'failed') && r.others && <Switch request={r} />}
             {state.worker && (r.state === 'failed' || r.state === 'done' || r.state === 'missing' || r.state === 'choose') && <Act name="request-retry" data={{ id: r.id }} done={`${r.name} is waiting to run again.`}>{r.state === 'missing' || r.state === 'choose' ? 'Look again' : 'Try again'}</Act>}
             {state.worker && <Link className="button quiet" href={`/admin/logs#${encodeURIComponent(r.id)}`}>See log</Link>}
             <Act name="request-remove" data={{ ids: [r.id] }} done={`${r.name} was removed from the list.`}>Remove</Act>
@@ -32,25 +33,43 @@ export function Requests() {
 }
 
 /** The same choice whoever asked gets in Den. The first answer counts. */
-function Choose({ request: r }: { request: Request }) {
-  const { act } = useAdmin()
+export function Choose({ request: r }: { request: Request }) {
   const [open, setOpen] = useState(false)
-  async function pick(key: string) {
-    const problem = await act('request-choose', { id: r.id, key }, `Getting the one you chose for ${r.name}.`)
-    if (!problem) setOpen(false)
-    return problem
-  }
   return (
     <>
       <button type="button" onClick={() => setOpen(true)}>Choose</button>
-      {open && (
-        <Sheet title="Choose which one to get" onClose={() => setOpen(false)}>
-          <p>{choiceWords(wantName(r.name, r), r.choices!)}</p>
-          <Choices choices={r.choices!} pick={pick} />
-          <div className="actions"><button type="button" className="quiet" onClick={() => setOpen(false)}>Not now</button></div>
-        </Sheet>
-      )}
+      {open && <Pick request={r} name="request-choose" choices={r.choices!} words={choiceWords(wantName(r.name, r), r.choices!)} onClose={() => setOpen(false)} />}
     </>
+  )
+}
+
+/** Another one instead of what was chosen, from the same list. When that list is gone, the movie store is asked for a new one. */
+export function Switch({ request: r }: { request: Request }) {
+  const [open, setOpen] = useState(false)
+  if (!r.others?.length) {
+    return <Act name="request-switch" data={{ id: r.id }} done={`Asking the movie store for others of ${r.name}.`} sure={{ title: `Switch the source of ${r.name}?`, text: 'Den asks the movie store again, and you choose from what it finds. This one stops, and what it has so far is deleted.', label: 'Ask again' }}>Switch source</Act>
+  }
+  return (
+    <>
+      <button type="button" className="quiet" onClick={() => setOpen(true)}>Switch source</button>
+      {open && <Pick request={r} name="request-switch" choices={r.others} words={`The others the movie store had for ${wantName(r.name, r)}. Once you choose, this one stops and what it has so far is deleted.`} onClose={() => setOpen(false)} />}
+    </>
+  )
+}
+
+function Pick({ request: r, name, choices, words, onClose }: { request: Request; name: string; choices: Choice[]; words: string; onClose: () => void }) {
+  const { act } = useAdmin()
+  async function pick(key: string) {
+    const problem = await act(name, { id: r.id, key }, `Getting the one you chose for ${r.name}.`)
+    if (!problem) onClose()
+    return problem
+  }
+  return (
+    <Sheet title="Choose which one to get" onClose={onClose}>
+      <p>{words}</p>
+      <Choices choices={choices} pick={pick} />
+      <div className="actions"><button type="button" className="quiet" onClick={onClose}>Not now</button></div>
+    </Sheet>
   )
 }
 

@@ -75,6 +75,44 @@ class ProviderTest(unittest.TestCase):
         self.assertEqual(self.default([self.ITEM], [], self.FILES, DEN_SIZE_MOST="10")[0], 0)  # The smaller file fits.
         self.assertTrue(self.files()[0].endswith(".mp4"))
 
+    def test_the_one_that_comes_with_den_carries_on(self):
+        space, asked = {}, []
+        exec((den_provider.home("default") / "provider.py").read_text("utf-8"), space)
+        film, found = b"0123456789", {"link": "https://store.example/film", "size": 10, "end": ".mkv"}
+
+        def get(whole=False, cut=None):
+            def answer(request, timeout):
+                start = int((request.get_header("Range") or "bytes=0-")[6:-1])
+                asked.append(start)
+                said = io.BytesIO(film[0 if whole else start:cut])
+                said.headers = {"Content-Range": f"bytes {start}-9/10"} if start and not whole else {}
+                return said
+            with redirect_stdout(io.StringIO()), mock.patch("urllib.request.urlopen", answer):
+                return Path(space["download"]({"keep": str(self.base)}, found)).read_bytes()
+
+        for whole in (False, True):  # Some places can't send only the rest.
+            with self.assertRaises(OSError):
+                get(cut=4)
+            self.assertEqual(get(whole), film)
+            self.assertEqual(asked, [0, 4])
+            self.assertEqual((get(), asked), (film, [0, 4]))  # It has all of it.
+            next(self.base.glob("*.mkv")).unlink()
+            asked.clear()
+
+    def test_what_was_kept_is_only_for_the_same_store_and_choice(self):
+        keep = self.folder / ".den-keep-1"
+        body = ["kept = Path(ask['keep'], 'a.mkv')", "print(kept.exists())", "kept.write_bytes(b'x')", "if ask['format']: save(kept)"]
+        def there(**more):
+            before = {f for f in keep.rglob("a.mkv")}
+            self.run_one(body, DEN_KEEP=str(keep), **more)
+            return before == set(keep.rglob("a.mkv"))
+        self.assertFalse(there())
+        self.assertTrue(there())
+        self.assertFalse(there(DEN_CHOICE="b"))
+        self.assertEqual(len(list(keep.iterdir())), 1)
+        self.run_one(body, DEN_KEEP=str(keep), DEN_FORMAT="mkv")
+        self.assertEqual(list(keep.rglob("a.mkv")), [])  # Moved, not copied.
+
     def test_the_one_that_comes_with_den_never_guesses(self):
         wrong = [{**self.ITEM, **more} for more in ({"licenseurl": "https://example.com/mine"}, {"year": 2001}, {"year": None}, {"title": "Metropolis (1927) trailer"}, {"title": "Metropolis Now"})]
         clip = {**self.PAGE, "title": "File:Metropolis (1927) clip.webm"}
@@ -207,7 +245,7 @@ import os
                     mock.patch.object(den_provider, "orders", mock.Mock(side_effect=[list(pressed), *[[]] * 9])):
                 exec(example, space)
                 try:
-                    return Path(space["download"]({"work": work}, {"link": "magnet:x"})).read_text(), calls
+                    return Path(space["download"]({"keep": work}, {"link": "magnet:x"})).read_text(), calls
                 except (RuntimeError, SystemExit) as e:
                     return type(e), calls
 
@@ -217,8 +255,8 @@ import os
             ("change_torrent", 1, {"download_limited": True, "download_limit": 2000, "upload_limited": False, "upload_limit": 0}), ("removed", 1, False)]))
         waiting = {"left_until_done": 50, "metadata_percent_complete": 0}
         self.assertEqual(run(steps=[waiting, {"left_until_done": 40, "error": 2}, {"left_until_done": 0}]), ("film", ["magnet:x", ("removed", 1, False)]))
-        self.assertEqual(run(steps=[{"left_until_done": 40, "error": 3}]), (RuntimeError, ["magnet:x", ("removed", 1, True)]))
-        self.assertEqual(run(steps=[waiting], stops=True), (SystemExit, ["magnet:x", ("removed", 1, True)]))
+        self.assertEqual(run(steps=[{"left_until_done": 40, "error": 3}]), (RuntimeError, ["magnet:x", ("removed", 1, False)]))
+        self.assertEqual(run(steps=[waiting], stops=True), (SystemExit, ["magnet:x", ("removed", 1, False)]))
         self.assertEqual(run(own=[1]), (RuntimeError, ["magnet:x"]))  # The owner's own stays.
 
     def test_sign_ins(self):

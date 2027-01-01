@@ -66,6 +66,10 @@ def download(ask, found):
 - `download` gets it, and returns the path of the file or folder. `ask["work"]` is an empty folder on the same disk, deleted
   afterwards. A file from anywhere else is copied and left where it is.
 
+To carry on after Den is restarted, save into `ask["keep"]` instead. It is a folder like `ask["work"]`, but still has what the request had so far.
+Look at what is in it first, and get only the rest. When a download fails after some of it came, Den keeps the folder for the next try.
+It deletes it once the title is saved, when nothing had come or it can't be used, or when you stop or remove it.
+
 Den names the result after the title and saves it in your folder, with its subtitles. From a folder it takes the film, or every
 episode named like `S01E02`.
 
@@ -82,6 +86,10 @@ When a provider returns a list, Den leaves out those over the maximum size and a
 what helps to pick: quality, source and format from the name, and `seeders`, `leechers`, `episodes` and `added` (a date) when the
 dict has them. **Requests** on the admin page says *Waiting for a choice* and has **Choose** too. The provider then runs again with the
 answer in `ask["choice"]`, which is kept if the download fails.
+
+If that download is stuck, **Switch source** under **Downloads** on the admin page opens the same list, without the one it is getting. Pick another, and
+Den stops the first, deletes what it had and runs the provider with the new answer. When Den no longer has the list, such as after you change the store or
+the sizes, it asks the provider for a new one. A download the provider settled on by itself has no list, so it has no **Switch source**.
 
 The choices of the `default` store are in sections, one for each place they come from. Press a
 section to open or close it. When there is only one, it is open already. A choice says where it is from with `source`: `archive` or `commons`. Den ignores any other.

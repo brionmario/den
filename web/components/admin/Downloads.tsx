@@ -4,10 +4,10 @@ import { useEffect, useState } from 'react'
 import { call, useReady, wrong, type Request } from '@/lib/admin'
 import { partWords } from '@/lib/wanted'
 import { left, limit, ownPage, size, stage } from '@/lib/downloads'
-import { Art } from './Requests'
+import { Art, Choose, Switch } from './Requests'
 import { Act, Field, Form, Head, Sheet } from './parts'
 
-const ORDER = { working: 0, waiting: 1, failed: 2, done: 3, missing: 4, choose: 4 }
+const ORDER = { working: 0, waiting: 1, failed: 2, done: 3, missing: 4, choose: 1 }
 
 /** What is on its way to the folder, as it happens. Requests has the rest: who asked, and what isn't found yet. */
 export function Downloads() {
@@ -78,9 +78,10 @@ function Row({ request: r }: { request: Request }) {
         )}
         {facts.length > 0 && <dl>{facts.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>}
         {r.note && <small>{r.note}</small>}
-        {g?.can && <Controls request={r} />}
+        {(g?.can || state.worker && r.others) && <Controls request={r} />}
       </div>
       {state.worker && (r.state === 'failed' || r.state === 'done') && <Act name="request-retry" data={{ id: r.id }} done={`${r.name} is waiting to run again.`}>Try again</Act>}
+      {state.worker && r.choices && <Choose request={r} />}
       {page && <a className="button quiet" href={page} target="_blank" rel="noreferrer">Open {g!.using}</a>}
       <Link className="button quiet" href={`/admin/logs#${encodeURIComponent(r.id)}`}>See log</Link>
       {r.state === 'working'
@@ -97,10 +98,11 @@ function Controls({ request: r }: { request: Request }) {
   const paused = doing === 'paused'
   const button = (what: string, done: string, label: string) => <Act key={what} name="request-control" data={{ id: r.id, do: what }} done={done}>{label}</Act>
   return (
-    <div className="controls">
+    <div className="steer">
       {can.includes('pause') && (paused ? button('resume', `${r.name} goes on.`, 'Resume') : button('pause', `${r.name} is being paused.`, 'Pause'))}
       {can.includes('check') && doing !== 'checking' && button('check', `The files of ${r.name} are being checked.`, 'Check files')}
       {can.includes('peers') && !paused && button('peers', `Looking for more peers for ${r.name}.`, 'Find more peers')}
+      {r.others && <Switch request={r} />}
       {can.includes('limits') && <button type="button" className="quiet" onClick={() => setLimiting(true)}>Limit speed</button>}
       {limiting && (
         <Sheet title="Limit speed" onClose={() => setLimiting(false)}>

@@ -685,14 +685,31 @@ class Requests:
     def _choices(row):
         """To pick from, by key: what the store calls each stays here, as it can be an address. `other` is for one that isn't the
         title asked for: "movie", "series", or "title" when only its files will say."""
-        return {"choices": [{**{k: c[k] for k in ("key", "name", "size")}, "about": c.get("about") or None, **({"source": c["source"]} if c.get("source") else {}), "other": (c["own"]["kind"] or "title") if c.get("own") and not c["own"].get("unsure") else None}
-                            for c in row["choices"]]} if row["state"] == "choose" else {}
+        return {"choices": [Requests._choice(c) for c in row["choices"]]} if row["state"] == "choose" else {}
+
+    @staticmethod
+    def _choice(c):
+        return {**{k: c[k] for k in ("key", "name", "size")}, "about": c.get("about") or None, **({"source": c["source"]} if c.get("source") else {}), "other": (c["own"]["kind"] or "title") if c.get("own") and not c["own"].get("unsure") else None}
+
+    @staticmethod
+    def _others(row):
+        """What else the store had when one was picked, for the admin page only. Empty when that isn't known any more: then the store
+        can be asked anew."""
+        return {"others": [Requests._choice(c) for c in row.get("offers", []) if c["id"] != row["choice"]]} if row.get("choice") and row["state"] in Requests.SWITCH else {}
 
     @staticmethod
     def _forget(row):
         """What was picked, and what came of it."""
-        for k in ("choice", "own", "became", "choices", "note"):
+        for k in ("choice", "own", "offers", "became", "choices", "note"):
             row.pop(k, None)
+
+    def kept(self, row, came, useless=False):
+        """Whether what was downloaded stays for the next try. Once some came it does, also when a later try fails before it starts."""
+        with self.lock:
+            if came:
+                row["kept"] = True
+            elif useless:
+                row.pop("kept", None)
 
     def unpick(self, row):
         """What was picked is of no use, so the store is asked anew."""
@@ -716,11 +733,33 @@ class Requests:
             one = next((c for c in row["choices"] if c["key"] == data.get("key")), None) if row else None
             if not one:
                 raise ServiceError("That can't be chosen any more.")
-            del row["choices"]
-            row.update(state="waiting", choice=one["id"], own=one.get("own"))
+            row.update(state="waiting", choice=one["id"], own=one.get("own"), offers=row.pop("choices"))  # Kept for switch().
         if self.log:
             self.log.add(f"{device['name'] if device else 'The admin page'} chose {one['name']}.", "", row["id"], named(row))
         self.save()
+        self.changed.set()
+
+    SWITCH = ("working", "waiting", "failed", "missing")
+
+    def switch(self, data):
+        """Another one instead of what was picked, from the admin page: the one with this key, or without a key the store is asked anew."""
+        wanted = data.get("key")
+        with self.lock:
+            at, row = next(((n, r) for n, r in enumerate(self.rows) if r["id"] == data.get("id") and r["state"] in self.SWITCH and r.get("choice")), (0, None))
+            one = next((c for c in row.get("offers", []) if c["key"] == wanted and c["id"] != row["choice"]), None) if row else None
+            if not row or wanted is not None and not one:
+                raise ServiceError("That can't be chosen any more.")
+            new = {k: v for k, v in row.items() if k not in ("next", "note", "tries", "looks", "progress", "going", "became", "kept", "choice", "own", *(() if one else ("offers",)))}
+            new.update(state="waiting", **({"choice": one["id"], "own": one.get("own")} if one else {}))
+            running = row["state"] == "working"
+            if running:
+                row["switched"] = True
+            self.rows[at] = new  # In place of the old one, so nothing its run still says counts. It starts once that has ended.
+        if self.log:
+            self.log.add(f"The admin page chose {one['name']} instead." if one else "The admin page asked the movie store again, to choose another.", "", new["id"], named(new))
+        self.save()
+        if running:
+            self.dropped(row)
         self.changed.set()
 
     def arrived(self, data, device, account=""):
@@ -735,13 +774,14 @@ class Requests:
                     r["who"] = left
                     if r["state"] != "working":
                         r.pop("choices", None)
+                        r.pop("offers", None)
                         r["state"] = "done"  # The file is there: nothing more to run.
             self.rows = [r for r in self.rows if r["who"]]
         self.save()
 
     def shown(self):
         """For the admin page: who asked, in words."""
-        return [{**{k: v for k, v in r.items() if k not in ("who", "choice", "choices", "own")}, **self._choices(r),
+        return [{**{k: v for k, v in r.items() if k not in ("who", "choice", "choices", "own", "offers", "kept")}, **self._choices(r), **self._others(r),
                  "by": [f"{w['profile']} on {w['name']}" if w["profile"] else w["name"] for w in r["who"]]} for r in self.list()]
 
     def mark(self, row, state, **more):
@@ -749,7 +789,7 @@ class Requests:
         with self.lock:
             if not any(r is row for r in self.rows):
                 return
-            for k in ("next", "note", "progress", "going", "choices"):
+            for k in ("next", "note", "progress", "going", "choices", *(["offers", "kept"] if state in ("done", "choose") else [])):
                 row.pop(k, None)
             row.update(state=state, **more)
         self.save()
@@ -775,6 +815,7 @@ class Requests:
                 if r["state"] != "working":
                     for k in ("choice", "own", "choices"):
                         r.pop(k, None)
+                r.pop("offers", None)  # One that runs goes on, but these were the other store's.
         self.save()
         self.changed.set()
 
@@ -1127,7 +1168,7 @@ class Admin:
         if name == "log":
             return h.json({"lines": self.config.log.list()}, body=body)
         if name == "downloads":  # Asked for every other second, so without the rest of the state.
-            return h.json({"rows": [r for r in self.config.requests.shown() if r["state"] in ("working", "waiting", "failed", "done")], "now": int(time.time())}, body=body)
+            return h.json({"rows": [r for r in self.config.requests.shown() if r["state"] in ("working", "waiting", "failed", "done", "choose")], "now": int(time.time())}, body=body)
         if name == "browse":
             return h.json(self.browse(dict(parse_qsl(query)).get("path", "")), body=body)
         if name == "provider-image":
@@ -1345,6 +1386,10 @@ class Admin:
 
     def do_request_choose(self, h, data):
         self.config.requests.choose(data)
+        return {}, None
+
+    def do_request_switch(self, h, data):
+        self.config.requests.switch(data)
         return {}, None
 
     def do_device_remove(self, h, data):

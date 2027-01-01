@@ -15,6 +15,7 @@ const DOING = new Map([['queued', 'Waiting for its turn'], ['checking', 'Checkin
 export function stage(r: Row): { words: string; tone: '' | ' ok' | ' warn'; percent: number | null } {
   if (r.state === 'failed') return { words: 'Failed', tone: ' warn', percent: null }
   if (r.state === 'done') return { words: 'In your folder', tone: ' ok', percent: null }
+  if (r.state === 'choose') return { words: 'Waiting for a choice', tone: ' warn', percent: null }
   if (r.state !== 'working') return { words: r.next ? 'Tries again soon' : 'Waiting', tone: '', percent: null }
   const doing = r.progress !== undefined && r.progress >= 100 ? undefined : DOING.get(r.going?.doing ?? '')
   if (doing) return { words: doing, tone: r.going?.doing === 'stalled' ? ' warn' : '', percent: r.progress ?? null }

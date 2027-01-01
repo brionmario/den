@@ -152,11 +152,17 @@ of its own, so there is one main button at a time, and switches count at once.
   `GET /api/requests` gives `choices` (a key, name, size and `about`, a line with the seeders and quality that `details()` in `den_provider.py` writes, never the provider's own ID, and `source` when `SOURCES` there has a name for where it is from, which `web/lib/sources.ts`, `RequestList.swift` and `RequestList.kt` make sections of: change the three together) to those who asked, and
   `POST /api/requests/choose` with `{id, key}` runs it again with `ask["choice"]`. The admin's Requests page can answer for
   anyone (`request-choose`). The answer is kept until the title is here, the store is changed or the request is removed.
+  The list is kept with it, as `offers` in the row. Only the admin pages get it, as `others` without the one that was picked, and `request-switch` with `{id, key}` picks another while
+  the first runs, fails or waits. Without a `key` the store is asked anew, for when the list is gone. `Requests.switch` puts a new row in place of one that
+  runs, so nothing the old run still says counts, and the new one starts once that has ended.
   Removing a request ends its run: `Requests.remove` calls `Worker.drop`, which stops the process, and nothing more is started or announced for it.
   A choice that isn't the title asked for (`another()` in `den_provider.py`; `other` in the answer) is saved under its own name, and its files
   settle whether it is a movie or a show (`really()`). The request then has `became`, the path of its first file, so the apps can say
   that one is ready. Its folder can have no IMDb ID, so `Accounts.passes` records who has it before anything is saved: otherwise a private account's would be on everyone's list. `atOnce` in
   the settings (1 to 10, 2 at first) is how many requests run at a time, each in its own thread, process and work folder.
+  A provider that saves into `ask["keep"]` carries on after the server is restarted. That is a `.den-keep-` folder in the shared folder, named after the request
+  and passed in `DEN_KEEP`, with a part for each provider and choice (`kept()`). `Worker._one` deletes it when a run ends, unless the server is stopping or some of it came and it is tried again (`kept` in the row), and
+  `Worker.start` deletes those of requests that are gone.
   A provider says how a download is doing with `progress()` from `den_provider.py`: a percentage, size, speed, peers, seeders,
   `doing`, one of the words in `DOING` for what holds it up, and `using`, the name of what downloads it. The page shows only what is given. It prints the
   line for Logs and the apps, and leaves the numbers in the file in `DEN_GOING`, which `den_worker.py` reads into the request's `going`.

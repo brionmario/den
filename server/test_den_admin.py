@@ -1068,7 +1068,7 @@ class WorkerTest(unittest.TestCase):
         self.assertEqual((media / "Film (2010) {imdb-tt0017136}/Film (2010) {imdb-tt0017136}.mkv").read_bytes(), b"x" * 9)
         self.assertEqual(list(media.glob(".den-work*")), [])
         self.assertEqual(json.loads((self.base / "asked").read_text()), {
-            "query": "Film", "category": "movie", "page": 1, "year": 2010, "id": "tt0017136", "work": mock.ANY,
+            "query": "Film", "category": "movie", "page": 1, "year": 2010, "id": "tt0017136", "work": mock.ANY, "keep": mock.ANY,
             "format": "mkv", "size_from": None, "size_to": 2 * 10 ** 9, "size_max": 4500 * 10 ** 6, "choice": None,
             "season": None, "episode": None, "have": []})  # Never who asked.
 
@@ -1127,6 +1127,53 @@ class WorkerTest(unittest.TestCase):
         self.assertEqual(next((self.base / "media").rglob("*.mkv")).read_text(), "two")
         self.config.requests.retry("tt1")
         self.until("choose")
+
+    def switching(self):
+        """Film, with the first of three picked and its download stuck."""
+        self.provider(
+            "import pathlib, time\n"
+            "def run(ask, save):\n"
+            "    if not ask['choice']:\n"
+            "        return [{'id': 'https://store.example/' + n, 'name': n} for n in ('Stuck', 'Good', 'Other')]\n"
+            "    pathlib.Path(ask['keep'], 'part').write_text('x')\n"
+            "    if ask['choice'].endswith('Stuck'):\n"
+            "        print('7%')\n"
+            "        time.sleep(60)\n"
+            "    f = pathlib.Path(ask['work'], 'x.mkv'); f.write_text(ask['choice']); save(f)\n")
+        self.begin("echo Nowhere.; exit 75", titles=())
+        self.config.provider = "mine"
+        self.config.requests.add({"id": "tt1", "kind": "movie", "name": "Film"}, {"id": "TV", "name": "TV"})
+        self.until("choose")
+        self.config.requests.choose({"id": "tt1", "key": self.config.requests.shown()[0]["choices"][0]["key"]})
+        self.wait(lambda: self.config.requests.list()[0].get("progress") == 7)
+
+    def test_the_owner_can_switch_a_stuck_download_to_another(self):
+        self.switching()
+        row = self.config.requests.shown()[0]
+        self.assertEqual([c["name"] for c in row["others"]], ["Good", "Other"])  # Not the one it is getting.
+        self.assertNotIn("store.example", json.dumps(row))
+        self.assertNotIn("others", self.config.requests.queue({"id": "TV", "name": "TV"})[0])
+        for data in ({"id": "tt1", "key": "gone"}, {"id": "tt2", "key": row["others"][0]["key"]}, {}):
+            with self.assertRaises(den_admin.ServiceError):
+                self.config.requests.switch(data)
+        self.assertEqual(self.config.requests.list()[0]["state"], "working")  # Nothing was stopped for those.
+        self.config.requests.switch({"id": "tt1", "key": row["others"][0]["key"]})
+        self.until("done")
+        self.wait(lambda: not self.worker.runs)
+        self.assertEqual([p.read_text() for p in (self.base / "media").rglob("*.mkv")], ["https://store.example/Good"])
+        self.assertEqual(list((self.base / "media").glob(".den-*")), [])
+        words = [w for _, w in self.log()]
+        self.assertIn("The admin page chose Good instead.", words)
+        self.assertNotIn("It was removed, so Den stopped getting it.", words)
+        self.assertNotIn("others", self.config.requests.shown()[0])
+
+    def test_without_its_list_the_store_is_asked_again_to_switch(self):
+        self.switching()
+        self.config.requests.look_again()  # As after another store was chosen: the old list is of no use.
+        self.assertEqual(self.config.requests.shown()[0]["others"], [])
+        self.config.requests.switch({"id": "tt1"})
+        self.until("choose")
+        self.assertEqual([c["name"] for c in self.config.requests.shown()[0]["choices"]], ["Stuck", "Good", "Other"])
 
     PACK = ("import pathlib\n"
             "def run(ask, save):\n"
@@ -1347,6 +1394,102 @@ def run(ask, save):
         while time.monotonic() < end and (self.worker.processes or list(media.iterdir())):
             time.sleep(0.05)
         self.assertEqual((self.worker.processes, list(media.iterdir()), self.config.requests.list()), ({}, [], []))
+
+    # Saves once a second run finds what the first one left.
+    CARRIES_ON = ("import pathlib, time\ndef run(ask, save):\n    f = pathlib.Path(ask['keep'], 'half.mkv')\n    if f.exists():\n        f.write_text(f.read_text() + 'rest')\n        return save(f)\n"
+                  "    f.write_text('half, ')\n    time.sleep(60)\n")
+
+    def half(self, titles=1):
+        """Has the store get these, each stopped halfway. Gives the folder."""
+        self.provider(self.CARRIES_ON)
+        self.begin("exit 75", titles=(), at_once=titles)
+        self.config.provider = "mine"
+        for n in range(titles):
+            self.config.requests.add({"id": f"tt000000{n}", "kind": "movie", "name": f"Film {n}", "year": 2010}, {"id": "Phone", "name": "Phone"})
+        media, end = self.base / "media", time.monotonic() + 20
+        while time.monotonic() < end and len(list(media.glob(".den-keep*/*/half.mkv"))) < titles:
+            time.sleep(0.01)
+        self.assertEqual(len(list(media.glob(".den-keep*/*/half.mkv"))), titles)
+        return media
+
+    def restart(self):
+        self.worker.stop()
+        self.config = fs.Config(self.config.path)
+        self.config.folders, self.config.on_request, self.config.provider = [str(self.base / "media")], str(self.script), "mine"
+        self.worker = Worker(self.config, lambda words: None)
+        self.addCleanup(self.worker.stop)
+
+    def test_a_download_carries_on_after_a_restart(self):
+        media = self.half()
+        (media / ".den-keep-gone").mkdir()
+        self.restart()
+        self.assertEqual(len(list(media.glob(".den-keep*/*/half.mkv"))), 1)
+        self.worker.start()
+        self.until("done")
+        name = "Film 0 (2010) {imdb-tt0000000}"
+        self.assertEqual((media / name / f"{name}.mkv").read_text(), "half, rest")
+        self.wait_for_none(media)
+
+    def wait_for_none(self, media):
+        end = time.monotonic() + 10
+        while time.monotonic() < end and list(media.glob(".den-*")):
+            time.sleep(0.01)
+        self.assertEqual(list(media.glob(".den-*")), [])
+
+    def test_removing_a_request_deletes_what_was_kept(self):
+        media = self.half(2)
+        self.config.requests.remove(["tt0000000"])  # While it runs.
+        end = time.monotonic() + 15
+        while time.monotonic() < end and len(list(media.glob(".den-keep*"))) > 1:
+            time.sleep(0.01)
+        self.assertEqual(len(list(media.glob(".den-keep*"))), 1)
+        self.restart()
+        self.config.requests.remove(["tt0000001"])  # Before it carries on.
+        self.wait_for_none(media)
+
+    def test_a_download_that_fails_partway_carries_on(self):
+        self.provider(
+            "import pathlib\n"
+            "def run(ask, save):\n"
+            "    f, go = pathlib.Path(ask['keep'], 'half.mkv'), pathlib.Path(__file__).parent / 'go'\n"
+            "    if go.exists():\n"
+            "        f.write_text(f.read_text() + 'rest')\n"
+            "        return save(f)\n"
+            "    if f.exists():\n"
+            "        raise OSError\n"  # The store is down, before anything more comes.
+            "    f.write_text('half, ')\n"
+            "    print('80%')\n"
+            "    raise TimeoutError\n")
+        self.begin("exit 75", titles=())
+        self.config.provider = "mine"
+        self.config.requests.add({"id": "tt1", "kind": "movie", "name": "Film", "year": 2010}, {"id": "TV", "name": "TV"})
+        media = self.base / "media"
+        for _ in range(2):
+            self.until("missing")
+            self.wait(lambda: not self.worker.runs)
+            self.assertEqual([f.read_text() for f in media.glob(".den-keep*/*/half.mkv")], ["half, "])
+            self.assertNotIn("kept", self.config.requests.shown()[0])
+            self.config.requests.retry("tt1")
+        self.until("missing")
+        self.wait(lambda: not self.worker.runs)
+        self.restart()
+        self.worker.start()
+        self.until("missing")
+        self.wait(lambda: not self.worker.runs)
+        self.assertEqual(len(list(media.glob(".den-keep*/*/half.mkv"))), 1)  # After a restart too.
+        next(self.base.rglob("mine/provider.py")).with_name("go").touch()
+        self.config.requests.retry("tt1")
+        self.until("done")
+        self.assertEqual(next(media.glob("Film*/*.mkv")).read_text(), "half, rest")
+        self.wait_for_none(media)
+
+    def test_a_download_that_fails_before_any_came_leaves_nothing(self):
+        self.provider("import pathlib\ndef run(ask, save):\n    pathlib.Path(ask['keep'], 'half.mkv').write_text('x')\n    raise OSError\n")
+        self.begin("exit 75", titles=(), pauses=())
+        self.config.provider = "mine"
+        self.config.requests.add({"id": "tt1", "kind": "movie", "name": "Film", "year": 2010}, {"id": "TV", "name": "TV"})
+        self.until("missing")
+        self.wait_for_none(self.base / "media")
 
     def test_two_from_the_store_at_once_keep_out_of_each_others_way(self):
         self.provider(
