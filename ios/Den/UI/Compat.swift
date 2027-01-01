@@ -239,6 +239,41 @@ extension View {
     }
 }
 
+extension View {
+    /// The top of a sheet that edits something, as iOS has it: a cross to leave it and a tick to keep it. Their names before iOS 26.
+    func sheetBar(done: String, ready: Bool, cancel: @escaping () -> Void, finish: @escaping () -> Void) -> some View {
+        toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                if #available(iOS 26, *) {
+                    Button(role: .cancel, action: cancel) { Image(systemName: "xmark").foregroundStyle(Palette.text) }
+                        .accessibilityLabel("Cancel")
+                } else {
+                    Button("Cancel", action: cancel)
+                }
+            }
+            ToolbarItem(placement: .confirmationAction) {
+                if #available(iOS 26, *) {
+                    Button(action: finish) { Image(systemName: "checkmark").foregroundStyle(ready ? Palette.onAccent : Palette.muted) }
+                        .buttonStyle(.glassProminent).tint(Palette.accent)
+                        .disabled(!ready).accessibilityLabel(done)
+                } else {
+                    Button(done, action: finish).disabled(!ready)
+                }
+            }
+        }
+    }
+
+    /// A menu whose label is drawn as it is. The default style gets a grey shape behind it when Button Shapes is on
+    /// in the device's settings. iPadOS 15 has only the default.
+    @ViewBuilder func plainMenu() -> some View {
+        if #available(iOS 16, *) {
+            menuStyle(.button).buttonStyle(PressStyle())
+        } else {
+            self
+        }
+    }
+}
+
 extension ToolbarItemPlacement {
     static var compatTrailing: ToolbarItemPlacement {
         if #available(iOS 17, *) { .topBarTrailing } else { .navigationBarTrailing }

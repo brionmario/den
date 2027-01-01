@@ -172,25 +172,20 @@ struct ProfileEditor: View {
                         .padding(.vertical, 6)
                     } header: { SectionTitle("Animal") }
                     accents
+                    if profile.id == app.profiles.state.currentId, app.account.state.rules.private { MoreOptions() }
                     if app.removable(profile.id) {
                         Section {
-                            Button("Delete profile", role: .destructive) { removing = true }
+                            Button("Remove this profile", role: .destructive) { removing = true }
                         }
                     }
-                    if profile.id == app.profiles.state.currentId, app.account.state.rules.private { MoreOptions() }
                 }
                 .settingsPage(saved ? "Edit profile" : "New profile")
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Save") { app.saveProfile(profile); dismiss() }.disabled(!named)
-                    }
-                }
-                .confirmationDialog("Delete \(profile.name)?", isPresented: $removing, titleVisibility: .visible) {
-                    Button("Delete profile", role: .destructive) { app.profiles.remove(profile.id); dismiss() }
-                    Button("Cancel", role: .cancel) {}
+                .sheetBar(done: "Save", ready: named, cancel: { dismiss() }) { app.saveProfile(profile); dismiss() }
+                .confirmationDialog("Remove \(profile.name)?", isPresented: $removing, titleVisibility: .visible) {
+                    Button("Remove", role: .destructive) { app.profiles.remove(profile.id); dismiss() }
+                    Button("Keep", role: .cancel) {}
                 } message: {
-                    Text("Its watchlist, history and place in each title are deleted for good, on every device.")
+                    Text("Their watchlist, history and place in each title go too, on every device. This can’t be undone.")
                 }
             }
             .tint(Palette.accent)
@@ -242,10 +237,44 @@ struct ProfileEditor: View {
 }
 
 /// The end of a private profile: its password shows what it keeps. Nothing here says so until it is typed, and the
-/// computer checks it. The words stay plain on purpose.
+/// computer checks it. The words stay plain on purpose. Each switch counts at once, as switches do in iOS.
 private struct MoreOptions: View {
     @Environment(AppModel.self) private var app
-    @State private var on: Bool?
+    @State private var asking = false
+
+    var body: some View {
+        WithPerceptionTracking {
+            let state = app.account.state
+            Section {
+                Toggle("More options", isOn: Binding(get: { asking || state.open }, set: turn))
+                    .tint(Palette.mid)
+                    .sheet(isPresented: $asking) { WithPerceptionTracking { PasswordSheet() } }
+                if state.open {
+                    part("Last watched", "Continue watching, and your place in each video.", state.showing.history) { $0.history = $1 }
+                    part("Downloads", "What you asked for, and how it is coming along.", state.showing.downloads) { $0.downloads = $1 }
+                    part("Searches", "Your last few searches.", state.showing.searches) { $0.searches = $1 }
+                }
+            }
+        }
+    }
+
+    private func part(_ name: String, _ about: String, _ now: Bool, _ set: @escaping (inout Account.Showing, Bool) -> Void) -> some View {
+        Toggle(isOn: Binding(get: { now }, set: { next in app.showInAccount { set(&$0, next) } })) {
+            TwoLines(name, about)
+        }
+        .tint(Palette.mid)
+    }
+
+    /// Without the right password the switch goes back by itself when the sheet closes.
+    private func turn(_ next: Bool) {
+        if next { asking = true } else { app.closeAccount() }
+    }
+}
+
+/// Asks for the password on a page of its own, so its tick can't be taken for the profile's. It closes once the password is right.
+private struct PasswordSheet: View {
+    @Environment(AppModel.self) private var app
+    @Environment(\.dismiss) private var dismiss
     @State private var password = ""
     @State private var visible = false
     @State private var problem: String?
@@ -254,45 +283,36 @@ private struct MoreOptions: View {
 
     var body: some View {
         WithPerceptionTracking {
-            let state = app.account.state
-            let shown = on ?? state.open
-            Section {
-                Toggle("More options", isOn: Binding(get: { shown }, set: turn))
-                if shown, !state.open {
-                    HStack {
-                        Group {
-                            if visible {
-                                TextField("Password", text: $password).textContentType(.password)
-                                    .textInputAutocapitalization(.never).disableAutocorrection(true)
-                            } else {
-                                SecureField("Password", text: $password)
+            PlainStack {
+                SettingsForm {
+                    Section {
+                        HStack {
+                            Group {
+                                if visible {
+                                    TextField("Password", text: $password).textContentType(.password)
+                                        .textInputAutocapitalization(.never).disableAutocorrection(true)
+                                } else {
+                                    SecureField("Password", text: $password)
+                                }
                             }
+                            .focused($typing).submitLabel(.done).onSubmit(submit)
+                            Button(action: look) {
+                                Image(systemName: visible ? "eye.slash" : "eye").foregroundStyle(Palette.muted)
+                                    .frame(width: 44, height: 44).contentShape(Rectangle())
+                            }
+                            .buttonStyle(PressStyle())
+                            .accessibilityLabel(visible ? "Hide password" : "Show password")
                         }
-                        .focused($typing).submitLabel(.continue).onSubmit(submit)
-                        Button(action: look) {
-                            Image(systemName: visible ? "eye.slash" : "eye").foregroundStyle(Palette.muted)
-                                .frame(width: 44, height: 30).contentShape(Rectangle())
-                        }
-                        .buttonStyle(.borderless)  // Else a press anywhere in the row would count.
-                        .accessibilityLabel(visible ? "Hide password" : "Show password")
+                    } footer: {
+                        if let problem { Text(problem).foregroundStyle(Palette.error) }
                     }
-                    .onAppear { typing = true }
-                    Button("Continue", action: submit).disabled(busy || password.isEmpty)
                 }
-                if shown, state.open {
-                    part("Last watched", "Continue watching, and your place in each video.", state.showing.history) { $0.history = $1 }
-                    part("Downloads", "What you asked for, and how it is coming along.", state.showing.downloads) { $0.downloads = $1 }
-                    part("Searches", "Your last few searches.", state.showing.searches) { $0.searches = $1 }
-                }
-            } footer: {
-                if let problem { Text(problem).foregroundStyle(Palette.error) }
+                .settingsPage("More options")
+                .sheetBar(done: "Continue", ready: !busy && !password.isEmpty, cancel: { dismiss() }, finish: submit)
             }
-        }
-    }
-
-    private func part(_ name: String, _ about: String, _ now: Bool, _ set: @escaping (inout Account.Showing, Bool) -> Void) -> some View {
-        Toggle(isOn: Binding(get: { now }, set: { next in app.showInAccount { set(&$0, next) } })) {
-            TwoLines(name, about)
+            .tint(Palette.accent)
+            .compatPresentationBackground(Palette.background)
+            .onAppear { typing = true }
         }
     }
 
@@ -303,14 +323,6 @@ private struct MoreOptions: View {
         if was { DispatchQueue.main.async { typing = true } }
     }
 
-    private func turn(_ next: Bool) {
-        on = next
-        problem = nil
-        password = ""
-        visible = false
-        if !next { app.closeAccount() }
-    }
-
     private func submit() {
         guard !busy, !password.isEmpty else { return }
         busy = true
@@ -319,6 +331,7 @@ private struct MoreOptions: View {
             problem = await app.openAccount(password)
             password = ""
             busy = false
+            if problem == nil { dismiss() } else { typing = true }
         }
     }
 }

@@ -157,6 +157,7 @@ private struct CategoryChips: View {
                     } label: {
                         HStack(spacing: 6) { Text("Categories"); Image(systemName: "chevron.down").font(.caption.weight(.bold)) }.modifier(GlassChip())
                     }
+                    .plainMenu()
                     ForEach(categories.filter { $0 != .all }.prefix(8), id: \.key) { c in
                         Button { app.open(.category(c, nil)) } label: { Text(c.label).modifier(GlassChip()) }.buttonStyle(.plain)
                     }

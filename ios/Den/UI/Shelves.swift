@@ -77,19 +77,31 @@ private struct ContinueCard: View {
                 ProgressLine(fraction: info.progress ?? 0, square: true)
                 HStack(spacing: 0) {
                     Button { app.openTitle(title) } label: { Image(systemName: "info.circle").frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle()) }
+                        .buttonStyle(PressStyle())
                         .accessibilityLabel("About \(title.name)")
+                    Rectangle().fill(Palette.text.opacity(0.2)).frame(width: 1, height: 22)
                     Menu {
                         Button { app.open(.resume(title)) } label: { Label("Play from beginning and more", systemImage: "arrow.counterclockwise") }
                         WatchlistMenu(title: title)
                         Button(role: .destructive, action: remove) { Label("Remove from Continue watching", systemImage: "xmark.circle") }
-                    } label: { Image(systemName: "ellipsis").frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle()) }
+                    } label: { UprightDots().frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle()) }
+                        .plainMenu()
                         .accessibilityLabel("More for \(title.name)")
                 }
-                .font(.system(size: 18, weight: .medium)).foregroundStyle(Palette.text)
+                .font(.system(size: 20, weight: .medium)).foregroundStyle(Palette.text)
             }
             .frame(width: width)
             .background(Palette.surface)
             .clipShape(shape)
+        }
+    }
+}
+
+/// Three dots, one above the other. SF Symbols only has them in a line.
+private struct UprightDots: View {
+    var body: some View {
+        VStack(spacing: 3.5) {
+            ForEach(0..<3, id: \.self) { _ in Circle().frame(width: 4, height: 4) }
         }
     }
 }
