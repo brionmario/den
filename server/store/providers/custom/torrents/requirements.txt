@@ -1,0 +1,5 @@
+# The Python packages this provider needs, one a line, with a version: name==1.2.3
+# Install them with: python3 server/den_provider.py --install <my_store>
+# This one needs none.
+
+torrent-api-py>=2.0.0

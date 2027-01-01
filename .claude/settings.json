@@ -9,9 +9,7 @@
       "Read(./ios/Local.xcconfig)",
       "Edit(./ios/Local.xcconfig)",
       "Read(~/.config/den-server/**)",
-      "Edit(~/.config/den-server/**)",
-      "Read(./server/store/providers/custom/**)",
-      "Edit(./server/store/providers/custom/**)"
+      "Edit(~/.config/den-server/**)"
     ]
   }
 }
