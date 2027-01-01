@@ -89,7 +89,21 @@ answer in `ask["choice"]`, which is kept if the download fails.
 
 If that download is stuck, **Switch source** under **Downloads** on the admin page opens the same list, without the one it is getting. Pick another, and
 Den stops the first, deletes what it had and runs the provider with the new answer. When Den no longer has the list, such as after you change the store or
-the sizes, it asks the provider for a new one. A download the provider settled on by itself has no list, so it has no **Switch source**.
+the sizes, it asks the provider for a new one. A download the provider settled on by itself has no list, so it has no **Switch source** unless the provider
+takes magnet links.
+
+### Take a magnet link
+
+When a provider can download any magnet link, put this line in its `provider.py`:
+
+```python
+MAGNETS = True
+```
+
+**Switch source** then also has a field for a magnet link, under **Downloads** and for a title under **Requests** that wasn't found or failed, whether or not
+there was a list. The provider runs with the link as `ask["choice"]`, so look for one that starts with `magnet:` first and get it without searching.
+It can have no name, size or trackers. What it gives is saved as the title that was asked for, unless its files show it is a show instead of a movie, or the
+other way round. Den never shows the link again. The `default` store can't get magnet links.
 
 The choices of the `default` store are in sections, one for each place they come from. Press a
 section to open or close it. When there is only one, it is open already. A choice says where it is from with `source`: `archive` or `commons`. Den ignores any other.

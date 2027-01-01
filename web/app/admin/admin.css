@@ -94,6 +94,7 @@ ul > li.line:first-child { border-top: 0; }
 .sheet input { width: 100%; min-height: 50px; font-size: 17px; background: var(--ground); border-color: #77777f; }
 .sheet .path { overflow-wrap: anywhere; font-size: 15px; }
 .sheet .error:empty { display: none; }
+.sheet .magnet { margin-top: 18px; }
 .list { height: min(360px, 46vh); overflow-y: auto; overscroll-behavior: contain; margin: 4px -10px; padding: 3px; }
 .list > p, .list > .spinner { margin: 12px; display: block; }
 .pick { display: flex; justify-content: flex-start; gap: 12px; width: 100%; min-height: 48px; padding: 6px 10px !important; border-radius: 12px; background: none; color: var(--text); font-weight: 500; text-align: left; white-space: normal; }

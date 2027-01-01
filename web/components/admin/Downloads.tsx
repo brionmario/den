@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react'
 import { call, useReady, wrong, type Request } from '@/lib/admin'
 import { partWords } from '@/lib/wanted'
 import { left, limit, ownPage, size, stage } from '@/lib/downloads'
-import { Art, Choose, Switch } from './Requests'
+import { Art, Choose, Switch, useSwitch } from './Requests'
 import { Act, Field, Form, Head, Sheet } from './parts'
 
 const ORDER = { working: 0, waiting: 1, failed: 2, done: 3, missing: 4, choose: 1 }
@@ -52,6 +52,7 @@ export function Downloads() {
 
 function Row({ request: r }: { request: Request }) {
   const { state } = useReady()
+  const switches = useSwitch()(r)
   const { words, tone, percent } = stage(r)
   const g = r.state === 'working' ? r.going : undefined
   const time = left(r)
@@ -78,7 +79,7 @@ function Row({ request: r }: { request: Request }) {
         )}
         {facts.length > 0 && <dl>{facts.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>}
         {r.note && <small>{r.note}</small>}
-        {(g?.can || state.worker && r.others) && <Controls request={r} />}
+        {(g?.can || switches) && <Controls request={r} switches={switches} />}
       </div>
       {state.worker && (r.state === 'failed' || r.state === 'done') && <Act name="request-retry" data={{ id: r.id }} done={`${r.name} is waiting to run again.`}>Try again</Act>}
       {state.worker && r.choices && <Choose request={r} />}
@@ -92,7 +93,7 @@ function Row({ request: r }: { request: Request }) {
 }
 
 /** What the movie store can do with this download while it runs. The page says so once it has, up to a few seconds later. */
-function Controls({ request: r }: { request: Request }) {
+function Controls({ request: r, switches }: { request: Request; switches: boolean }) {
   const [limiting, setLimiting] = useState(false)
   const { can = [], doing, down, up } = r.going ?? {}
   const paused = doing === 'paused'
@@ -102,7 +103,7 @@ function Controls({ request: r }: { request: Request }) {
       {can.includes('pause') && (paused ? button('resume', `${r.name} goes on.`, 'Resume') : button('pause', `${r.name} is being paused.`, 'Pause'))}
       {can.includes('check') && doing !== 'checking' && button('check', `The files of ${r.name} are being checked.`, 'Check files')}
       {can.includes('peers') && !paused && button('peers', `Looking for more peers for ${r.name}.`, 'Find more peers')}
-      {r.others && <Switch request={r} />}
+      {switches && <Switch request={r} />}
       {can.includes('limits') && <button type="button" className="quiet" onClick={() => setLimiting(true)}>Limit speed</button>}
       {limiting && (
         <Sheet title="Limit speed" onClose={() => setLimiting(false)}>

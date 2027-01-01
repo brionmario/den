@@ -1175,6 +1175,39 @@ class WorkerTest(unittest.TestCase):
         self.until("choose")
         self.assertEqual([c["name"] for c in self.config.requests.shown()[0]["choices"]], ["Stuck", "Good", "Other"])
 
+    LINK = "magnet:?xt=urn:btih:" + "a1" * 20 + "&dn=Film"
+
+    def test_the_owner_can_give_a_magnet_link_instead(self):
+        self.switching()
+        switch = self.config.requests.switch
+        for bad in ("", "https://store.example/film", "magnet:?dn=Film", self.LINK + " x", "magnet:?xt=urn:btih:abc", 7):
+            with self.assertRaises(den_admin.ServiceError):
+                switch({"id": "tt1", "magnet": bad})
+        self.assertEqual(self.config.requests.list()[0]["state"], "working")  # Nothing was stopped for those.
+        switch({"id": "tt1", "magnet": f" {self.LINK}\n"})
+        row = self.config.requests.shown()[0]
+        self.assertEqual([c["name"] for c in row["others"]], ["Stuck", "Good", "Other"])  # To go back to.
+        self.assertNotIn("magnet:", json.dumps([row, self.config.requests.queue({"id": "TV", "name": "TV"})]))
+        self.until("done")
+        self.assertEqual([p.read_text() for p in (self.base / "media").rglob("*.mkv")], [self.LINK])
+        self.assertIn("The admin page gave a magnet link to get instead.", [w for _, w in self.log()])
+        self.assertNotIn("btih", json.dumps(self.log()))
+
+    def test_a_magnet_link_needs_nothing_picked_before(self):
+        self.provider("import pathlib\n"
+                      "def run(ask, save):\n"
+                      "    if ask['choice']:\n"
+                      "        f = pathlib.Path(ask['work'], 'x.mkv'); f.write_text(ask['choice']); save(f)\n")
+        self.begin("echo Nowhere.; exit 75", titles=())
+        self.config.provider = "mine"
+        self.config.requests.add({"id": "tt1", "kind": "movie", "name": "Film"}, {"id": "TV", "name": "TV"})
+        self.until("missing")
+        with self.assertRaises(den_admin.ServiceError):
+            self.config.requests.switch({"id": "tt1"})
+        self.config.requests.switch({"id": "tt1", "magnet": self.LINK})
+        self.until("done")
+        self.assertEqual([p.read_text() for p in (self.base / "media").rglob("*.mkv")], [self.LINK])
+
     PACK = ("import pathlib\n"
             "def run(ask, save):\n"
             "    if not ask['choice']:\n"

@@ -742,11 +742,16 @@ class Requests:
     SWITCH = ("working", "waiting", "failed", "missing")
 
     def switch(self, data):
-        """Another one instead of what was picked, from the admin page: the one with this key, or without a key the store is asked anew."""
-        wanted = data.get("key")
+        """Another one instead of what was picked, from the admin page: the one with this key, or what a magnet link the owner has gives.
+        Without either the store is asked anew. A link also works when nothing was picked."""
+        wanted, link = data.get("key"), None
+        if data.get("magnet") is not None:
+            link = den_provider.magnet(data["magnet"])
+            if not link:
+                raise ServiceError("That isn't a magnet link. It starts with magnet:?xt=urn:btih:")
         with self.lock:
-            at, row = next(((n, r) for n, r in enumerate(self.rows) if r["id"] == data.get("id") and r["state"] in self.SWITCH and r.get("choice")), (0, None))
-            one = next((c for c in row.get("offers", []) if c["key"] == wanted and c["id"] != row["choice"]), None) if row else None
+            at, row = next(((n, r) for n, r in enumerate(self.rows) if r["id"] == data.get("id") and r["state"] in self.SWITCH and (link or r.get("choice"))), (0, None))
+            one = {"id": link} if link else next((c for c in row.get("offers", []) if c["key"] == wanted and c["id"] != row["choice"]), None) if row else None
             if not row or wanted is not None and not one:
                 raise ServiceError("That can't be chosen any more.")
             new = {k: v for k, v in row.items() if k not in ("next", "note", "tries", "looks", "progress", "going", "became", "kept", "choice", "own", *(() if one else ("offers",)))}
@@ -756,7 +761,7 @@ class Requests:
                 row["switched"] = True
             self.rows[at] = new  # In place of the old one, so nothing its run still says counts. It starts once that has ended.
         if self.log:
-            self.log.add(f"The admin page chose {one['name']} instead." if one else "The admin page asked the movie store again, to choose another.", "", new["id"], named(new))
+            self.log.add("The admin page gave a magnet link to get instead." if link else f"The admin page chose {one['name']} instead." if one else "The admin page asked the movie store again, to choose another.", "", new["id"], named(new))
         self.save()
         if running:
             self.dropped(row)
@@ -1389,6 +1394,8 @@ class Admin:
         return {}, None
 
     def do_request_switch(self, h, data):
+        if data.get("magnet") is not None and not den_provider.magnets(self.config.provider):
+            raise ServiceError("This movie store can't get magnet links.")
         self.config.requests.switch(data)
         return {}, None
 

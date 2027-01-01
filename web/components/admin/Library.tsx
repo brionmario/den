@@ -159,7 +159,7 @@ function WhoSees({ title: t, now, onClose }: { title: Mine; now: Access; onClose
 /** The stores that can get titles this computer doesn't have: files of the owner's, each with its picture. */
 function MovieStore() {
   const { provider, providers: { list, folder } } = useReady().state
-  const stores = list.some((s) => s.name === provider) ? list : [...list, { name: provider, image: null }]
+  const stores = list.some((s) => s.name === provider) ? list : [...list, { name: provider, image: null, magnets: false }]
   return (
     <section className="card">
       <h2>Movie store</h2><p className="muted">Where Den gets a title that isn&apos;t on this computer. Choose one.</p>

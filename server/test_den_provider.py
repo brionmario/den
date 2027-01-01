@@ -394,6 +394,17 @@ import os
         self.assertTrue((home / "packages" / "made_up_package.py").is_file())  # Those that worked stay.
         self.assertFalse((home / "packages.new").exists())
 
+    def test_a_provider_says_whether_it_takes_magnet_links(self):
+        self.run_one(["pass"])
+        code = self.providers / "custom" / "mine" / "provider.py"
+        self.assertFalse(den_provider.magnets("mine", self.providers))
+        code.write_text("# MAGNETS = True\n")
+        self.assertFalse(den_provider.magnets("mine", self.providers))
+        code.write_text("import os\nMAGNETS = True\n")
+        self.assertTrue(den_provider.magnets("mine", self.providers))
+        self.assertFalse(den_provider.magnets("gone", self.providers))
+        self.assertFalse(den_provider.magnets("default"))  # It only gets films from two websites.
+
     def test_a_file_from_elsewhere_is_copied_not_moved(self):
         film = self.base / "film.mkv"
         film.write_bytes(b"x")

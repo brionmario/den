@@ -53,6 +53,8 @@ UA = {"User-Agent": "Mozilla/5.0 (compatible; PirateSearch/1.0)"}
 
 SITES = "piratebay,yts,therarbg,tgx,kickass,limetorrent,bitsearch"
 
+MAGNETS = True  # Switch source on the admin page also takes a magnet link, which comes as ask["choice"].
+
 TRACKERS = [
     "udp://tracker.opentrackr.org:1337/announce",
     "udp://open.tracker.cl:1337/announce",
@@ -85,6 +87,13 @@ def build_magnet(info_hash, name):
     return base + "".join(f"&tr={urllib.parse.quote(t)}" for t in TRACKERS)
 
 
+def from_magnet(link):
+    """What download() needs for a link the owner pasted. Its size isn't known until the download ends."""
+    if not re.search(r"[?&]tr(?:\.\d+)?=", link):
+        link += "".join(f"&tr={urllib.parse.quote(t)}" for t in TRACKERS)
+    return {"name": "the magnet link from the admin page", "seeders": None, "size_bytes": None, "magnet": link}
+
+
 def run(ask, save):
     found = process(ask)
     if isinstance(found, list):
@@ -95,9 +104,10 @@ def run(ask, save):
 
 
 def process(ask):
+    pasted = str(ask.get("choice") or "").lower().startswith("magnet:")
     print("Starting multi-source provider (Torrentio + torrent-api-py combined).")
     print(f"Ask: kind={ask.get('kind')!r} title={ask.get('title')!r} year={ask.get('year')!r} "
-          f"id={ask.get('id')!r} choice={ask.get('choice')!r}")
+          f"id={ask.get('id')!r} choice={'a magnet link' if pasted else ask.get('choice')!r}")
     print(f"Preferences: format={ask.get('format')!r} size_max={ask.get('size_max')!r} "
           f"size_from={ask.get('size_from')!r} size_to={ask.get('size_to')!r} "
           f"season={ask.get('season')!r} episode={ask.get('episode')!r} have={ask.get('have')!r}")
@@ -106,6 +116,9 @@ def process(ask):
     if started:
         print("Den was restarted, so this download carries on.")
         return download(started, ask)
+
+    if pasted:
+        return download(from_magnet(ask["choice"]), ask)
 
     if ask.get("kind") not in (None, "movie", "tv"):
         print(f"Not a movie or TV show (kind={ask.get('kind')!r}), so nothing to offer here.")
@@ -921,8 +934,11 @@ def _details(work):
 def download(torrent, ask):
     """In ask["keep"], which outlives a restart of Den: transmission-cli checks the files that are there and gets the rest."""
     work = Path(ask.get("keep") or ask["work"])
-    print(f"Downloading: {torrent['name']!r} ({torrent['size_bytes']} bytes, "
-          f"{torrent['seeders']} seeders).")
+    if torrent["size_bytes"] is None:
+        print(f"Downloading {torrent['name']}.")
+    else:
+        print(f"Downloading: {torrent['name']!r} ({torrent['size_bytes']} bytes, "
+              f"{torrent['seeders']} seeders).")
     films, done, script = work / "films", work / "done", work / "done.sh"
     films.mkdir(parents=True, exist_ok=True)
     done.unlink(missing_ok=True)

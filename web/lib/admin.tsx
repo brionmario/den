@@ -52,7 +52,9 @@ export interface State {
   finds: boolean
   /** What gets the titles that aren't on the computer, and the ones to choose from. */
   provider: string
-  providers: { list: { name: string; image: number | null }[]; folder: string; formats: string[] }
+  providers: { list: { name: string; image: number | null
+    /** Whether it can get a magnet link the owner has. */
+    magnets: boolean }[]; folder: string; formats: string[] }
   /** How many requests are worked on at a time, 1 to 10. */
   atOnce: number
   /** What the store's files should be like, in GB. Null is for any. */

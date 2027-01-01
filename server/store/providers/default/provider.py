@@ -71,6 +71,12 @@ key can be in it.
 #   - "source" puts the list in sections, one for each place it came from. Den knows "archive" and "commons", which this one
 #     uses, and has the words for them in SOURCES in den_provider.py. Any other is left out, and the list stays in one piece.
 #
+# MAGNET LINKS
+#
+# If download() can get any magnet link, put this line in the file, at the start of a line: MAGNETS = True
+# Switch source on the admin page then also takes a link the owner pastes, and this runs with it as ask["choice"]. Look for one that
+# starts with "magnet:" before anything else, and get it without searching. It can have no name, size or trackers. Never print it.
+#
 # SIGNING IN
 #
 # An email, password or key can be in server/store/.env, a NAME=value on each line. Den puts them in the environment for

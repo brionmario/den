@@ -153,7 +153,7 @@ of its own, so there is one main button at a time, and switches count at once.
   `POST /api/requests/choose` with `{id, key}` runs it again with `ask["choice"]`. The admin's Requests page can answer for
   anyone (`request-choose`). The answer is kept until the title is here, the store is changed or the request is removed.
   The list is kept with it, as `offers` in the row. Only the admin pages get it, as `others` without the one that was picked, and `request-switch` with `{id, key}` picks another while
-  the first runs, fails or waits. Without a `key` the store is asked anew, for when the list is gone. `Requests.switch` puts a new row in place of one that
+  the first runs, fails or waits. Without a `key` the store is asked anew, for when the list is gone. With `{id, magnet}` it gets a link the owner pasted, as `ask["choice"]`, also when nothing was picked; only for a provider whose file has `MAGNETS = True`, which `magnets()` in `den_provider.py` reads without running it. `Requests.switch` puts a new row in place of one that
   runs, so nothing the old run still says counts, and the new one starts once that has ended.
   Removing a request ends its run: `Requests.remove` calls `Worker.drop`, which stops the process, and nothing more is started or announced for it.
   A choice that isn't the title asked for (`another()` in `den_provider.py`; `other` in the answer) is saved under its own name, and its files

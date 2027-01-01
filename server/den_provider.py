@@ -172,10 +172,29 @@ def image(name, folder=None):
     return next((f for f in (home(name, folder) / ("image" + end) for end in IMAGES) if f.is_file()), None)
 
 
+TAKES_MAGNETS = re.compile(rb"^MAGNETS\s*=\s*True\b", re.M)
+MAGNET = re.compile(r"magnet:\?[!-~]{1,8000}", re.I)
+OF_A_TORRENT = re.compile(r"[?&]xt(?:\.\d+)?=urn(?::|%3a)btih(?::|%3a)(?:[0-9a-f]{40}|[a-z2-7]{32})(?=&|$)", re.I)
+
+
+def magnets(name, folder=None):
+    """Whether a provider can get a magnet link: its file says MAGNETS = True. It is only read, as a provider runs in a process of its own."""
+    try:
+        return name in names(folder) and bool(TAKES_MAGNETS.search((home(name, folder) / CODE).read_bytes()))
+    except OSError:
+        return False
+
+
+def magnet(given):
+    """A magnet link the owner pasted, or None when it isn't one."""
+    given = given.strip() if isinstance(given, str) else ""
+    return given if MAGNET.fullmatch(given) and OF_A_TORRENT.search(given) else None
+
+
 def shown(folder=None):
     """For the admin page. The picture's age is in its address, so a new one shows."""
     pictures = [(n, image(n, folder)) for n in names(folder)]
-    return [{"name": n, "image": int(p.stat().st_mtime) if p else None} for n, p in pictures]
+    return [{"name": n, "image": int(p.stat().st_mtime) if p else None, "magnets": magnets(n, folder)} for n, p in pictures]
 
 
 def wanted_files(given):
