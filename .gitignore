@@ -32,3 +32,7 @@ __pycache__/
 
 # Claude Code settings for this computer only
 .claude/settings.local.json
+
+# Scratch files and stray build files
+/out/
+/docs/.next/
