@@ -37,10 +37,19 @@ const paths = {
   shrink: 'M9 4h2v7H4V9h5zm4 0h2v5h5v2h-7zM4 13h7v7H9v-5H4zm9 0h7v2h-5v5h-2z',
   settings: 'M4 6h8.200a3 3 0 0 1 5.600 0H20v2h-2.200a3 3 0 0 1-5.600 0H4zm0 10h2.200a3 3 0 0 1 5.600 0H20v2h-8.200a3 3 0 0 1-5.600 0H4z',
   out: 'M4 4h8v2H6v12h6v2H4zm11.600 3.600L20 12l-4.400 4.400-1.400-1.400 2-2H10v-2h6.200l-2-2z',
+  outward: 'M6 6v2h8.600L5 17.600 6.400 19 16 9.400V18h2V6z',
 } as const
 export type IconName = keyof typeof paths
 export const Icon = ({ name }: { name: IconName }) => (
   <svg className="icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d={paths[name]} /></svg>
+)
+
+/** IMDb's yellow badge. */
+export const ImdbLogo = () => (
+  <svg className="imdb-logo" viewBox="0 0 47 24" aria-hidden="true">
+    <rect width="47" height="24" rx="4" fill="#f5c518" />
+    <path d="M6 6h3v12H6zM11 6h4l1.200 5.600L17.400 6h4v12h-2.700v-8l-1.600 8h-1.900l-1.600-8v8H11zM23.400 6h4c2.600 0 3.800 1.200 3.800 3.600v4.800c0 2.400-1.200 3.600-3.800 3.600h-4zm3 2.200v7.600h.800c.700 0 1-.400 1-1.200V9.400c0-.800-.300-1.200-1-1.200zM33.200 6h2.900v3.600c.500-.500 1.100-.800 1.900-.800 1.700 0 2.600 1.100 2.600 2.900v3.400c0 1.900-.900 3-2.600 3-.800 0-1.400-.300-1.900-.900v.800h-2.900zm2.900 5.900v3.500c0 .400.200.600.600.600s.700-.200.700-.700v-3.200c0-.500-.300-.700-.700-.700s-.600.200-.600.500z" />
+  </svg>
 )
 
 /** The word "den" over a half-watched bar: docs/brand/icon.svg without its tile. */

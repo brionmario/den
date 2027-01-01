@@ -53,6 +53,11 @@ main { min-height: 100vh; padding-bottom: 56px; }
 .words h1, .words h2 { font-size: clamp(36px, 5vw, 60px); font-weight: 750; line-height: 1.02; letter-spacing: -.025em; text-wrap: balance; }
 .lettering { display: block; max-width: min(420px, 78%); max-height: 150px; object-fit: contain; object-position: left bottom; }
 .facts { color: var(--soft); font-weight: 500; }
+.imdb { position: relative; display: inline-flex; vertical-align: top; align-items: center; gap: 6px; white-space: nowrap; }
+.imdb::after { content: ""; position: absolute; inset: -10px -6px; }
+.imdb .icon { width: 16px; height: 16px; }
+.imdb-logo { width: 35px; height: 18px; flex: none; }
+@media (hover: hover) { .imdb:hover { color: var(--text); text-decoration: underline; } }
 .about { color: var(--soft); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 .title .about { -webkit-line-clamp: 8; }
 .where { display: flex; align-items: center; gap: 6px; font-weight: 600; }

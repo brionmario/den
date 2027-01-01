@@ -8,7 +8,7 @@ import { asKind, current, label, partway, same, type Mine } from '@/lib/folder'
 import * as tmdb from '@/lib/tmdb'
 import { askedFor, wantKey, wantName } from '@/lib/wanted'
 import { Name, Watchlist } from './Hero'
-import { Icon } from './icons'
+import { Icon, ImdbLogo } from './icons'
 import { Backdrop, Picture, TitleShelf, TmdbCredit } from './Posters'
 
 export function TitlePage() {
@@ -50,6 +50,9 @@ export function TitlePage() {
   const requested = waiting.find((a) => queue?.some((q) => q.id === wantKey(a.id, a) && q.state === 'working')) ?? waiting[0]
   const coming = requested && stage(queue, wantKey(requested.id, requested))
   const progress = requested && `${requested.season === undefined ? '' : `${wantName('', requested)}: `}${coming!.words}${coming!.percent ? `, ${coming!.percent}%` : ''}`
+  const onImdb = /^tt\d+$/.test(seen.id)
+  const imdb = seen.score && !seen.tmdb ? `IMDb ${seen.score}` : 'IMDb'  // A title from TMDB has TMDB's score.
+  const facts = [seen.year, seen.runtime, seen.genres?.slice(0, 3).join(', '), seen.score && (seen.tmdb ? `TMDB ${seen.score}` : !onImdb && imdb)].filter(Boolean).join(' · ')
   const cast = (data?.cast ?? []).join(', ')
   return (
     <main>
@@ -57,7 +60,10 @@ export function TitlePage() {
         <Backdrop src={seen.background} />
         <div className="words">
           <Name title={seen} level="h1" />
-          <p className="facts">{[seen.year, seen.runtime, seen.genres?.slice(0, 3).join(', '), seen.score && `${seen.tmdb ? 'TMDB' : 'IMDb'} ${seen.score}`].filter(Boolean).join(' · ')}</p>
+          <p className="facts">
+            {facts}{facts && onImdb && ' · '}
+            {onImdb && <a className="imdb" href={`https://www.imdb.com/title/${seen.id}/`} target="_blank" rel="noreferrer" aria-label={`${imdb}, open on IMDb`}><ImdbLogo />{imdb}<Icon name="outward" /></a>}
+          </p>
           <div className="actions">
             {(own || wanted) && <button onClick={() => play(seen)}><Icon name="play" />{place ? 'Resume' : 'Play'}{next && label(next) ? ` ${label(next)}` : ''}</button>}
             {place && next && <button className="quiet" onClick={() => play(seen, next.episode === undefined ? undefined : { season: next.season!, episode: next.episode }, true)}>Start over</button>}
