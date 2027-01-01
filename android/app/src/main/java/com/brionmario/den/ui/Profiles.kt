@@ -179,7 +179,6 @@ private fun ProfileEditor(app: DenApp, id: String, onDone: (String) -> Unit) {
     val saveButton = remember { FocusRequester() }
     val chosenAnimal = remember { FocusRequester() }
     val chosenAccent = remember { FocusRequester() }
-    val scope = rememberCoroutineScope()
     BackHandler { if (typing) typing = false else onDone(id) }
     LaunchedEffect(typing) {
         if (typing) return@LaunchedEffect
@@ -255,7 +254,7 @@ private fun ProfileEditor(app: DenApp, id: String, onDone: (String) -> Unit) {
                     }
                 }
             }
-            if (id == app.profiles.state.collectAsState().value.currentId && app.account.state.collectAsState().value.rules.private) MoreOptions(app) { work -> scope.launch { work() } }
+            if (id == app.profiles.state.collectAsState().value.currentId && app.account.state.collectAsState().value.rules.private) MoreOptions(app)
         }
     }
     if (removing) ConfirmDialog(
@@ -305,42 +304,59 @@ private fun AccentDisc(accent: Accent, size: Dp) {
 
 /**
  * The end of a private profile: its password shows what it keeps. Nothing here says so until it is typed, and the
- * computer checks it. The words stay plain on purpose.
+ * computer checks it. The words stay plain on purpose. Each switch counts at once.
  */
 @Composable
-private fun MoreOptions(app: DenApp, run: (suspend () -> Unit) -> Unit) {
+private fun MoreOptions(app: DenApp) {
     val state by app.account.state.collectAsState()
-    var on by remember { mutableStateOf(state.open) }
+    var asking by remember { mutableStateOf(false) }
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.buttons)) {
+        // Without the right password the switch goes back by itself.
+        SwitchRow("More options", null, asking || state.open) { next -> if (next) asking = true else app.viewers.closeAccount() }
+        if (state.open) {
+            val now = state.showing
+            SwitchRow("Last watched", "Continue watching, and your place in each video.", now.history) { v -> app.viewers.showInAccount { it.copy(history = v) } }
+            SwitchRow("Downloads", "What you asked for, and how it is coming along.", now.downloads) { v -> app.viewers.showInAccount { it.copy(downloads = v) } }
+            SwitchRow("Searches", "Your last few searches.", now.searches) { v -> app.viewers.showInAccount { it.copy(searches = v) } }
+        }
+    }
+    if (asking) PasswordDialog(app) { asking = false }
+}
+
+/** Asks for the password in a dialog, so its button can't be taken for the profile's Save. It closes once the password is right. */
+@Composable
+private fun PasswordDialog(app: DenApp, onDone: () -> Unit) {
+    val scope = rememberCoroutineScope()
     // Never saved with the page.
     var password by remember { mutableStateOf("") }
     var problem by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var shown by remember { mutableStateOf(false) }
-    val first = remember { FocusRequester() }
     val eye = remember { FocusRequester() }
     fun submit() {
         if (busy || password.isEmpty()) return
         busy = true
         shown = false
-        run {
+        scope.launch {
             problem = app.viewers.openAccount(password)
             password = ""
             busy = false
-            // The box is gone with the right password: focus goes to the switch it was under.
-            if (problem == null) runCatching { first.requestFocus() }
+            if (problem == null) onDone()
         }
     }
-    Column(verticalArrangement = Arrangement.spacedBy(Spacing.buttons)) {
-        Box(Modifier.focusRequester(first).focusGroup()) {
-            SwitchRow("More options", null, on) { next ->
-                on = next
-                problem = null
-                password = ""
-                shown = false
-                if (!next) app.viewers.closeAccount()
-            }
-        }
-        if (on && !state.open) {
+    ConfirmDialog(
+        icon = R.drawable.ic_edit,
+        title = "More options",
+        body = "",
+        first = "Continue",
+        onFirst = ::submit,
+        second = "Cancel",
+        onSecond = onDone,
+        onDismiss = onDone,
+        wide = true,
+        focusFirst = false,
+    ) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             // Above the box, as the TV's keyboard covers what is under it, and in place of the label, so the box doesn't move.
             problem?.let { Text(it, style = MaterialTheme.typography.labelLarge, color = Palette.error) } ?: Label("Password")
             Row(horizontalArrangement = Arrangement.spacedBy(Spacing.buttons), verticalAlignment = Alignment.CenterVertically) {
@@ -356,14 +372,6 @@ private fun MoreOptions(app: DenApp, run: (suspend () -> Unit) -> Unit) {
                     Icon(painterResource(if (shown) R.drawable.ic_eye_off else R.drawable.ic_eye), contentDescription = if (shown) "Hide password" else "Show password", modifier = Modifier.size(20.dp))
                 }
             }
-            // Not disabled while it is sent: focus would jump away.
-            Row { OutlinedButton(onClick = ::submit) { Text("Continue") } }
-        }
-        if (on && state.open) {
-            val now = state.showing
-            SwitchRow("Last watched", "Continue watching, and your place in each video.", now.history) { v -> app.viewers.showInAccount { it.copy(history = v) } }
-            SwitchRow("Downloads", "What you asked for, and how it is coming along.", now.downloads) { v -> app.viewers.showInAccount { it.copy(downloads = v) } }
-            SwitchRow("Searches", "Your last few searches.", now.searches) { v -> app.viewers.showInAccount { it.copy(searches = v) } }
         }
     }
 }

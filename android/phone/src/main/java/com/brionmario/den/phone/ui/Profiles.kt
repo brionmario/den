@@ -231,13 +231,29 @@ fun ProfileEditor(app: PhoneApp, id: String, onDone: () -> Unit) {
 
 /**
  * The end of a private profile: its password shows what it keeps. Nothing here says so until it is typed, and the
- * computer checks it. The words stay plain on purpose.
+ * computer checks it. The words stay plain on purpose. Each switch counts at once.
  */
 @Composable
 private fun MoreOptions(app: PhoneApp) {
     val state by app.account.state.collectAsState()
+    var asking by remember { mutableStateOf(false) }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        // Without the right password the switch goes back by itself.
+        SwitchRow("More options", null, asking || state.open) { next -> if (next) asking = true else app.viewers.closeAccount() }
+        if (state.open) {
+            val now = state.showing
+            SwitchRow("Last watched", "Continue watching, and your place in each video.", now.history) { v -> app.viewers.showInAccount { it.copy(history = v) } }
+            SwitchRow("Downloads", "What you asked for, and how it is coming along.", now.downloads) { v -> app.viewers.showInAccount { it.copy(downloads = v) } }
+            SwitchRow("Searches", "Your last few searches.", now.searches) { v -> app.viewers.showInAccount { it.copy(searches = v) } }
+        }
+    }
+    if (asking) PasswordDialog(app) { asking = false }
+}
+
+/** Asks for the password in a dialog, so its button can't be taken for the profile's Save. It closes once the password is right. */
+@Composable
+private fun PasswordDialog(app: PhoneApp, onDone: () -> Unit) {
     val scope = rememberCoroutineScope()
-    var on by remember { mutableStateOf(state.open) }
     // Never saved with the page.
     var password by remember { mutableStateOf("") }
     var problem by remember { mutableStateOf<String?>(null) }
@@ -252,17 +268,13 @@ private fun MoreOptions(app: PhoneApp) {
             problem = app.viewers.openAccount(password)
             password = ""
             busy = false
+            if (problem == null) onDone()
         }
     }
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        SwitchRow("More options", null, on) { next ->
-            on = next
-            problem = null
-            password = ""
-            shown = false
-            if (!next) app.viewers.closeAccount()
-        }
-        if (on && !state.open) {
+    AlertDialog(
+        onDismissRequest = onDone,
+        title = { Text("More options") },
+        text = {
             LaunchedEffect(Unit) { runCatching { box.requestFocus() } }
             OutlinedTextField(
                 value = password,
@@ -281,15 +293,10 @@ private fun MoreOptions(app: PhoneApp) {
                 keyboardActions = KeyboardActions(onDone = { submit() }),
                 modifier = Modifier.fillMaxWidth().focusRequester(box),
             )
-            FilledTonalButton(onClick = ::submit, enabled = !busy && password.isNotEmpty(), modifier = Modifier.heightIn(min = 48.dp)) { Text("Continue") }
-        }
-        if (on && state.open) {
-            val now = state.showing
-            SwitchRow("Last watched", "Continue watching, and your place in each video.", now.history) { v -> app.viewers.showInAccount { it.copy(history = v) } }
-            SwitchRow("Downloads", "What you asked for, and how it is coming along.", now.downloads) { v -> app.viewers.showInAccount { it.copy(downloads = v) } }
-            SwitchRow("Searches", "Your last few searches.", now.searches) { v -> app.viewers.showInAccount { it.copy(searches = v) } }
-        }
-    }
+        },
+        confirmButton = { TextButton(onClick = ::submit, enabled = !busy && password.isNotEmpty()) { Text("Continue") } },
+        dismissButton = { TextButton(onClick = onDone) { Text("Cancel") } },
+    )
 }
 
 /** The accent colours, as big circles across the page. */

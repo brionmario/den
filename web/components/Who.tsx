@@ -49,7 +49,7 @@ export function ProfileEditor({ start, onDone, children }: { start: Profile; onD
   )
   return (
     <main className="editor">
-      <form onSubmit={submit}>
+      <form id="profile" onSubmit={submit}>
         <button type="button" className="round" aria-label="Back" onClick={leave}><Icon name="left" /></button>
         <h1>{isNew ? 'New profile' : 'Edit profile'}</h1>
         <div className="naming">
@@ -66,13 +66,14 @@ export function ProfileEditor({ start, onDone, children }: { start: Profile; onD
             </label>
           ))}
         </div></fieldset>
-        <div className="actions">
-          <button disabled={!p.name.trim()}>Save</button>
-          <button type="button" className="quiet" onClick={leave}>Cancel</button>
-          {removable(start.id) && <button type="button" className="link" onClick={() => setRemoving(true)}>Remove this profile</button>}
-        </div>
       </form>
       {children}
+      {/* After everything, and always in view: what comes before can be longer than the window. */}
+      <div className="actions">
+        <button form="profile" disabled={!p.name.trim()}>Save</button>
+        <button type="button" className="quiet" onClick={leave}>Cancel</button>
+        {removable(start.id) && <button type="button" className="link" onClick={() => setRemoving(true)}>Remove this profile</button>}
+      </div>
     </main>
   )
 }

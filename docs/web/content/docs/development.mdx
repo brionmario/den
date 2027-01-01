@@ -96,9 +96,10 @@ The rules below are the TV app's. The phone app follows the same spacing and
 words, with touch targets of at least 44 dp and one main button per screen; it
 has no focus handling to keep.
 
-**Edit profile** is the same on Android and in a browser: **Save**, then **Cancel**, always in view. They sit at the bottom, after
-everything else, or on a TV beside the page. Change one and change them all. The iPhone and iPad app does it as iOS does: a cross
-and a tick at the top (`sheetBar` in `Compat.swift`), switches that count at once, and a password on a sheet of its own.
+**Edit profile** has the same parts everywhere, each where its platform has them. Save and leaving it are a tick and a cross at the
+top on iPhone and iPad (`sheetBar` in `Compat.swift`), **Save** and a cross in the top bar on an Android phone, buttons beside the
+page on a TV, and buttons at the end, always in view, in a browser. The password of *More options* is asked for in a sheet or dialog
+of its own, so there is one main button at a time, and switches count at once.
 
 - **Spacing.** Buttons, chips and tabs in a row are `Spacing.buttons` (16 dp)
   apart. Never a number of its own.

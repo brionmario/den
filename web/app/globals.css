@@ -247,6 +247,8 @@ input::placeholder { color: #8e8e94; }
 .message .avatar { width: 104px; }
 .editor { padding: 48px var(--page); }
 .editor form { display: flex; flex-direction: column; gap: 30px; max-width: 640px; margin: 0 auto; }
+.editor > .actions { position: sticky; z-index: 1; bottom: 0; max-width: 640px; margin: 14px auto 0; padding: 16px 0 max(16px, env(safe-area-inset-bottom)); background: var(--ground); }
+.editor input { scroll-margin-bottom: 110px; }
 .editor form > .round { align-self: flex-start; margin-bottom: -10px; }
 .naming { display: flex; align-items: center; gap: 24px; }
 .naming .avatar { width: 104px; }
@@ -383,10 +385,8 @@ legend { padding: 0; margin-bottom: 12px; font-size: 21px; font-weight: 700; }
 .extra .line { min-height: 48px; }
 .extra .line + .line { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); }
 .extra b { color: var(--text); }
-.extra form { flex-flow: row wrap; align-items: flex-end; gap: 16px; max-width: none; margin: 12px 0 0; }
-.extra form .typed { flex: 1 1 220px; }
-.extra form > button { min-height: 56px; border-radius: 28px; }
-.extra .error { margin: 12px 0 0; }
+.extra form { gap: 12px; max-width: none; margin: 6px 0 0; }
+.extra .notice .error { color: #ff9a8f; }
 .extra .error:empty { display: none; }
 .heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 
