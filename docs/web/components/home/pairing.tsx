@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Cover } from './cover';
 import css from './demos.module.css';
 import { TITLES, type TitleKey } from './titles';
@@ -15,14 +15,17 @@ const FILMS: { name: TitleKey; file: string }[] = [
   { name: 'jaws', file: 'Jaws (1975).avi' },
 ];
 
-/** Type the code, and a folder of file names turns into films. */
+/** Type the code, and a folder of file names turns into films. It types itself the first time it is scrolled to. */
 export function Pairing() {
   const [typed, setTyped] = useState('');
   const typing = useRef(0);
+  const box = useRef<HTMLDivElement>(null);
+  const arrival = useRef<IntersectionObserver>(null);
   const open = typed === CODE;
   const wrong = typed.length === CODE.length && !open;
 
   const type = (value: string) => {
+    arrival.current?.disconnect(); // Once only, and never over what someone typed.
     clearInterval(typing.current);
     setTyped(value.replace(/\D/g, '').slice(0, CODE.length));
   };
@@ -37,12 +40,22 @@ export function Pairing() {
     }, 130);
   };
 
+  useEffect(() => {
+    // Not at the very edge of the window, where it would be over before anyone looks.
+    arrival.current = new IntersectionObserver(([entry]) => { if (entry.isIntersecting) typeForMe(); }, { rootMargin: '0px 0px -25% 0px' });
+    arrival.current.observe(box.current!);
+    return () => {
+      arrival.current?.disconnect();
+      clearInterval(typing.current);
+    };
+  }, []);
+
   return (
     <div className={css.pairing}>
       <div className={css.typing}>
         <p className={css.shown}>Your computer shows <b>{CODE.slice(0, 3)} {CODE.slice(3)}</b></p>
         <label htmlFor="pair-code">Type it here, as you would on your phone</label>
-        <div className={css.code} data-wrong={wrong || undefined}>
+        <div ref={box} className={css.code} data-wrong={wrong || undefined}>
           <input id="pair-code" inputMode="numeric" autoComplete="off" value={typed} onChange={(e) => type(e.target.value)} aria-describedby="pair-says" />
           {[...CODE].map((_, i) => (
             <span key={i} aria-hidden data-next={i === typed.length || undefined}>{typed[i]}</span>
